@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.restoration
 
 import com.tanah.daily929.dev.links.AppLink
+import com.tanah.daily929.dev.navigation.ShellRoute
 
 /**
  * The reader's initial-perek resolution chain — first match wins, exactly the
@@ -21,7 +22,20 @@ object ReaderLaunchResolution {
         val articleId: Int?,
         /** Which precedence tier produced the resolution — diagnostics and tests pin the chain. */
         val source: Source,
-    )
+        val segmentStart: Int? = null,
+        val segmentEnd: Int? = null,
+        /** Live intra-pasuk restoration progression carried only by a durable route target. */
+        val pasukAnchorFractionMilli: Int? = null,
+        /** Zero-based שניים מקרא copy owning the restored progression, when one was measured. */
+        val pasukAnchorCopyIndex: Int? = null,
+    ) {
+        internal val segmentRange: IntRange?
+            get() {
+                val start = segmentStart ?: return null
+                val end = segmentEnd ?: return null
+                return (start..end).takeIf { start >= 0 && !it.isEmpty() }
+            }
+    }
 
     /** The precedence tiers of the resolution chain. */
     enum class Source {
@@ -72,6 +86,53 @@ object ReaderLaunchResolution {
             ?: deepLinkResolution(input)
             ?: routedTargetResolution(input)
             ?: preferenceResolution(input)
+
+    internal fun resolveRoute(route: ShellRoute.PerekReader, input: Input): Resolution {
+        val routedTarget = routedReaderTarget(route)
+        val isSearch = route.kind == ShellRoute.PerekReader.Kind.SEARCH
+        val resolution = resolve(
+            input.copy(
+                navigationPerekId = if (!isSearch && routedTarget == null) route.perekId else null,
+                searchLandingPerekId = if (isSearch) route.perekId else null,
+                searchLandingPasuk = if (isSearch) route.pasukNumber else null,
+                routedReaderTarget = routedTarget,
+            ),
+        )
+        val carriesRouteAnchor = resolution.source == Source.ROUTE_TARGET || resolution.source == Source.SEARCH_LANDING
+        val anchored = if (carriesRouteAnchor) {
+            resolution.copy(
+                pasukAnchorFractionMilli = route.pasukAnchorFractionMilli,
+                pasukAnchorCopyIndex = route.pasukAnchorCopyIndex,
+            )
+        } else {
+            resolution
+        }
+        return if (anchored.source == Source.SEARCH_LANDING && anchored.pasukNumber != null) {
+            anchored.copy(segmentStart = route.segmentStart, segmentEnd = route.segmentEnd)
+        } else {
+            anchored
+        }
+    }
+
+    /**
+     * Reconstructs the durable target carried by a calendar-reader route.
+     * Plain calendar navigation carries no pasuk/article payload and stays in
+     * the navigation-parameter tier; a payload comes from link delivery or the
+     * user's live reading anchor and must survive surface construction.
+     */
+    private fun routedReaderTarget(route: ShellRoute.PerekReader): AppLink.Target? {
+        val linkPayloadPresent = route.pasukNumber != null || route.articleId != null
+        val perekId = route.perekId
+        return if (route.kind == ShellRoute.PerekReader.Kind.CALENDAR && linkPayloadPresent && perekId != null) {
+            AppLink.Target(
+                perekId = perekId,
+                articleId = route.articleId,
+                pasukNumber = route.pasukNumber,
+            )
+        } else {
+            null
+        }
+    }
 
     private fun navigationResolution(input: Input): Resolution? = input.navigationPerekId?.let {
         Resolution(it, null, null, Source.NAVIGATION_PARAMETER)

@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.navigation
 
+import com.tanah.daily929.dev.reader.model.PasukAnchorProgression
+
 /**
  * The shell's route inventory for the offline shell slice. The home-navigation
  * model is the only navigation model — the legacy flyout is a compile-time
@@ -33,7 +35,35 @@ sealed interface ShellRoute {
         val pasukNumber: Int? = null,
         /** Article target carried by a deep link. */
         val articleId: Int? = null,
+        val segmentStart: Int? = null,
+        val segmentEnd: Int? = null,
+        /**
+         * Live intra-pasuk reading progression in thousandths of the canonical spoken
+         * units of [pasukNumber] within one copy, or null for an explicit whole-pasuk landing. This is
+         * recreation state only; deep links and search landings never carry it.
+         */
+        val pasukAnchorFractionMilli: Int? = null,
+        /** Zero-based שניים מקרא rendered copy owning the progression, when one was measured. */
+        val pasukAnchorCopyIndex: Int? = null,
     ) : ShellRoute {
+        init {
+            require(
+                pasukAnchorFractionMilli == null ||
+                    pasukAnchorFractionMilli in 0 until PasukAnchorProgression.FRACTION_SCALE,
+            ) {
+                "Intra-pasuk route fractions use the half-open range 0..<1000"
+            }
+            require(pasukAnchorFractionMilli == null || pasukNumber != null) {
+                "Intra-pasuk route fractions belong to a pasuk target"
+            }
+            require(pasukAnchorCopyIndex == null || pasukAnchorCopyIndex >= 0) {
+                "Pasuk anchor copies are zero-based"
+            }
+            require(pasukAnchorCopyIndex == null || pasukAnchorFractionMilli != null) {
+                "Pasuk anchor copies belong to measured intra-pasuk progression"
+            }
+        }
+
         override val routeName: String = kind.routeName
 
         /** The registered reader route shapes of the perek division. */
@@ -52,6 +82,51 @@ sealed interface ShellRoute {
     /** The unified search host pushed by the home global-search field. */
     data object HomeSearch : ShellRoute {
         override val routeName: String = "homeSearch"
+    }
+
+    /** Encyclopedia category with an optional entity subtype. */
+    data class TanahpediaCategory(val entityType: String, val sub: String? = null) : ShellRoute {
+        override val routeName: String = "tanahpediaCategory"
+    }
+
+    /** Encyclopedia entry whose slug may resolve through an alias. */
+    data class TanahpediaEntry(val uniqueName: String) : ShellRoute {
+        override val routeName: String = "tanahpediaEntry"
+    }
+
+    /** Browse all articles, or restrict by canonical perek and/or author. */
+    data class ArticleList(val perekId: Int? = null, val authorId: Int? = null) : ShellRoute {
+        override val routeName: String = "articles"
+    }
+
+    /** Read one article, optionally landing at a match from search. */
+    data class ArticleDetail(
+        val articleId: Int,
+        val perekId: Int,
+        val searchExcerpt: String? = null,
+        val searchPhrase: String? = null,
+    ) : ShellRoute {
+        override val routeName: String = "articleDetail"
+    }
+
+    /** The published moed identified by its canonical catalogue slug. */
+    data class MoedDetail(val slug: String) : ShellRoute {
+        init {
+            require(isValidSlug(slug))
+        }
+
+        override val routeName: String = ROUTE_NAME
+
+        /** Persisted route identity and canonical slug validation. */
+        companion object {
+            /** Stable snapshot route name. */
+            const val ROUTE_NAME = "moadimDetail"
+            private val slugPattern = Regex("[a-zA-Z0-9\u0590-\u05ff]+(?:-[a-zA-Z0-9\u0590-\u05ff]+)*")
+            private const val MAX_SLUG_LENGTH = 191
+
+            /** Returns whether [slug] can be used as a canonical route target. */
+            fun isValidSlug(slug: String): Boolean = slug.length <= MAX_SLUG_LENGTH && slugPattern.matches(slug)
+        }
     }
 
     /** Scaffold tile destinations — content arrives with their feature slices. */
@@ -91,6 +166,9 @@ sealed interface ShellRoute {
 
         /** העדפות — the preferences overview. */
         PREFERENCES("preferences"),
+
+        /** סימניות — saved perakim management. */
+        BOOKMARKS("bookmarks"),
     }
 
     /** A scaffold destination instance. */
@@ -99,5 +177,25 @@ sealed interface ShellRoute {
         val destination: ScaffoldDestination,
     ) : ShellRoute {
         override val routeName: String = destination.routeName
+    }
+
+    /**
+     * Native `פרשה על הפרק` reader route. An explicit [unitId] wins; otherwise
+     * [perekId] targets the unit containing that perek's first pasuk, and a
+     * route without either target resolves the last-learnt resume unit.
+     */
+    data class ParashaReader(
+        /** Canonical parasha unit id (1..54), or null for target resolution. */
+        val unitId: Int? = null,
+        /** Canonical perek whose first pasuk selects the unit, or null. */
+        val perekId: Int? = null,
+    ) : ShellRoute {
+        override val routeName: String = ROUTE_NAME
+
+        /** Route-name constant shared with restoration snapshot codecs. */
+        companion object {
+            /** Stable restoration route name for parasha reader entries. */
+            const val ROUTE_NAME = "parashaReader"
+        }
     }
 }

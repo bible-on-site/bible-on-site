@@ -1,30 +1,29 @@
 ---
-description: Flip book (html-flip-book) integration and local dev workflow
+description: Web integration with doradsoft/flip-book
 globs: web/bible-on-site/**/929/**/*,**/Sefer*.tsx,**/FlipBook*,**/copy-local-flip-book*
 alwaysApply: false
 ---
 
 # Flip Book Integration
 
-## Local dev with local html-flip-book repo
+## Local development
 
-- **Build** in `html-flip-book`: `bun run build`
-- **Copy into website** from `web/bible-on-site`: `USE_LOCAL_FLIP_BOOK=1 bun run postinstall` (or add a script that runs that) to copy the local build into node_modules.
+Build the web packages with `bun run build` in
+[doradsoft/flip-book](https://github.com/doradsoft/flip-book). Then run
+`USE_LOCAL_FLIP_BOOK=1 bun run postinstall` from `web/bible-on-site`.
+A fresh override looks for the sibling `flip-book` checkout first, then
+`html-flip-book` for existing clones. Automatic startup tries each in order
+until a version meets the registry pin. Explicit opt-in can use an older
+checkout. A `file:` dependency selects its own checkout across commits. Subsequent builds refresh a copied override from the recorded
+worktree. Use `USE_LOCAL_FLIP_BOOK=0` to disable automatic refresh and
+`bun run flip-book:npm` to restore the registry files.
 
-The website depends on the **published** `html-flip-book-react` package for CI/production; the copy script only runs when `USE_LOCAL_FLIP_BOOK=1` or when the dependency is `file:`.
+## Web package releases
 
-## Publishing html-flip-book — fully automated, never manual
+CI and production consume the published `html-flip-book-react` package.
+Merge upstream web changes first and wait for automated npm publication.
+Swift releases run independently. Never publish manually or create a GitHub
+release by hand. See the [library workflow](https://github.com/doradsoft/flip-book/blob/master/.cursor/rules/ci-cd.mdc).
 
-**Never run `npm publish` manually. Never create GitHub Releases manually.**
-
-See `html-flip-book/.cursor/rules/ci-cd.mdc` for the full CI/CD pipeline details. In short: just merge to master — CI auto-releases, CD auto-publishes to npm.
-
-## Keeping bible-on-site CI green after library changes
-
-When `html-flip-book` types or APIs change, the **published npm package must be updated before** `bible-on-site` CI can pass. Sequence:
-1. Push & merge library changes → CI auto-releases → CD publishes to npm.
-2. Only then update `bible-on-site` to use the new version and push.
-
-When upgrading the dependency version, update **both**:
-- `package.json` → `html-flip-book-react` version
-- `scripts/toggle-flip-book-dep.mjs` → `NPM_VERSION` constant
+When upgrading, update both `html-flip-book-react` in `package.json` and
+`NPM_VERSION` in `scripts/toggle-flip-book-dep.mjs`, then refresh `bun.lock`.

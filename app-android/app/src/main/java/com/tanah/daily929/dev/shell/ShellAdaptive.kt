@@ -69,6 +69,9 @@ internal data class ShellWindowMetrics(
     val fontScale: Float = 1f,
 )
 
+internal val ShellWindowMetrics.hasObstructingHinge: Boolean
+    get() = hinge?.let { it.separating || it.occluding } == true
+
 /** Reader pane arrangements selected from window size and fold posture. */
 internal enum class ReaderPaneArrangement {
     /** One compact reading column. */
@@ -94,6 +97,14 @@ internal data class ReaderAdaptiveLayout(
 
     /** Hinge or visual gutter lane in density-independent pixels. */
     val gapDp: Float,
+    val singlePaneInsets: ReaderPaneInsets = ReaderPaneInsets(),
+)
+
+internal data class ReaderPaneInsets(
+    val leftDp: Float = 0f,
+    val topDp: Float = 0f,
+    val rightDp: Float = 0f,
+    val bottomDp: Float = 0f,
 )
 
 /** Pure adaptive-layout policy shared by Compose surfaces and host tests. */
@@ -114,11 +125,11 @@ internal object ShellAdaptive {
     /** Width of the shell's persistent adaptive navigation rail. */
     const val NAVIGATION_RAIL_WIDTH_DP = 80f
 
-    /** Medium and expanded windows use a rail when no separating hinge owns the window geometry. */
+    /** Medium and expanded windows use a rail when no obstructing hinge owns the window geometry. */
     fun navigationRailVisible(window: ShellWindowMetrics): Boolean =
         window.widthClass != ShellWindowWidthClass.COMPACT &&
             window.heightDp >= MIN_RAIL_HEIGHT_DP &&
-            window.hinge?.separating != true
+            !window.hasObstructingHinge
 
     /**
      * Converts full-window metrics into the content coordinate space beside the
@@ -126,13 +137,13 @@ internal object ShellAdaptive {
      * child, so it occupies the physical right edge: the content origin does
      * not move, but its usable width excludes the rail lane.
      */
-    fun windowInsideNavigationRail(window: ShellWindowMetrics, railVisible: Boolean): ShellWindowMetrics =
-        if (railVisible) {
+    fun windowInsideNavigationRail(window: ShellWindowMetrics, contentWidthDp: Float): ShellWindowMetrics =
+        if (contentWidthDp < window.widthDp) {
             windowInsideInsets(
                 window = window,
                 leftDp = 0f,
                 topDp = 0f,
-                rightDp = NAVIGATION_RAIL_WIDTH_DP,
+                rightDp = window.widthDp - contentWidthDp,
                 bottomDp = 0f,
             )
         } else {
@@ -190,78 +201,6 @@ internal object ShellAdaptive {
         ShellWindowWidthClass.EXPANDED -> EXPANDED_SCAFFOLD_MAX_WIDTH_DP
     }
 
-    /**
-     * Selects the reader arrangement. A separating vertical hinge produces the
-     * RTL book spread (scripture right, companion left); a separating
-     * horizontal hinge produces a tabletop split; large unfolded windows use
-     * the same two-pane study arrangement even when no hinge exists.
-     */
-    fun readerLayout(window: ShellWindowMetrics): ReaderAdaptiveLayout {
-        val hinge = window.hinge
-        val hingeLayout = when {
-            hinge?.separating == true && hinge.orientation == ShellHingeOrientation.VERTICAL ->
-                verticalHingeLayout(window, hinge)
-            hinge?.separating == true && hinge.orientation == ShellHingeOrientation.HORIZONTAL ->
-                horizontalHingeLayout(window, hinge)
-            else -> null
-        }
-        return when {
-            hingeLayout != null -> hingeLayout
-            window.widthDp >= TWO_PANE_READER_WIDTH_DP * window.fontScale -> ReaderAdaptiveLayout(
-                arrangement = ReaderPaneArrangement.VERTICAL_SPREAD,
-                primaryWeight = 1f,
-                secondaryWeight = 1f,
-                gapDp = COMFORTABLE_PANE_GUTTER_DP,
-            )
-            else -> ReaderAdaptiveLayout(
-                arrangement = ReaderPaneArrangement.SINGLE,
-                primaryWeight = 1f,
-                secondaryWeight = 0f,
-                gapDp = 0f,
-            )
-        }
-    }
-
-    private fun verticalHingeLayout(
-        window: ShellWindowMetrics,
-        hinge: ShellHingeMetrics,
-    ): ReaderAdaptiveLayout? {
-        val hingeLeft = hinge.leftDp.coerceIn(0f, window.widthDp)
-        val hingeRight = hinge.rightDp.coerceIn(hingeLeft, window.widthDp)
-        val scriptureWidth = window.widthDp - hingeRight
-        val companionWidth = hingeLeft
-        val minimumPaneWidth = MIN_READER_PANE_WIDTH_DP * window.fontScale
-        if (scriptureWidth < minimumPaneWidth || companionWidth < minimumPaneWidth) {
-            return null
-        }
-        return ReaderAdaptiveLayout(
-            arrangement = ReaderPaneArrangement.VERTICAL_SPREAD,
-            primaryWeight = scriptureWidth,
-            secondaryWeight = companionWidth,
-            gapDp = hingeRight - hingeLeft,
-        )
-    }
-
-    private fun horizontalHingeLayout(
-        window: ShellWindowMetrics,
-        hinge: ShellHingeMetrics,
-    ): ReaderAdaptiveLayout? {
-        val hingeTop = hinge.topDp.coerceIn(0f, window.heightDp)
-        val hingeBottom = hinge.bottomDp.coerceIn(hingeTop, window.heightDp)
-        val scriptureHeight = hingeTop
-        val companionHeight = window.heightDp - hingeBottom
-        val minimumPaneHeight = MIN_READER_PANE_HEIGHT_DP * window.fontScale
-        if (scriptureHeight < minimumPaneHeight || companionHeight < minimumPaneHeight) {
-            return null
-        }
-        return ReaderAdaptiveLayout(
-            arrangement = ReaderPaneArrangement.HORIZONTAL_SPLIT,
-            primaryWeight = scriptureHeight,
-            secondaryWeight = companionHeight,
-            gapDp = hingeBottom - hingeTop,
-        )
-    }
-
     private const val MIN_RAIL_HEIGHT_DP = 480f
     private const val COMPACT_CONTENT_MAX_WIDTH_DP = 620f
     private const val MEDIUM_HOME_MAX_WIDTH_DP = 820f
@@ -271,8 +210,118 @@ internal object ShellAdaptive {
     private const val COMPACT_GRID_COLUMNS = 2
     private const val MEDIUM_GRID_COLUMNS = 3
     private const val EXPANDED_GRID_COLUMNS = 4
-    private const val TWO_PANE_READER_WIDTH_DP = 720f
+}
+
+/** Hinge-aware pane arrangement planner for the adaptive reader — pure arithmetic over hinge and window metrics. */
+internal object ReaderAdaptivePlanner {
+    /**
+     * Selects the reader arrangement. A separating vertical hinge produces the
+     * RTL book spread (scripture right, companion left); a separating
+     * horizontal hinge produces a tabletop split; large unfolded windows use
+     * the same two-pane study arrangement even when no hinge exists.
+     */
+    fun readerLayout(window: ShellWindowMetrics): ReaderAdaptiveLayout {
+        val hinge = window.hinge
+        val single = ReaderAdaptiveLayout(ReaderPaneArrangement.SINGLE, 1f, 0f, 0f)
+        val hingeLayout = when {
+            hinge?.separating == true && hinge.orientation == ShellHingeOrientation.VERTICAL ->
+                verticalHingeLayout(window, hinge)
+            hinge?.separating == true && hinge.orientation == ShellHingeOrientation.HORIZONTAL ->
+                horizontalHingeLayout(window, hinge)
+            else -> null
+        }
+        return when {
+            hingeLayout != null -> hingeLayout
+            window.hasObstructingHinge -> single.copy(singlePaneInsets = singlePaneHingeInsets(window))
+            window.widthDp >= TWO_PANE_READER_WIDTH_DP * window.fontScale -> ReaderAdaptiveLayout(
+                arrangement = ReaderPaneArrangement.VERTICAL_SPREAD,
+                primaryWeight = 1f,
+                secondaryWeight = 1f,
+                gapDp = COMFORTABLE_PANE_GUTTER_DP,
+            )
+            else -> single
+        }
+    }
+
+    /** Physical padding that confines an ordinary surface to the larger clear pane. */
+    fun singlePaneHingeInsets(window: ShellWindowMetrics): ReaderPaneInsets {
+        val hinge = window.hinge
+        if (hinge == null || !window.hasObstructingHinge) return ReaderPaneInsets()
+        return if (hinge.orientation == ShellHingeOrientation.VERTICAL) {
+            val left = hinge.leftDp.coerceIn(0f, window.widthDp)
+            val right = hinge.rightDp.coerceIn(left, window.widthDp)
+            if (window.widthDp - right >= left) ReaderPaneInsets(leftDp = right)
+            else ReaderPaneInsets(rightDp = window.widthDp - left)
+        } else {
+            val top = hinge.topDp.coerceIn(0f, window.heightDp)
+            val bottom = hinge.bottomDp.coerceIn(top, window.heightDp)
+            if (top >= window.heightDp - bottom) ReaderPaneInsets(bottomDp = window.heightDp - top)
+            else ReaderPaneInsets(topDp = bottom)
+        }
+    }
+
+    /** Reclassifies the clear pane as its own window, with no hinge inside it. */
+    fun windowInsideHinge(window: ShellWindowMetrics): ShellWindowMetrics {
+        if (!window.hasObstructingHinge) return window
+        val insets = singlePaneHingeInsets(window)
+        return ShellAdaptive.windowInsideInsets(window, insets.leftDp, insets.topDp, insets.rightDp, insets.bottomDp)
+            .copy(hinge = null)
+    }
+
     private const val MIN_READER_PANE_WIDTH_DP = 240f
     private const val MIN_READER_PANE_HEIGHT_DP = 160f
+    private const val MIN_RAIL_HEIGHT_DP = 480f
+    private const val COMPACT_CONTENT_MAX_WIDTH_DP = 620f
+    private const val MEDIUM_HOME_MAX_WIDTH_DP = 820f
+    private const val EXPANDED_HOME_MAX_WIDTH_DP = 1180f
+    private const val MEDIUM_SCAFFOLD_MAX_WIDTH_DP = 760f
+    private const val EXPANDED_SCAFFOLD_MAX_WIDTH_DP = 920f
+    private const val COMPACT_GRID_COLUMNS = 2
+    private const val MEDIUM_GRID_COLUMNS = 3
+    private const val EXPANDED_GRID_COLUMNS = 4
     private const val COMFORTABLE_PANE_GUTTER_DP = 24f
+    private const val TWO_PANE_READER_WIDTH_DP = 2 * MIN_READER_PANE_WIDTH_DP + COMFORTABLE_PANE_GUTTER_DP
 }
+
+private fun verticalHingeLayout(
+    window: ShellWindowMetrics,
+    hinge: ShellHingeMetrics,
+): ReaderAdaptiveLayout? {
+    val hingeLeft = hinge.leftDp.coerceIn(0f, window.widthDp)
+    val hingeRight = hinge.rightDp.coerceIn(hingeLeft, window.widthDp)
+    val scriptureWidth = window.widthDp - hingeRight
+    val companionWidth = hingeLeft
+    val minimumPaneWidth = MIN_READER_PANE_WIDTH_DP * window.fontScale
+    if (scriptureWidth < minimumPaneWidth || companionWidth < minimumPaneWidth) {
+        return null
+    }
+    return ReaderAdaptiveLayout(
+        arrangement = ReaderPaneArrangement.VERTICAL_SPREAD,
+        primaryWeight = scriptureWidth,
+        secondaryWeight = companionWidth,
+        gapDp = hingeRight - hingeLeft,
+    )
+}
+
+private fun horizontalHingeLayout(
+    window: ShellWindowMetrics,
+    hinge: ShellHingeMetrics,
+): ReaderAdaptiveLayout? {
+    val hingeTop = hinge.topDp.coerceIn(0f, window.heightDp)
+    val hingeBottom = hinge.bottomDp.coerceIn(hingeTop, window.heightDp)
+    val scriptureHeight = hingeTop
+    val companionHeight = window.heightDp - hingeBottom
+    val minimumPaneHeight = MIN_READER_PANE_HEIGHT_DP * window.fontScale
+    if (scriptureHeight < minimumPaneHeight || companionHeight < minimumPaneHeight) {
+        return null
+    }
+    return ReaderAdaptiveLayout(
+        arrangement = ReaderPaneArrangement.HORIZONTAL_SPLIT,
+        primaryWeight = scriptureHeight,
+        secondaryWeight = companionHeight,
+        gapDp = hingeBottom - hingeTop,
+    )
+}
+
+private const val MIN_READER_PANE_WIDTH_DP = 240f
+private const val MIN_READER_PANE_HEIGHT_DP = 160f

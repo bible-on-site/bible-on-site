@@ -6,7 +6,6 @@
              xmlns:controls="clr-namespace:BibleOnSite.Controls"
              xmlns:fonts="clr-namespace:Fonts"
              xmlns:converters="clr-namespace:BibleOnSite.Converters"
-             xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
              x:Class="BibleOnSite.Pages.MoadimListPage"
              x:DataType="viewmodels:MoadimListViewModel"
              Title="מועדים על הפרק"
@@ -38,17 +37,12 @@
     <Grid Grid.Row="1" RowDefinitions="*">
         <!-- The published catalogue ordered by annual order and grouped by
              its Hebrew-month anchor — the מעגל השנה reading order. -->
-        <!-- Windows: edge-to-edge list rows at monitor width are
-             unscanable — cap and center the column (#2766). -->
-        <CollectionView ItemsSource="{Binding Groups}"
+        <CollectionView x:Name="MoadimCollectionView"
+                        AutomationId="MoadimList"
+                        ItemsSource="{Binding Groups}"
                         IsGrouped="True"
                         SelectionMode="None"
                         Margin="8">
-            <CollectionView.MaximumWidthRequest>
-                <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
-                    <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
-                </OnPlatform>
-            </CollectionView.MaximumWidthRequest>
             <CollectionView.GroupHeaderTemplate>
                 <DataTemplate x:DataType="viewmodels:MoedMonthGroup">
                     <Label Text="{Binding MonthName}"

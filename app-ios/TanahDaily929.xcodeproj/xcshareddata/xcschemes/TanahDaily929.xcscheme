@@ -31,12 +31,23 @@
       <Testables>
          <TestableReference
             skipped = "NO"
-            parallelizable = "YES">
+            parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "FD05628E64A922A379032755"
                BuildableName = "TanahDaily929Tests.xctest"
                BlueprintName = "TanahDaily929Tests"
+               ReferencedContainer = "container:TanahDaily929.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "AA1000000000000000000008"
+               BuildableName = "TanahDaily929UITests.xctest"
+               BlueprintName = "TanahDaily929UITests"
                ReferencedContainer = "container:TanahDaily929.xcodeproj">
             </BuildableReference>
          </TestableReference>

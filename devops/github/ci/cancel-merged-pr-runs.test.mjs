@@ -560,7 +560,7 @@ test("trusted event entrypoint saves proof and rejects candidate execution conte
     await assert.rejects(main({ env, args: [] }), /Explicit mode/);
     await writeFile(eventPath, JSON.stringify({ repository: repo(), ref: "refs/heads/feature" }));
     await assert.rejects(main({ env, args: ["--apply"] }), /Unsupported/);
-    for (const event of ["workflow_run", "delete"]) {
+    for (const event of ["workflow_run", "delete", "schedule", "workflow_dispatch"]) {
       const eventPayload = { repository: repo(), workflow_run: { event: "pull_request" },
         ref_type: "branch", ref: `gh-readonly-queue/master/pr-10-${sha("b")}` };
       await writeFile(eventPath, JSON.stringify(eventPayload));
@@ -571,17 +571,27 @@ test("trusted event entrypoint saves proof and rejects candidate execution conte
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test("workflow only checks out trusted default-branch code and has no scheduler or force cancellation", async () => {
+test("workflow only checks out trusted default-branch code and its scheduler is read-only detection", async () => {
   const workflow = await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml", import.meta.url), "utf8");
   assert.match(workflow, /push:\s+branches: \[master\]/);
   assert.doesNotMatch(workflow, /pull_request_target/);
   assert.match(workflow, /ref: \$\{\{ github.sha \}\}/);
   assert.match(workflow, /GH_TOKEN: \$\{\{ github.token \}\}/);
-  assert.doesNotMatch(workflow, /schedule:|force-cancel|BOT_PAT|pull_request\.head\.sha/);
+  // The indefinite runner-acquisition state emits no workflow lifecycle event,
+  // and the leak cases of the global reconciliations by definition produce no
+  // reliable lifecycle event either, so the bounded sweep is the primary
+  // surface for all of them. It must not introduce broad force cancellation,
+  // candidate checkout or a PAT.
+  assert.match(workflow, /schedule:\s*\n\s*- cron: "\*\/10 \* \* \* \*"/);
+  assert.doesNotMatch(workflow, /force-cancel|BOT_PAT|pull_request\.head\.sha/);
   assert.match(workflow, /cancel-in-progress: false/);
-  assert.match(workflow, /types: \[in_progress, completed\]/);
-  const legacy = workflow.split("  inspect:")[1].split("  merged:")[0];
-  assert.match(legacy, /workflow_run\.event == 'merge_group' &&\s+github.event.workflow_run.workflow_id == 105623149/);
+  assert.match(workflow, /types: \[completed\]/);
+  const watch = workflow.split("  watch:")[1].split("  merged:")[0];
+  assert.match(watch, /actions: read/);
+  assert.doesNotMatch(watch, /actions: write|cancel-merged-pr-runs\.mjs/);
+  const legacy = workflow.split("  inspect:")[1].split("  recover:")[0];
+  assert.doesNotMatch(legacy, /workflow_run/);
+  assert.match(legacy, /REAPER_OPERATION: reap/);
 });
 
 test("independent reconciliation jobs cannot evict each other's queued work", async () => {

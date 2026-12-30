@@ -3,6 +3,14 @@ name: App Mobile E2E
 on:
   workflow_call:
     inputs:
+      run_android:
+        description: "Run the Android CI jobs"
+        type: boolean
+        default: true
+      run_ios:
+        description: "Run the iOS CI jobs"
+        type: boolean
+        default: true
       e2e_selection_mode:
         # workflow_call inputs cannot be `choice`; only the exact value
         # "enforce" narrows the run — anything else stays the shadow report.
@@ -19,6 +27,14 @@ on:
         default: ""
   workflow_dispatch:
     inputs:
+      run_android:
+        description: "Run the Android CI jobs"
+        type: boolean
+        default: true
+      run_ios:
+        description: "Run the iOS CI jobs"
+        type: boolean
+        default: true
       e2e_selection_mode:
         description: "shadow reports the affected subset; enforce runs only it (#2085)"
         type: choice
@@ -43,6 +59,7 @@ jobs:
   plan_android:
     timeout-minutes: 60
     name: Plan Android shards
+    if: ${{ inputs.run_android }}
     runs-on: ubuntu-latest
     outputs:
       android-matrix: ${{ steps.matrix.outputs.matrix }}
@@ -73,12 +90,21 @@ jobs:
           if [ "${{ inputs.force_full_suite }}" = "true" ]; then
             FORCE_ARGS=(--force-full)
           fi
+          # A pull request diffs only its own change: the merge commit also
+          # carries every master commit since the coverage snapshot, and
+          # master's edits were already validated by master CI — comparing
+          # from the snapshot re-selects the full suite in every descendant
+          # PR whenever master last touched a global-trigger path.
+          COMPARE_BASE_ARGS=()
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            COMPARE_BASE_ARGS=(--compare-base "${{ github.event.pull_request.base.sha }}")
+          fi
           node devops/github/ci/e2e-impact/e2e-impact.ts select \
             --suite app/mobile-e2e \
             --platform android \
             --tested-sha "${{ github.sha }}" \
             --out "$RUNNER_TEMP/android-plan/selection-manifest.json" \
-            --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}"
+            --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}" "${COMPARE_BASE_ARGS[@]}"
       - name: Plan runtime-balanced Android shards
         run: |
           HISTORY_ARGS=()
@@ -108,7 +134,7 @@ jobs:
   android:
     name: Appium Android shard ${{ matrix.shard }}
     needs: plan_android
-    if: ${{ always() && !cancelled() && needs.plan_android.result == 'success' && needs.plan_android.outputs.android-shards != '0' }}
+    if: ${{ inputs.run_android && always() && !cancelled() && needs.plan_android.result == 'success' && needs.plan_android.outputs.android-shards != '0' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan_android.outputs.android-matrix) }}
@@ -131,7 +157,7 @@ jobs:
     timeout-minutes: 60
     name: Merge complete Android suite
     needs: [android, plan_android]
-    if: ${{ always() && !cancelled() && needs.plan_android.result == 'success' && needs.plan_android.outputs.android-shards != '0' && needs.android.result == 'success' }}
+    if: ${{ inputs.run_android && always() && !cancelled() && needs.plan_android.result == 'success' && needs.plan_android.outputs.android-shards != '0' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -239,7 +265,7 @@ jobs:
   # speed. Additive to Appium, which keeps every packaged-app journey.
   android_device_tests:
     name: XHarness Android device tests
-    if: ${{ always() && !cancelled() && !failure() }}
+    if: ${{ inputs.run_android && always() && !cancelled() && !failure() }}
     uses: ./.github/workflows/app-mobile-e2e-runner.yml
     with:
       platform: Android
@@ -258,7 +284,7 @@ jobs:
   # It needs no perushim/test-harness inputs, so it runs beside the Debug leg.
   android_release_smoke:
     name: Android Release startup smoke
-    if: ${{ always() && !cancelled() && !failure() }}
+    if: ${{ inputs.run_android && always() && !cancelled() && !failure() }}
     uses: ./.github/workflows/app-mobile-e2e-runner.yml
     with:
       platform: Android
@@ -268,21 +294,20 @@ jobs:
       workload: maui-android
       mode: release-smoke
 
-  # Build exactly once without a simulator competing for CPU and memory.
+  # Build exactly once without a simulator competing for CPU and memory. A
+  # one-shard plan builds inside its only leg instead: a separate build job
+  # would acquire a runner a second time and transfer the app to the only
+  # job that consumes it.
   build_ios:
     name: Build shared iOS app
-    if: ${{ always() && !cancelled() && !failure() }}
-    # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
-    # fifteen minutes, so any lane that overlaps a shard-length execution dies
-    # runnerless with zero steps. Every heavy macOS lane serializes through one
-    # repository-wide gate — pending lanes wait in the scheduler (which does not
-    # consume the acquisition budget) instead of competing for the fleet. The
-    # gate sits on the caller job so the callee never enters runner acquisition
-    # before its turn.
-    concurrency:
-      group: xcode27-fleet
-      cancel-in-progress: false
-      queue: max
+    needs: plan_ios
+    if: ${{ inputs.run_ios && always() && !cancelled() && !failure() && needs.plan_ios.outputs.ios-shards != '0' && needs.plan_ios.outputs.ios-shards != '1' }}
+    # No xcode27-fleet gate: the width-1 serialization was #4257 incident
+    # response when concurrent acquisitions died runnerless at ~15 minutes.
+    # The 2026-12-29 canary (run 52485862231) ran three concurrent xcode-27
+    # acquisitions to success inside ten minutes, and job 161582349212 survived
+    # 4h25m in acquisition the day before — the abandonment signature is gone,
+    # so the gate only suppressed pool utilization (depth 24 for one holder).
     uses: ./.github/workflows/app-mobile-e2e-runner.yml
     with:
       platform: iOS
@@ -302,6 +327,7 @@ jobs:
   plan_ios:
     timeout-minutes: 60
     name: Plan iOS shards
+    if: ${{ inputs.run_ios }}
     runs-on: ubuntu-latest
     outputs:
       ios-matrix: ${{ steps.matrix.outputs.matrix }}
@@ -339,24 +365,55 @@ jobs:
           # --allow-empty: today's smoke policy always selects ≥1 case, but a
           # future policy could legitimately empty the set — the ios-shards==0
           # guards on the ios/merge_ios jobs then skip the whole iOS leg.
+          # A pull request diffs only its own change: the merge commit also
+          # carries every master commit since the coverage snapshot, and
+          # master's edits were already validated by master CI — comparing
+          # from the snapshot re-selects the full suite in every descendant
+          # PR whenever master last touched a global-trigger path.
+          COMPARE_BASE_ARGS=()
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            COMPARE_BASE_ARGS=(--compare-base "${{ github.event.pull_request.base.sha }}")
+          fi
           node devops/github/ci/e2e-impact/e2e-impact.ts select \
             --suite app/mobile-e2e \
             --platform ios \
             --tested-sha "${{ github.sha }}" \
             --out "$RUNNER_TEMP/ios-plan/selection-manifest.json" \
-            --compare --allow-empty "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}"
+            --compare --allow-empty "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}" "${COMPARE_BASE_ARGS[@]}"
       - name: Plan runtime-balanced iOS shards
         run: |
           HISTORY_ARGS=()
           if [ -f "$RUNNER_TEMP/ios-baseline/coverage-tree.json" ]; then
             HISTORY_ARGS=(--history "$RUNNER_TEMP/ios-baseline/coverage-tree.json")
           fi
+          # #4271 post-ungate calibration (2026-12-29): the width-1 inputs
+          # priced the #4257 incident window, when the repo-global execution
+          # gate serialized acquisitions and concurrent attempts died
+          # runnerless. With the gate retired the xcode-27 pool serves
+          # concurrent acquisitions directly: the 2026-12-29 canary (run
+          # 52485862231) ran three concurrent xcode-27 acquisitions to success
+          # inside ten minutes with zero runnerless deaths, and job
+          # 161582349212 had already survived 4h25m in acquisition the day
+          # before — the abandonment signature the incident pricing encoded
+          # is gone. Width 3 is the canary-proven concurrency; the 8-minute
+          # acquisition latency is the 6.5min empty-pool probe and 5-10min
+          # canary legs padded for congestion; the failure rate keeps a
+          # conservative 10% pad over the small clean sample rather than the
+          # incident-era 50%. Setup, per-attempt failure cost and runtime
+          # inflation are fleet-independent measurements and stay unchanged;
+          # all values are fingerprinted into the emitted shard plan.
           node devops/github/ci/e2e-impact/e2e-impact.ts plan \
             --suite app/mobile-e2e \
             --platform ios \
             --manifest "$RUNNER_TEMP/ios-plan/selection-manifest.json" \
             --tested-sha "${{ github.sha }}" \
             --mode "${{ inputs.e2e_selection_mode }}" \
+            --fleet-width 3 \
+            --setup-minutes 9 \
+            --acquisition-minutes 8 \
+            --acquisition-failure-rate 0.1 \
+            --acquisition-failure-minutes 15 \
+            --runtime-inflation 1.2 \
             --out "$RUNNER_TEMP/ios-plan/ios-shard-plan.json" \
             --shard-dir "$RUNNER_TEMP/ios-plan/shards" "${HISTORY_ARGS[@]}"
       - name: Emit iOS matrix
@@ -373,20 +430,15 @@ jobs:
   ios:
     name: Appium iOS shard ${{ matrix.shard }}
     needs: [build_ios, plan_ios]
-    # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
-    # fifteen minutes — far shorter than a shard's execution — so concurrent
-    # shard legs were guaranteed to die runnerless with zero steps. Matrix legs
-    # in this one repository-wide gate serialize against each other and every
-    # other heavy macOS lane: pending lanes wait in the scheduler (which does
-    # not consume the acquisition budget) and acquire the fleet only when it is
-    # actually free.
-    concurrency:
-      group: xcode27-fleet
-      cancel-in-progress: false
-      queue: max
+    # No xcode27-fleet gate: the width-1 serialization was #4257 incident
+    # response when concurrent acquisitions died runnerless at ~15 minutes.
+    # The 2026-12-29 canary (run 52485862231) ran three concurrent xcode-27
+    # acquisitions to success inside ten minutes, and job 161582349212 survived
+    # 4h25m in acquisition the day before — the abandonment signature is gone,
+    # so the gate only suppressed pool utilization (depth 24 for one holder).
     # The job-level if is evaluated before the matrix expands, so a zero-shard
     # plan skips cleanly instead of failing on an empty matrix.
-    if: ${{ always() && !cancelled() && needs.build_ios.result == 'success' && needs.plan_ios.result == 'success' && needs.plan_ios.outputs.ios-shards != '0' }}
+    if: ${{ inputs.run_ios && always() && !cancelled() && needs.plan_ios.result == 'success' && needs.plan_ios.outputs.ios-shards != '0' && needs.build_ios.result == (needs.plan_ios.outputs.ios-shards == '1' && 'skipped' || 'success') }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan_ios.outputs.ios-matrix) }}
@@ -399,9 +451,10 @@ jobs:
       workload: maui-ios
       shard: ${{ matrix.shard }}
       shard_manifest: ${{ matrix.manifest }}
-      mode: prebuilt-run
+      mode: ${{ needs.plan_ios.outputs.ios-shards == '1' && 'build-and-run' || 'prebuilt-run' }}
       e2e_selection_mode: ${{ inputs.e2e_selection_mode }}
       force_full_suite: ${{ inputs.force_full_suite }}
+      perushim_notes_sqlite_artifact: ${{ inputs.perushim_notes_sqlite_artifact }}
 
   merge_ios:
     timeout-minutes: 60
@@ -409,7 +462,7 @@ jobs:
     needs: [ios, plan_ios]
     # Skips with the runner matrix on a legitimately empty plan; a failed plan
     # or a failed shard still fails the workflow before reaching this gate.
-    if: ${{ always() && !cancelled() && needs.plan_ios.result == 'success' && needs.plan_ios.outputs.ios-shards != '0' && needs.ios.result == 'success' }}
+    if: ${{ inputs.run_ios && always() && !cancelled() && needs.plan_ios.result == 'success' && needs.plan_ios.outputs.ios-shards != '0' && needs.ios.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

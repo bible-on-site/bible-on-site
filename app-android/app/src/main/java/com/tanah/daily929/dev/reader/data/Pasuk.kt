@@ -70,4 +70,7 @@ class Pasuk(
 
     /** The ordered canonical segments. */
     val segments: List<PasukSegment>,
+
+    /** Zero-based canonical position of the first segment in a clipped pasuk. */
+    val segmentIndexOffset: Int = 0,
 )

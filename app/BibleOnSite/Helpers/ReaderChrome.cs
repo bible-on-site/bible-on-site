@@ -206,6 +206,7 @@ public sealed class ReaderChrome
     private object? _readerTransition;
     private double _readerTransitionWidth;
     private (bool InputTransparent, Action RestoreAccessibility)? _readerInteraction;
+    private PreferencesService? _spreadPreferences;
     private bool _spreadActive;
     private bool _articlesSpreadActive;
     private Thickness _readingBaseMargin;
@@ -214,8 +215,16 @@ public sealed class ReaderChrome
     private Thickness _bottomBarBaseMargin;
     private int _articlesBaseColumnCount;
 
+#if WINDOWS
+    private static readonly global::Windows.UI.ViewManagement.UISettings SystemTextSettings = new();
+    private Action? _unsubscribeSystemTextScale;
+#endif
+
 #if BIBLEONSITE_UNIT_TESTS
     internal static bool? TestWideCompanionSpread { get; set; }
+    internal static Func<double>? TestSystemTextScale { get; set; }
+    private static event Action? TestSystemTextScaleChanged;
+    internal static void RaiseTestSystemTextScaleChanged() => TestSystemTextScaleChanged?.Invoke();
 #endif
 
     private static bool SupportsWideCompanionSpread =>
@@ -253,6 +262,10 @@ public sealed class ReaderChrome
             }
         }
         _ui.ContentArea.SizeChanged += OnReaderViewportResized;
+        if (SupportsWideCompanionSpread)
+        {
+            _ui.ContentArea.Loaded += OnReaderViewportLoaded;
+        }
         _ui.ContentArea.Unloaded += OnReaderViewportUnloaded;
 
         _ui.BottomBar.PerushimToggleRequested += OnPerushimToggleRequested;
@@ -338,11 +351,18 @@ public sealed class ReaderChrome
     /// <summary>Exits fullscreen — restores the toolbar, bottom bar and fan.</summary>
     public void ExitFullScreen()
     {
+        var wasExitFocused = ReaderChromeFocus.HasKeyboardFocus(_ui.ExitFullscreenButton);
         _ui.ExitFullscreenButton.IsVisible = false;
         _ui.Toolbar.IsVisible = true;
         _ui.BottomBar.IsVisible = true;
         _ui.FanMenu.IsVisible = !Config.HomeUxPreview.Enabled;
         _actions.FullscreenStateChanged?.Invoke(false);
+        RefreshCompanionLayout();
+        OnPerushimLayoutChanged(this, EventArgs.Empty);
+        if (wasExitFocused && !ReaderChromeFocus.RestoreFocusWithin(_ui.BottomBar as VisualElement ?? _ui.Toolbar))
+        {
+            ReaderChromeFocus.RestoreFocusWithin(ReadingSurface.IsVisible ? ReadingSurface : _ui.Toolbar);
+        }
     }
 
     /// <summary>Desktop F11 — flips between fullscreen and the normal reader chrome.</summary>
@@ -500,6 +520,7 @@ public sealed class ReaderChrome
     {
         var useSpread = articles && TryGetWideSpreadPlan(out _);
         var reading = ReadingSurface;
+        var handOffFocus = articles && !useSpread && reading.IsVisible && ReaderChromeFocus.HasKeyboardFocus(reading);
         reading.IsVisible = !articles || useSpread;
         reading.TranslationX = 0;
         _ui.ArticlesView.IsVisible = articles;
@@ -518,14 +539,36 @@ public sealed class ReaderChrome
             _readerInteraction = null;
         }
         ApplyCompanionSpreadLayout(articles);
+        if (handOffFocus && _ui.ArticlesView is VisualElement articlesElement && !ReaderChromeFocus.RestoreFocusWithin(articlesElement))
+        {
+            ReaderChromeFocus.RestoreFocusWithin(_ui.BottomBar as VisualElement ?? _ui.Toolbar);
+        }
         if (notify) { _actions.ArticlesVisibilityChanged?.Invoke(articles); }
     }
 
     private bool TryGetWideSpreadPlan(out DesktopSpreadPlan plan)
     {
-        plan = DesktopSpreadPlan.ForWidth(_ui.ContentArea.Width);
-        return SupportsWideCompanionSpread && plan.IsActive;
+        if (!SupportsWideCompanionSpread)
+        {
+            plan = DesktopSpreadPlan.None;
+            return false;
+        }
+
+        var textScale = NormalizeTextScale(PreferencesService.Instance.FontFactor) * NormalizeTextScale(SystemTextScale());
+        plan = DesktopSpreadPlan.ForWidth(_ui.ContentArea.Width, textScale);
+        return plan.IsActive;
     }
+
+    private static double NormalizeTextScale(double scale) => double.IsFinite(scale) && scale > 0 ? scale : 1.0;
+
+    private static double SystemTextScale() =>
+#if WINDOWS
+        SystemTextSettings.TextScaleFactor;
+#elif BIBLEONSITE_UNIT_TESTS
+        TestSystemTextScale?.Invoke() ?? 1.0;
+#else
+        1.0;
+#endif
 
     private static Thickness MarginOf(object? element) => element is View view ? view.Margin : new Thickness();
 
@@ -644,12 +687,19 @@ public sealed class ReaderChrome
             return;
         }
 
+        RefreshCompanionLayout();
+    }
+
+    private void RefreshCompanionLayout()
+    {
         if (IsShowingArticles)
         {
             var useSpread = TryGetWideSpreadPlan(out _);
             if (useSpread != _articlesSpreadActive)
             {
-                FinishReaderMode(true, notify: false);
+                var wasTransitioning = _readerTransition is not null;
+                CancelReaderTransition();
+                FinishReaderMode(true, notify: wasTransitioning);
                 return;
             }
             ApplyCompanionSpreadLayout(true);
@@ -662,12 +712,56 @@ public sealed class ReaderChrome
         }
     }
 
+    private void OnReaderViewportLoaded(object? sender, EventArgs e)
+    {
+        if (_spreadPreferences is not null) { return; }
+        _spreadPreferences = PreferencesService.Instance;
+        _spreadPreferences.PreferencesChanged += OnSpreadPreferencesChanged;
+#if WINDOWS
+        var dispatcher = _ui.ContentArea.Dispatcher;
+        void OnTextScaleChanged(global::Windows.UI.ViewManagement.UISettings settings, object args) =>
+            dispatcher.Dispatch(RefreshSystemTextScale);
+        SystemTextSettings.TextScaleFactorChanged += OnTextScaleChanged;
+        _unsubscribeSystemTextScale = () => SystemTextSettings.TextScaleFactorChanged -= OnTextScaleChanged;
+#elif BIBLEONSITE_UNIT_TESTS
+        TestSystemTextScaleChanged += RefreshSystemTextScale;
+#endif
+        OnSpreadPreferencesChanged(sender, e);
+    }
+
     private void OnReaderViewportUnloaded(object? sender, EventArgs e)
     {
+        if (_spreadPreferences is not null)
+        {
+            _spreadPreferences.PreferencesChanged -= OnSpreadPreferencesChanged;
+            _spreadPreferences = null;
+#if WINDOWS
+            _unsubscribeSystemTextScale?.Invoke();
+            _unsubscribeSystemTextScale = null;
+#elif BIBLEONSITE_UNIT_TESTS
+            TestSystemTextScaleChanged -= RefreshSystemTextScale;
+#endif
+        }
         if (_readerTransition is null) { return; }
         CancelReaderTransition();
         FinishReaderMode(IsShowingArticles, notify: false);
     }
+
+    private void OnSpreadPreferencesChanged(object? sender, EventArgs e)
+    {
+        RefreshCompanionLayout();
+        OnPerushimLayoutChanged(sender, e);
+    }
+
+#if WINDOWS || BIBLEONSITE_UNIT_TESTS
+    private void RefreshSystemTextScale()
+    {
+        if (_spreadPreferences is not null)
+        {
+            OnSpreadPreferencesChanged(this, EventArgs.Empty);
+        }
+    }
+#endif
 
     /// <summary>Bottom-bar chevron — toggles the perushim sheet.</summary>
     private async void OnPerushimToggleRequested(object? sender, EventArgs e)
@@ -808,5 +902,7 @@ public sealed class ReaderChrome
         _ui.ExitFullscreenButton.ResetPosition();
         _ui.ExitFullscreenButton.IsVisible = true;
         _actions.FullscreenStateChanged?.Invoke(true);
+        RefreshCompanionLayout();
+        OnPerushimLayoutChanged(this, EventArgs.Empty);
     }
 }

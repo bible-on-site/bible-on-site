@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.navigation
 
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,7 +23,7 @@ class ShellNavigationModelReaderPositionTest {
             ),
         )
 
-        assertTrue(model.updateCurrentReaderTarget(perekId = 4, pasukNumber = null, articleId = null))
+        assertTrue(model.updateCurrentReaderTarget(perekId = 4, pasukAnchor = null, articleId = null))
         val updated = model.currentRoute() as ShellRoute.PerekReader
         assertEquals(4, updated.perekId)
         assertNull(updated.pasukNumber)
@@ -36,7 +37,7 @@ class ShellNavigationModelReaderPositionTest {
         val model = ShellNavigationModel()
         model.push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = 3))
 
-        assertTrue(model.updateCurrentReaderTarget(perekId = 11, pasukNumber = 5, articleId = 8))
+        assertTrue(model.updateCurrentReaderTarget(perekId = 11, pasukAnchor = PasukViewportAnchor(5), articleId = 8))
         val updated = model.currentRoute() as ShellRoute.PerekReader
         assertEquals(11, updated.perekId)
         assertEquals(5, updated.pasukNumber)
@@ -57,10 +58,18 @@ class ShellNavigationModelReaderPositionTest {
             ),
         )
 
-        assertTrue(model.updateCurrentReaderTarget(perekId = 11, pasukNumber = 9, articleId = null))
+        assertTrue(
+            model.updateCurrentReaderTarget(
+                perekId = 11,
+                pasukAnchor = PasukViewportAnchor(9, 512, 1),
+                articleId = null,
+            ),
+        )
         val updated = model.currentRoute() as ShellRoute.PerekReader
         assertEquals(11, updated.perekId)
         assertEquals(9, updated.pasukNumber)
+        assertEquals(512, updated.pasukAnchorFractionMilli)
+        assertEquals(1, updated.pasukAnchorCopyIndex)
         assertNull(updated.articleId)
         assertEquals(2, model.stackSnapshot().size)
     }
@@ -71,7 +80,13 @@ class ShellNavigationModelReaderPositionTest {
         val model = ShellNavigationModel()
         model.push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR))
 
-        assertTrue(model.updateCurrentReaderTarget(perekId = 11, pasukNumber = 9, articleId = null))
+        assertTrue(
+            model.updateCurrentReaderTarget(
+                perekId = 11,
+                pasukAnchor = PasukViewportAnchor(9),
+                articleId = null,
+            ),
+        )
         val updated = model.currentRoute() as ShellRoute.PerekReader
         assertEquals(11, updated.perekId)
         assertEquals(9, updated.pasukNumber)
@@ -82,7 +97,7 @@ class ShellNavigationModelReaderPositionTest {
     fun `reader position update is a no-op outside the reader`() {
         val model = ShellNavigationModel()
 
-        assertFalse(model.updateCurrentReaderTarget(perekId = 4, pasukNumber = null, articleId = null))
+        assertFalse(model.updateCurrentReaderTarget(perekId = 4, pasukAnchor = null, articleId = null))
         assertEquals(ShellRoute.Home, model.currentRoute())
     }
 }

@@ -32,9 +32,10 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
 - a minimal Hebrew/RTL home surface with stable accessibility identifiers for
   future UI tests;
 - a local SwiftPM `TanahFoundation` package with explicit module boundaries:
-  `TanahPlatform` owns host-testable platform services and contracts,
-  `TanahFeatureState` depends on that platform module for typed feature/read
-  models, and the SwiftUI application target remains the UI composition edge;
+  `TanahCore` owns the pure-Foundation contracts that Linux CI can test,
+  `TanahPlatform` owns the Apple platform adapters and re-exports the core,
+  `TanahFeatureState` consumes those typed feature/read models, and the SwiftUI
+  application target remains the UI composition edge;
 - byte-exact API signing primitives for the shared `key-id:secret` contract,
   with XCTest golden vectors for canonical strings, SHA-256 body hashes, and
   HMAC-SHA256 signatures;
@@ -75,10 +76,12 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
   file-I/O failures degrade through caller-owned fallbacks, and unreadable
   packaged assets or unavailable bundled content opens emit one sanitized
   warning;
-- a pull-request and merge-queue CI lane on `xcode-27` that selects a stable
-  Xcode, enforces the toolchain `swift-format` and pinned SwiftLint contracts,
-  builds unsigned, runs the XCTest bundle in an available iPhone simulator,
-  and uploads no artifacts.
+- two pull-request and merge-queue CI lanes: the Ubuntu 26.04 package lane runs
+  inside a digest-pinned official Swift `resolute` container, enforces the
+  toolchain `swift-format` contract, and tests the pure-Foundation SwiftPM
+  package; the `macos-26` scaffold lane uses the standard macOS pool's stable
+  Xcode, enforces pinned SwiftLint, builds unsigned, runs the XCTest unit and UI
+  automation bundles in an available iPhone simulator, and uploads no artifacts.
 
 The scaffold intentionally does not include credential packaging,
 feature networking services, feature state persistence, store signing,

@@ -3,9 +3,13 @@ package com.tanah.daily929.dev.shell
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -14,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 /**
@@ -23,6 +29,34 @@ import androidx.compose.ui.unit.dp
  * capsule's visibility remains the Android-only preference override — never
  * a behavioral replacement for system Back.
  */
+@Composable
+internal fun ShellCapsuleOverlay(
+    visible: Boolean,
+    backEnabled: Boolean,
+    railVisible: Boolean,
+    onBack: () -> Unit,
+    onHome: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(start = if (railVisible) ShellAdaptive.NAVIGATION_RAIL_WIDTH_DP.dp else 0.dp),
+    ) {
+        if (visible) {
+            // In the forced-RTL shell, start is the physical right edge.
+            CapsuleTopBar(
+                backEnabled = backEnabled,
+                onBack = onBack,
+                onHome = onHome,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun CapsuleTopBar(
     backEnabled: Boolean,
@@ -79,7 +113,9 @@ private fun CapsuleButton(
         Text(
             text = glyph,
             color = MaterialTheme.colorScheme.onPrimary,
+            fontFamily = FontFamily.Default,
             style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.clearAndSetSemantics {},
         )
     }
 }

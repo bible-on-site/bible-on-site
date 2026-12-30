@@ -6,15 +6,27 @@ import {
 	READING_WORDS_PER_MINUTE,
 } from "../../../../shared/reading-metrics/index";
 import {
+	classifyAggregateMetricRow,
+	countOrphanedMetricKeys,
+	countOrphanedPerushMetrics,
+	diffPerushGroupMetrics,
 	type Executor,
+	emptyMetricReadinessCounts,
+	estimateStoredMetricSeconds,
 	executePerushGroupPlan,
+	formatMetricReadinessCounts,
+	mergeMetricReadinessCounts,
+	metricRowRateDrifted,
 	type PerushNoteMetricSource,
 	perushNoteMetricStorageKey,
 	planPerushGroupMetrics,
 	pruneOrphanedPerushMetrics,
+	recordMetricRowReadiness,
+	refreshMetricRowRate,
 	revalidateWebsite,
 	revalidationTargets,
 	type StoredPerushNoteMetric,
+	type StoredPerushTotalMetric,
 	sha256,
 } from "../../../scripts/backfill-reading-metrics-lib.mts";
 
@@ -59,6 +71,19 @@ function storedRowsFromPlan(
 	);
 }
 
+function storedTotalFromPlan(
+	plan: ReturnType<typeof planPerushGroupMetrics>,
+	overrides: Partial<StoredPerushTotalMetric> = {},
+): StoredPerushTotalMetric {
+	return {
+		wordCount: plan.total.wordCount,
+		wordsPerMinute: READING_WORDS_PER_MINUTE,
+		calcVersion: READING_METRICS_CALC_VERSION,
+		sourceHash: plan.total.sourceHash,
+		...overrides,
+	};
+}
+
 describe("planPerushGroupMetrics", () => {
 	it("computes note rows and the aggregate in canonical order", () => {
 		const plan = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
@@ -96,6 +121,7 @@ describe("planPerushGroupMetrics", () => {
 			calcVersion: READING_METRICS_CALC_VERSION,
 			sourceHash: expectedTotalHash,
 			write: true,
+			rateOnly: false,
 		});
 	});
 
@@ -104,10 +130,7 @@ describe("planPerushGroupMetrics", () => {
 		const replay = planPerushGroupMetrics(
 			sampleNotes(),
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 		);
 
 		expect(replay.noteRows.map((row) => row.write)).toEqual([false, false]);
@@ -123,10 +146,7 @@ describe("planPerushGroupMetrics", () => {
 		const replay = planPerushGroupMetrics(
 			changedNotes,
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 		);
 
 		expect(replay.noteRows.map((row) => row.write)).toEqual([false, true]);
@@ -141,10 +161,7 @@ describe("planPerushGroupMetrics", () => {
 		const replay = planPerushGroupMetrics(
 			withEarlierNote,
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 		);
 
 		expect(replay.noteRows[1]).toMatchObject({
@@ -167,10 +184,13 @@ describe("planPerushGroupMetrics", () => {
 				{ ...row, calcVersion: READING_METRICS_CALC_VERSION - 1 },
 			]),
 		);
-		const replay = planPerushGroupMetrics(sampleNotes(), oldVersionNotes, {
-			calcVersion: READING_METRICS_CALC_VERSION - 1,
-			sourceHash: initial.total.sourceHash,
-		});
+		const replay = planPerushGroupMetrics(
+			sampleNotes(),
+			oldVersionNotes,
+			storedTotalFromPlan(initial, {
+				calcVersion: READING_METRICS_CALC_VERSION - 1,
+			}),
+		);
 
 		expect(replay.noteRows.map((row) => row.write)).toEqual([true, true]);
 		expect(replay.total.write).toBe(true);
@@ -181,15 +201,85 @@ describe("planPerushGroupMetrics", () => {
 		const replay = planPerushGroupMetrics(
 			sampleNotes(),
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 			true,
 		);
 
 		expect(replay.noteRows.map((row) => row.write)).toEqual([true, true]);
 		expect(replay.total.write).toBe(true);
+	});
+
+	it("repairs a fresh aggregate whose reading rate drifted without rewriting note rows", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const replay = planPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+
+		expect(replay.noteRows.map((row) => row.write)).toEqual([false, false]);
+		expect(replay.total).toEqual({
+			...initial.total,
+			write: true,
+			rateOnly: true,
+		});
+	});
+
+	it("is idempotent after a rate-drift repair", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const repaired = planPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+		const replay = planPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(repaired),
+		);
+
+		expect(replay.noteRows.map((row) => row.write)).toEqual([false, false]);
+		expect(replay.total.write).toBe(false);
+	});
+
+	it("recounts stale content instead of applying a rate-only repair", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const changedNotes = [
+			note(1, 0, FIRST_HTML),
+			note(2, 0, "<p>שלוש ארבע שונה</p><p>שש</p>"),
+		];
+		const replay = planPerushGroupMetrics(
+			changedNotes,
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordCount: null,
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+
+		expect(replay.total.wordCount).toBe(6);
+		expect(replay.total.estimatedSeconds).toBe(2);
+	});
+
+	it("preserves null and zero stored aggregate counts during a rate repair", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		for (const wordCount of [null, 0]) {
+			const replay = planPerushGroupMetrics(
+				sampleNotes(),
+				storedRowsFromPlan(initial),
+				storedTotalFromPlan(initial, {
+					wordCount,
+					wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+				}),
+			);
+
+			expect(replay.total.wordCount).toBe(wordCount);
+			expect(replay.total.estimatedSeconds).toBe(wordCount);
+		}
 	});
 
 	it("rejects mixed, unordered or empty groups instead of writing ambiguous metrics", () => {
@@ -213,10 +303,236 @@ describe("planPerushGroupMetrics", () => {
 	});
 });
 
+describe("diffPerushGroupMetrics", () => {
+	it("classifies every row as missing before the first backfill", () => {
+		const diff = diffPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+
+		expect(diff.noteStates).toEqual(["missing", "missing"]);
+		expect(diff.totalState).toBe("missing");
+		expect(diff.plan.noteRows.map((row) => row.write)).toEqual([true, true]);
+		expect(diff.plan.total.write).toBe(true);
+	});
+
+	it("classifies current rows as fresh even when force drives a write plan", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const diff = diffPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial),
+			true,
+		);
+
+		expect(diff.noteStates).toEqual(["fresh", "fresh"]);
+		expect(diff.totalState).toBe("fresh");
+		expect(diff.plan.noteRows.map((row) => row.write)).toEqual([true, true]);
+		expect(diff.plan.total.write).toBe(true);
+	});
+
+	it("classifies only changed note rows as stale and invalidates the total", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const changedNotes = [
+			note(1, 0, FIRST_HTML),
+			note(2, 0, "<p>שלוש ארבע שונה</p><p>שש</p>"),
+		];
+		const diff = diffPerushGroupMetrics(
+			changedNotes,
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial),
+		);
+
+		expect(diff.noteStates).toEqual(["fresh", "stale"]);
+		expect(diff.totalState).toBe("stale");
+	});
+
+	it("classifies an unchanged note as stale when its cumulative position moved", () => {
+		const later = note(1, 1, SECOND_HTML);
+		const initial = planPerushGroupMetrics([later], new Map(), undefined);
+		const withEarlierNote = [note(1, 0, "<p>אחת שתים שלוש</p>"), later];
+		const diff = diffPerushGroupMetrics(
+			withEarlierNote,
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial),
+		);
+
+		expect(diff.noteStates).toEqual(["missing", "stale"]);
+		expect(diff.totalState).toBe("stale");
+	});
+
+	it("classifies rate-only aggregate drift as stale while notes remain fresh", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const diff = diffPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+
+		expect(diff.noteStates).toEqual(["fresh", "fresh"]);
+		expect(diff.totalState).toBe("stale");
+		expect(diff.plan.total.rateOnly).toBe(true);
+	});
+});
+
 describe("sha256", () => {
 	it("matches the persisted sha256 hex contract", () => {
 		expect(sha256("אבג\nד")).toBe(independentSha256("אבג\nד"));
 	});
+});
+
+describe("metric readiness reporting", () => {
+	const freshRow = {
+		word_count: 10,
+		words_per_minute: READING_WORDS_PER_MINUTE,
+		calc_version: READING_METRICS_CALC_VERSION,
+		source_hash: "hash",
+	};
+
+	it("classifies aggregate rows with the write-path freshness contract", () => {
+		expect(classifyAggregateMetricRow(undefined, "hash")).toEqual({
+			state: "missing",
+			contentFresh: false,
+			rateDrifted: false,
+		});
+		expect(classifyAggregateMetricRow(freshRow, "hash")).toEqual({
+			state: "fresh",
+			contentFresh: true,
+			rateDrifted: false,
+		});
+		expect(classifyAggregateMetricRow(freshRow, "other-hash")).toEqual({
+			state: "stale",
+			contentFresh: false,
+			rateDrifted: false,
+		});
+		expect(
+			classifyAggregateMetricRow(
+				{ ...freshRow, calc_version: READING_METRICS_CALC_VERSION - 1 },
+				"hash",
+			),
+		).toEqual({
+			state: "stale",
+			contentFresh: false,
+			rateDrifted: false,
+		});
+	});
+
+	it("classifies a current hash with an old reading rate as stale rate drift", () => {
+		expect(
+			classifyAggregateMetricRow(
+				{ ...freshRow, words_per_minute: READING_WORDS_PER_MINUTE - 1 },
+				"hash",
+			),
+		).toEqual({
+			state: "stale",
+			contentFresh: true,
+			rateDrifted: true,
+		});
+	});
+
+	it("accumulates, merges and formats missing, stale, fresh and orphaned counts", () => {
+		const counts = emptyMetricReadinessCounts();
+		recordMetricRowReadiness(counts, "missing");
+		recordMetricRowReadiness(counts, "stale");
+		recordMetricRowReadiness(counts, "fresh");
+		mergeMetricReadinessCounts(counts, {
+			missing: 1,
+			stale: 0,
+			fresh: 2,
+			orphaned: 3,
+		});
+
+		expect(counts).toEqual({ missing: 2, stale: 1, fresh: 3, orphaned: 3 });
+		expect(formatMetricReadinessCounts(counts)).toBe(
+			"2 missing, 1 stale, 3 fresh, 3 orphaned",
+		);
+	});
+
+	it("counts stored keys absent from the current source key set as orphaned", () => {
+		expect(
+			countOrphanedMetricKeys(
+				["1", "2", "orphaned-a", "orphaned-b"],
+				new Set(["1", "2"]),
+			),
+		).toBe(2);
+	});
+});
+
+describe("reading-rate drift repair", () => {
+	const row = {
+		word_count: 221,
+		words_per_minute: READING_WORDS_PER_MINUTE - 1,
+		calc_version: READING_METRICS_CALC_VERSION,
+		source_hash: "hash",
+	};
+
+	it("detects drift only on rows whose hash and counting policy are fresh", () => {
+		expect(metricRowRateDrifted(row, "hash")).toBe(true);
+		expect(
+			metricRowRateDrifted(
+				{ ...row, words_per_minute: READING_WORDS_PER_MINUTE },
+				"hash",
+			),
+		).toBe(false);
+		expect(metricRowRateDrifted(row, "other-hash")).toBe(false);
+		expect(
+			metricRowRateDrifted(
+				{ ...row, calc_version: READING_METRICS_CALC_VERSION - 1 },
+				"hash",
+			),
+		).toBe(false);
+	});
+
+	it("derives seconds from stored counts, preserving null and zero", () => {
+		expect(estimateStoredMetricSeconds(221)).toBe(61);
+		expect(estimateStoredMetricSeconds(0)).toBe(0);
+		expect(estimateStoredMetricSeconds(null)).toBeNull();
+	});
+
+	it("updates only the aggregate rate fields", async () => {
+		const calls: { sql: string; params?: unknown[] }[] = [];
+		const db: Executor = {
+			execute: (sql, params) => {
+				calls.push({ sql, params });
+				return Promise.resolve([{ affectedRows: 1 }, undefined]);
+			},
+		};
+
+		await refreshMetricRowRate(db, "article", 7, row);
+
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.sql).toContain("UPDATE tanah_article_metric");
+		expect(calls[0]?.sql).not.toContain("word_count =");
+		expect(calls[0]?.sql).not.toContain("metric_block");
+		expect(calls[0]?.params).toEqual([
+			61,
+			READING_WORDS_PER_MINUTE,
+			7,
+			READING_METRICS_CALC_VERSION,
+			"hash",
+			READING_WORDS_PER_MINUTE - 1,
+		]);
+	});
+
+	it.each([
+		["perek", "tanah_perek_metric", "perek_id"],
+		["entry", "tanahpedia_entry_metric", "entry_id"],
+	] as const)(
+		"uses the fixed %s aggregate table contract",
+		async (kind, table, keyColumn) => {
+			const calls: { sql: string; params?: unknown[] }[] = [];
+			const db: Executor = {
+				execute: (sql, params) => {
+					calls.push({ sql, params });
+					return Promise.resolve([{ affectedRows: 1 }, undefined]);
+				},
+			};
+
+			await refreshMetricRowRate(db, kind, "key", row);
+
+			expect(calls[0]?.sql).toContain(`UPDATE ${table}`);
+			expect(calls[0]?.sql).toContain(`WHERE ${keyColumn} = ?`);
+		},
+	);
 });
 
 describe("executePerushGroupPlan", () => {
@@ -278,10 +594,7 @@ describe("executePerushGroupPlan", () => {
 		const replay = planPerushGroupMetrics(
 			sampleNotes(),
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 		);
 		const { calls, db } = recordingExecutor();
 
@@ -289,6 +602,53 @@ describe("executePerushGroupPlan", () => {
 
 		expect(result).toEqual({ notesWritten: 0, totalWritten: false });
 		expect(calls).toHaveLength(0);
+	});
+
+	it("writes only the aggregate when the reading rate alone drifted", async () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const replay = planPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+		const { calls, db } = recordingExecutor();
+
+		const result = await executePerushGroupPlan(db, replay);
+
+		expect(result).toEqual({ notesWritten: 0, totalWritten: true });
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.sql).toContain("UPDATE tanah_perush_metric");
+		expect(calls[0]?.sql).toContain("AND words_per_minute <> ?");
+		expect(calls[0]?.sql).not.toContain("tanah_note_metric");
+		expect(calls[0]?.params).toEqual([
+			2,
+			READING_WORDS_PER_MINUTE,
+			10,
+			20,
+			READING_METRICS_CALC_VERSION,
+			initial.total.sourceHash,
+			READING_WORDS_PER_MINUTE,
+		]);
+	});
+
+	it("treats a concurrently replaced aggregate as already handled", async () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const replay = planPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+		const db: Executor = {
+			execute: () => Promise.resolve([{ affectedRows: 0 }, undefined]),
+		};
+
+		const result = await executePerushGroupPlan(db, replay);
+
+		expect(result).toEqual({ notesWritten: 0, totalWritten: false });
 	});
 
 	it("writes only the drifted note while still refreshing a drifted aggregate", async () => {
@@ -300,10 +660,7 @@ describe("executePerushGroupPlan", () => {
 		const replay = planPerushGroupMetrics(
 			changedNotes,
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 		);
 		const { calls, db } = recordingExecutor();
 
@@ -329,6 +686,36 @@ describe("executePerushGroupPlan", () => {
 		};
 
 		await expect(executePerushGroupPlan(db, plan)).rejects.toThrow("deadlock");
+	});
+});
+
+describe("countOrphanedPerushMetrics", () => {
+	it("counts notes and totals through the prune anti-joins without deleting", async () => {
+		const calls: { sql: string; params?: unknown[] }[] = [];
+		const db: Executor = {
+			execute: (sql, params) => {
+				calls.push({ sql, params });
+				return Promise.resolve([
+					[{ orphaned_count: calls.length === 1 ? 2 : "3" }],
+					undefined,
+				]);
+			},
+		};
+
+		await expect(countOrphanedPerushMetrics(db)).resolves.toEqual({
+			notes: 2,
+			totals: 3,
+		});
+		expect(calls).toHaveLength(2);
+		expect(calls[0]?.sql).toContain("SELECT COUNT(*) AS orphaned_count FROM");
+		expect(calls[0]?.sql).toContain("FROM tanah_note_metric");
+		expect(calls[0]?.sql).toContain("LEFT JOIN note");
+		expect(calls[0]?.sql).not.toContain("DELETE");
+		expect(calls[1]?.sql).toContain("FROM tanah_perush_metric");
+		expect(calls[1]?.sql).toContain(
+			"SELECT DISTINCT perush_id, perek_id FROM note",
+		);
+		expect(calls[1]?.sql).not.toContain("DELETE");
 	});
 });
 
@@ -359,9 +746,12 @@ describe("pruneOrphanedPerushMetrics", () => {
 describe("revalidationTargets", () => {
 	it("maps changed kinds to the website invalidation contract and ignores unknown kinds", () => {
 		expect(
-			revalidationTargets(new Set(["perek", "perush", "entry", "other"])),
+			revalidationTargets(
+				new Set(["perek", "article", "perush", "entry", "other"]),
+			),
 		).toEqual([
 			{ tag: "reading-metrics" },
+			{ tag: "articles" },
 			{ tag: "perushim" },
 			{ path: "/pedia/[slug]", type: "page" },
 		]);

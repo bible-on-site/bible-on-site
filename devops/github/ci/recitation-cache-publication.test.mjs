@@ -72,6 +72,7 @@ describe("recitation cache publication", () => {
 						const context = {
 							github: { event_name: event, ref },
 							inputs: { compile_only: false },
+							env: { RUN_ANDROID_RELEASE_VALIDATION: "true" },
 							steps: {
 								recitation_audio: { outputs: { "cache-hit": cacheHit } },
 							},
@@ -81,6 +82,16 @@ describe("recitation cache publication", () => {
 							expected && cacheHit !== "true",
 							`${event}/${ref}/${cacheHit}`,
 						);
+						if (job === "app_ci") {
+							assert.equal(
+								allowed(step.if, {
+									...context,
+									env: { RUN_ANDROID_RELEASE_VALIDATION: "false" },
+								}),
+								false,
+								"App CI cannot publish a cache when Android validation skipped",
+							);
+						}
 					}
 				}
 				if (job === "package_windows") {

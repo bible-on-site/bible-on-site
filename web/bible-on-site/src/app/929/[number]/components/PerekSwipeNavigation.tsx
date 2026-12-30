@@ -3,6 +3,12 @@
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import UnitSwipeNavigation from "@/app/components/UnitSwipeNavigation";
+import { warmSeferBookResources } from "./sefer-book-warmup";
+
+/* istanbul ignore if — browser bundle bootstrap: covered by browser navigation */
+if (typeof window !== "undefined" && process.env.NODE_ENV !== "test") {
+	warmSeferBookResources();
+}
 
 const LAST_PEREK = 929;
 

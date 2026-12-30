@@ -2,16 +2,23 @@
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:controls="clr-namespace:BibleOnSite.Controls"
+             xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
              xmlns:viewmodels="clr-namespace:BibleOnSite.ViewModels"
              xmlns:fonts="clr-namespace:Fonts"
              x:Class="BibleOnSite.Controls.ExtensionPacksView"
              x:DataType="viewmodels:ExtensionPacksViewModel">
     <ScrollView Padding="16,12">
-        <VerticalStackLayout Spacing="24">
+        <VerticalStackLayout Spacing="24" AutomationId="ExtensionPacksContentColumn">
+            <VerticalStackLayout.MaximumWidthRequest>
+                <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                    <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                </OnPlatform>
+            </VerticalStackLayout.MaximumWidthRequest>
 
             <!-- ═══ פירושים ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="פירושים"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -81,6 +88,7 @@
             <!-- ═══ קריינות ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="קריינות"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"

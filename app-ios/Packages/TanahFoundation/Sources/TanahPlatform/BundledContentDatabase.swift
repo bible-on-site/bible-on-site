@@ -1,12 +1,5 @@
 import Foundation
 
-public enum ContentDatabaseUnavailableReason: Equatable, Sendable {
-    case packagedSourceUnavailable
-    case unreadableDatabase
-    case schemaMismatch
-    case contentFingerprintMismatch
-}
-
 private struct PackagedContentValidationError: Error, LocalizedError {
     let reason: ContentDatabaseUnavailableReason
     let detail: String
@@ -83,20 +76,17 @@ public actor BundledContentDatabase {
     }
 
     private func reportIfUnavailable(_ result: ContentDatabaseOpenResult) {
-        guard case .unavailable(let reason, _) = result else {
-            return
-        }
-        // The contract initializer validates diagnosticName; diagnosticDetail
-        // is a fixed machine-token mapping.
-        diagnosticLogger.log(
-            event: DiagnosticEvent(
+        guard case .unavailable(let reason, _) = result,
+            let event = try? DiagnosticEvent(
                 severity: .warning,
                 component: "content-database",
                 action: "open",
-                detail: reason.diagnosticDetail,
-                subject: contract.diagnosticName,
-                errorType: nil
-            ))
+                detail: reason.diagnosticDetail
+            ).withSubject(contract.diagnosticName)
+        else {
+            return
+        }
+        diagnosticLogger.log(event: event)
     }
 
     private static func validatePackagedDatabase(

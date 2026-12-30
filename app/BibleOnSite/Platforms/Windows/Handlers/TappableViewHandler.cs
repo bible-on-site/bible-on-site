@@ -38,6 +38,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		new PropertyMapper<TappableView, TappableViewHandler>(ViewMapper)
 		{
 			[nameof(TappableView.Content)] = MapContent,
+			[nameof(TappableView.IsSelected)] = MapPresentation,
 			[SemanticProperties.DescriptionProperty.PropertyName] = MapPresentation,
 			[SemanticProperties.HintProperty.PropertyName] = MapPresentation,
 			[ToolTipProperties.TextProperty.PropertyName] = MapPresentation,
@@ -337,6 +338,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		var hint = SemanticProperties.GetHint(view) as string ?? string.Empty;
 		AutomationProperties.SetName(button, name);
 		AutomationProperties.SetHelpText(button, hint);
+		AutomationProperties.SetItemStatus(button, view.IsSelected ? "נבחר" : string.Empty);
 		for (var parent = VisualTreeHelper.GetParent(button); parent is not null; parent = VisualTreeHelper.GetParent(parent))
 		{
 			if (parent is Microsoft.UI.Xaml.Controls.ItemContainer container)

@@ -44,10 +44,8 @@ on:
         type: string
         default: ""
       publish_caches:
-        # A/B experiment legs (#2635) pass false: they must not write shared
-        # Actions caches — a namespace-captured simulator state saved under
-        # the shared key could be restored by xcode-27 legs and master runs.
-        # Restores still run, so both legs keep the same cache-read policy.
+        # Parallel shards pass false so only one leg writes each shared cache.
+        # Restores still run on every leg under the same cache-read policy.
         description: "false disables every Actions cache save and the iOS simulator-state capture that feeds it"
         type: boolean
         default: true
@@ -317,12 +315,17 @@ jobs:
           if [ "${{ inputs.force_full_suite }}" == "true" ]; then
             FORCE_ARGS=(--force-full)
           fi
+          # A pull request diffs only its own change; see app-mobile-e2e.yml.
+          COMPARE_BASE_ARGS=()
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            COMPARE_BASE_ARGS=(--compare-base "${{ github.event.pull_request.base.sha }}")
+          fi
           node devops/github/ci/e2e-impact/e2e-impact.ts select \
             --suite app/mobile-e2e \
             --platform "${{ inputs.platform_id }}" \
             --tested-sha "${{ github.sha }}" \
             --out "$MOBILE_E2E_ARTIFACTS/selection-manifest.json" \
-            --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}"
+            --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}" "${COMPARE_BASE_ARGS[@]}"
 
       # The smoke leg builds the app too: devops/node_modules carries the tsx
       # the csproj's perushim decompress target runs. Its own scripts are
@@ -394,61 +397,6 @@ jobs:
           mkdir -p "$MOBILE_E2E_ARTIFACTS"
           node --test app/mobile-e2e/release-smoke.test.mjs 2>&1 | tee -a "$MOBILE_E2E_ARTIFACTS/harness-validation.log"
 
-      # Cold boot is expensive and has its own existing 300-second limit in
-      # canonical preparation. Start it before the shared-build transfer so it
-      # overlaps independent artifact work; the installer still owns any late
-      # boot it must perform and never inherits this cost in NewSession.
-      - name: Start iPhone simulator boot
-        id: ios-boot
-        if: inputs.mode != 'build' && (inputs.platform == 'iOS')
-        env:
-          MOBILE_UDID: ${{ steps.ios-device.outputs.udid }}
-          MOBILE_OS_VERSION: ${{ steps.ios-device.outputs.version }}
-        shell: bash
-        run: bun run --cwd app/mobile-e2e ios:boot:start 2>&1 | tee "$MOBILE_E2E_ARTIFACTS/ios-boot-start.log"
-
-      # The boot kicked above is still in flight; the wait also warms Appium's
-      # CoreSimulator bridge and the device's first-use listapps/launchctl
-      # services, then exports MOBILE_UDID plus MOBILE_OS_VERSION. Running it
-      # as a background step overlaps all of that with the shared-build
-      # archive transfer; wait-all below is the readiness gate.
-      - name: Finish iPhone simulator setup
-        id: simulator
-        if: inputs.mode != 'build' && (inputs.platform == 'iOS')
-        background: true
-        env:
-          # Keep the exact device selected by start; listing all devices again
-          # can stall CoreSimulator while that device is already booting.
-          MOBILE_UDID: ${{ steps.ios-boot.outputs.udid }}
-          MOBILE_OS_VERSION: ${{ steps.ios-boot.outputs.version }}
-        shell: bash
-        run: bun run --cwd app/mobile-e2e ios:boot:wait 2>&1 | tee "$MOBILE_E2E_ARTIFACTS/ios-boot-wait.log"
-
-      # WebDriverAgent preparation only needs node_modules and the selected
-      # Xcode, so it runs in the background too, overlapping
-      # shared-build transfer. MOBILE_WDA_PATH is exported to
-      # GITHUB_ENV and lands after the wait-all gate, before the test step.
-      - name: Prepare prebuilt iOS automation agent
-        id: wda
-        if: inputs.mode != 'build' && (inputs.platform == 'iOS')
-        background: true
-        run: bun run --cwd app/mobile-e2e ios:wda
-
-      # The simulator and WDA are already warming while the archive transfers.
-      - name: Download shared iOS build
-        if: inputs.mode == 'prebuilt-run'
-        uses: actions/download-artifact@v8
-        with:
-          name: app-mobile-e2e-build.${{ github.run_id }}.ios
-          path: ${{ runner.temp }}/ios-e2e-build
-
-      - name: Restore and verify shared iOS build
-        id: restore-build
-        if: inputs.mode == 'prebuilt-run'
-        run: |
-          node app/mobile-e2e/ios-build-artifact.mjs restore "$GITHUB_WORKSPACE" "${{ runner.temp }}/ios-e2e-build" "$MOBILE_E2E_ARTIFACTS" "${{ github.sha }}" "${{ steps.toolchain.outputs.id }}"
-          codesign --verify --deep --strict app/BibleOnSite/bin/Debug/net11.0-ios/iossimulator-arm64/BibleOnSite.app
-
       # bun install --frozen-lockfile is done, so node_modules is frozen. Background cache publication
       # finishes at the wait-all gate before device tests.
       - name: Save node_modules
@@ -502,8 +450,10 @@ jobs:
       # The workload set is a multi-GB silent NuGet download (~6 min cold in
       # run 38438842693); restored packs turn the install into a verify no-op.
       # Exact key only — a partial restore is worse than downloading.
+      # Android only: the hosted macOS install from NuGet (25–45s) beats
+      # restoring the 1.3 GB iOS packs, which also crowd the shared cache quota.
       - name: Restore MAUI workload packs
-        if: inputs.mode != 'prebuilt-run'
+        if: inputs.mode != 'prebuilt-run' && inputs.platform == 'Android'
         id: workload-cache
         uses: actions/cache/restore@v6
         with:
@@ -528,7 +478,7 @@ jobs:
       # Background like the other cache saves: compression and upload stay off
       # the build's critical path; the wait-all gate still bounds it.
       - name: Save MAUI workload packs
-        if: inputs.mode != 'prebuilt-run' && (github.event_name != 'pull_request' && github.event_name != 'merge_group' && steps.workload-cache.outputs.cache-hit != 'true') && inputs.publish_caches
+        if: inputs.mode != 'prebuilt-run' && inputs.platform == 'Android' && (github.event_name != 'pull_request' && github.event_name != 'merge_group' && steps.workload-cache.outputs.cache-hit != 'true') && inputs.publish_caches
         background: true
         uses: actions/cache/save@v6
         with:
@@ -612,6 +562,62 @@ jobs:
         if: inputs.mode != 'prebuilt-run' && (inputs.platform == 'iOS')
         run: bun run --cwd app/mobile-e2e ios:sign
 
+      # Cold boot is expensive and has its own existing 300-second limit in
+      # canonical preparation. It starts after any local app build, so no
+      # simulator competes with the compiler, and before the shared-build
+      # transfer so it overlaps independent artifact work; the installer still owns any late
+      # boot it must perform and never inherits this cost in NewSession.
+      - name: Start iPhone simulator boot
+        id: ios-boot
+        if: inputs.mode != 'build' && (inputs.platform == 'iOS')
+        env:
+          MOBILE_UDID: ${{ steps.ios-device.outputs.udid }}
+          MOBILE_OS_VERSION: ${{ steps.ios-device.outputs.version }}
+        shell: bash
+        run: bun run --cwd app/mobile-e2e ios:boot:start 2>&1 | tee "$MOBILE_E2E_ARTIFACTS/ios-boot-start.log"
+
+      # The boot kicked above is still in flight; the wait also warms Appium's
+      # CoreSimulator bridge and the device's first-use listapps/launchctl
+      # services, then exports MOBILE_UDID plus MOBILE_OS_VERSION. Running it
+      # as a background step overlaps all of that with the shared-build
+      # archive transfer; wait-all below is the readiness gate.
+      - name: Finish iPhone simulator setup
+        id: simulator
+        if: inputs.mode != 'build' && (inputs.platform == 'iOS')
+        background: true
+        env:
+          # Keep the exact device selected by start; listing all devices again
+          # can stall CoreSimulator while that device is already booting.
+          MOBILE_UDID: ${{ steps.ios-boot.outputs.udid }}
+          MOBILE_OS_VERSION: ${{ steps.ios-boot.outputs.version }}
+        shell: bash
+        run: bun run --cwd app/mobile-e2e ios:boot:wait 2>&1 | tee "$MOBILE_E2E_ARTIFACTS/ios-boot-wait.log"
+
+      # WebDriverAgent preparation only needs node_modules and the selected
+      # Xcode, so it runs in the background too, overlapping
+      # shared-build transfer. MOBILE_WDA_PATH is exported to
+      # GITHUB_ENV and lands after the wait-all gate, before the test step.
+      - name: Prepare prebuilt iOS automation agent
+        id: wda
+        if: inputs.mode != 'build' && (inputs.platform == 'iOS')
+        background: true
+        run: bun run --cwd app/mobile-e2e ios:wda
+
+      # The simulator and WDA are already warming while the archive transfers.
+      - name: Download shared iOS build
+        if: inputs.mode == 'prebuilt-run'
+        uses: actions/download-artifact@v8
+        with:
+          name: app-mobile-e2e-build.${{ github.run_id }}.ios
+          path: ${{ runner.temp }}/ios-e2e-build
+
+      - name: Restore and verify shared iOS build
+        id: restore-build
+        if: inputs.mode == 'prebuilt-run'
+        run: |
+          node app/mobile-e2e/ios-build-artifact.mjs restore "$GITHUB_WORKSPACE" "${{ runner.temp }}/ios-e2e-build" "$MOBILE_E2E_ARTIFACTS" "${{ github.sha }}" "${{ steps.toolchain.outputs.id }}"
+          codesign --verify --deep --strict app/BibleOnSite/bin/Debug/net11.0-ios/iossimulator-arm64/BibleOnSite.app
+
       - name: Package shared iOS build with coverage and harness
         if: inputs.mode == 'build'
         run: node app/mobile-e2e/ios-build-artifact.mjs pack "$GITHUB_WORKSPACE" "$MOBILE_E2E_ARTIFACTS/coverage-app" "${{ runner.temp }}/ios-e2e-build" "${{ github.sha }}" "${{ steps.toolchain.outputs.id }}"
@@ -654,8 +660,13 @@ jobs:
             ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
             test -s "$ubuntu_sources"
             apt_options=(-o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0)
-            sudo apt-get "${apt_options[@]}" update
-            sudo apt-get "${apt_options[@]}" install --no-install-recommends -y libpulse0
+            attempt=1
+            while ! { sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update &&
+              sudo apt-get "${apt_options[@]}" install --no-install-recommends -y libpulse0; }; do
+              if [ "$attempt" -eq 3 ]; then exit 1; fi
+              sleep "$((attempt * 5))"
+              attempt=$((attempt + 1))
+            done
           fi
           sudo chmod 666 /dev/kvm
 

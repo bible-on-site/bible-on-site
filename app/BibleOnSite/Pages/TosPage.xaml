@@ -2,6 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:controls="clr-namespace:BibleOnSite.Controls"
+             xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
              x:Class="BibleOnSite.Pages.TosPage"
              Title="תנאי שימוש"
              FlowDirection="RightToLeft"
@@ -26,6 +27,11 @@
 
     <ScrollView Grid.Row="1" Padding="16">
         <VerticalStackLayout Spacing="16">
+            <VerticalStackLayout.MaximumWidthRequest>
+                <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                    <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                </OnPlatform>
+            </VerticalStackLayout.MaximumWidthRequest>
 
             <!-- Main Title -->
             <Label Text="תנאי שימוש"

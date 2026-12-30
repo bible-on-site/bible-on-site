@@ -11,7 +11,7 @@ public enum ApiRequestSigningTransportError: Error, Equatable {
 
 /// URLSession edge for the shared API-signing contract. Credential absence is
 /// a deliberate unsigned pass-through so development builds keep working.
-public actor ApiSignedURLSessionTransport {
+public actor ApiSignedURLSessionTransport: GraphQLHTTPTransport {
     public typealias CredentialResolver = @Sendable () async -> ApiSigningCredential?
     public typealias UnixTimestampProvider = @Sendable () -> Int64
     public typealias NonceFactory = @Sendable () -> String

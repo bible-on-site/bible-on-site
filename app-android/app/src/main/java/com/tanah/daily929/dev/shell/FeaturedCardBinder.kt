@@ -75,6 +75,7 @@ internal class FeaturedCardBinder(
         return FeaturedCardResolvedModel(
             copy = copy,
             source = catalog.perekSource(perek.perekId).orEmpty(),
+            perekNumber = perek.perekNumber,
             title = perek.header,
             verseCountLabel = "${perek.pasukCount} ${ShellCopy.FEATURED_PESUKIM}",
             articleCountLabel = state.starterSnapshot?.articleCount(perek.perekId)?.let { count ->

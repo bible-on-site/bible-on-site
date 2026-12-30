@@ -186,20 +186,18 @@ public static class DesktopUnitNavigation
     public static bool TryStep(ReaderBackSurface backOwner,
         System.Windows.Input.ICommand? next, System.Windows.Input.ICommand? previous, int direction)
     {
-        if (backOwner != ReaderBackSurface.None)
-        {
-            return false;
-        }
-
         var command = direction > 0 ? next : previous;
-        if (command?.CanExecute(null) != true)
+        if (!CanStep(backOwner, command))
         {
             return false;
         }
 
-        command.Execute(null);
+        command!.Execute(null);
         return true;
     }
+
+    internal static bool CanStep(ReaderBackSurface backOwner, System.Windows.Input.ICommand? command) =>
+        backOwner == ReaderBackSurface.None && command?.CanExecute(null) == true;
 }
 
 /// <summary>

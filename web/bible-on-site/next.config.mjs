@@ -326,6 +326,13 @@ const nextConfig = {
 						),
 					),
 				),
+				// /תיקון-קוראים — the scroll-layout view of the Torah reading.
+				...["תיקון-קוראים", encodeURIComponent("תיקון-קוראים")].flatMap(
+					(root) => [
+						{ source: `/${root}`, destination: "/tiqqun" },
+						{ source: `/${root}/:unit`, destination: "/tiqqun/:unit" },
+					],
+				),
 				{ source: "/פרשה/:path*", destination: "/parasha/:path*" },
 				{
 					source: `/${encodeURIComponent("פרשה")}/:path*`,

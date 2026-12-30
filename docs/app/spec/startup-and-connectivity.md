@@ -10,6 +10,10 @@ returns.
 
 ## 1. Startup sequence (cold start)
 
+This sequence describes the pinned MAUI implementation. Native Android
+and iOS must make the bundled Al Heperek faces available from first render,
+including launch UI, per [text-display.md](text-display.md).
+
 Evidence: [`Pages/LoadingPage.xaml.cs`](../../../app/BibleOnSite/Pages/LoadingPage.xaml.cs),
 [`Helpers/StartupRefreshGate.cs`](../../../app/BibleOnSite/Helpers/StartupRefreshGate.cs),
 [`App.xaml.cs`](../../../app/BibleOnSite/App.xaml.cs),
@@ -66,7 +70,7 @@ be overwritten by a slower cache read) but stay fire-and-forget.
 | Tanah view database | `Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite` | ~36 MB |
 | Commentary catalog | `Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite` | ~40 KB |
 | Recitation catalog | generated `recitation-catalog.json` (gitignored, required for release builds) | small |
-| Fonts | AlHeperek ×3, TaameyD, Fluent icons | — |
+| Fonts | Native: Al Heperek Regular, SemiBold, and Bold; icons remain separate. Pinned MAUI: AlHeperek ×3, TaameyD, Fluent icons. | — |
 | עשרת הדברות taamim data | `aseret-hadibrot.json` embedded | small |
 | Recitation decoder HTML/JS + licenses | raw assets | small |
 

@@ -98,9 +98,8 @@ DNS, nginx routing, and the distribution's disabled-caching policy.
 Browser adoption completes the repo-side asset-delivery work. The umbrella's
 other migrations stay gated for their own approvals, none resumed here:
 
-- db-populator Lambda redeploy (dual caller contract until all callers send
-  `db_url`) and SSM interface-endpoint removal after a verified consumer
-  audit — live verification and console work remain owner-side.
+- For database credentials and SSM networking, follow the
+  [data deployment runbook](../../devops/deploy/README.md#database-credentials-and-network-access).
 - Optional admin scale-to-zero schedule; further log-retention reduction
   (needs archive/restore verification).
 - ARM64 (#2562) is no longer a remaining umbrella item: production website,

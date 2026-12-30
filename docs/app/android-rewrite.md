@@ -16,7 +16,7 @@ project:
 | Area | Current native scaffold state |
 | --- | --- |
 | Application identity | Three explicit build-type lane identities: debug `com.tanah.daily929.dev` (the original validation identity), internal `com.tanah.daily929.dev.internal`, and production-shaped `com.tanah.daily929.dev.production`. Every lane is deliberately distinct from production `com.tanah.daily929` so no scaffold artifact can be delivered as an update or conflict with the installed production app |
-| Release posture | Debug is debuggable; internal is a release-like validation lane signed only with the local debug key; the production-shaped lane is unsigned validation scaffolding. There is no production signing configuration, Play deployment lane, store metadata, asset packs, Firebase configuration, or release secrets. The owner-gated production application id, signing chain, R8/shrinking posture, and store lane remain unimplemented |
+| Release posture | Debug is debuggable; internal is a release-like validation lane signed only with the local debug key; the production-shaped lane is unsigned validation scaffolding. There is no production signing configuration, Play deployment lane, store metadata, asset packs, owner-private Firebase configuration, or release secrets. The public `google-services.json` continuity values are bundled for programmatic Firebase wiring. The owner-gated production application id, signing chain, R8/shrinking posture, and store lane remain unimplemented |
 | Platform floor | `minSdk` 24, matching the MAUI Android minimum |
 | Platform compile target | compile/target SDK 37 through the current stable Android Gradle plugin line |
 | Launchable shell | One minimal RTL `MainActivity`; it is not a reader and does not implement feature behavior |
@@ -57,13 +57,9 @@ because AGP creates some internal configurations only while lane tasks execute
 and the report can print failed resolutions while still exiting successfully.
 Gradle writes updated lockfiles only when the build finishes, while the policy
 host tests read the files already on disk. Keep tests out of the generation
-invocation, then validate the regenerated state in a second invocation:
-
-```text
-cd app-android
-./gradlew --no-daemon validateDependencyResolution lintDebug lintInternal lintProduction assembleDebug assembleInternal assembleProduction --write-locks
-./gradlew --no-daemon test lintDebug lintInternal lintProduction assembleDebug assembleInternal assembleProduction
-```
+invocation, then validate the regenerated state in a second invocation. Both
+commands are in
+[Android dependency verification](android-dependency-verification.md#regeneration).
 
 Metadata-only resolution is lenient about unresolved edges: a
 stale-lock probe made even the dependency-graph extraction task exit zero while
@@ -76,14 +72,10 @@ without reinstalling the Android SDK in the graph lane.
 Ordinary Renovate Gradle updates are grouped separately and are not
 auto-merged because the hosted updater cannot execute the repository wrapper
 to regenerate lock state. Dependabot remains security-update-only. Any Gradle
-version update is incomplete until the catalog and every lockfile are
-regenerated and validated in the same change. Gradle dependency
-verification metadata is deliberately outside this slice: a generated
-checksum-only file is trust-on-first-use and proves later integrity rather
-than publisher authenticity, while neither hosted update path can regenerate
-it atomically with the strict lock state. Adopting checksums/signatures
-requires a reviewed trust bootstrap and update contract in
-[#4270](https://github.com/bible-on-site/bible-on-site/issues/4270). The
+version update is incomplete until the catalog, every lockfile and the
+verification metadata are regenerated and validated in the same change. The
+trust policy and regeneration steps are in
+[Android dependency verification](android-dependency-verification.md). The
 dependency submission workflow submits the scaffold's Gradle graph through
 `gradle/actions/dependency-submission` with the same immutable base/head SHA
 and ref provenance as NuGet. Component Detection's Gradle detector is not the

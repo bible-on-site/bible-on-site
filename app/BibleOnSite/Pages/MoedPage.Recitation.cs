@@ -764,6 +764,9 @@ public partial class MoedPage
             return;
         }
 
+#if WINDOWS
+        UnitNavigationButtons.RefreshAvailability();
+#endif
         var count = _viewModel.SelectedPasukCount;
         var focused = _focusedPasuk != null;
         var isSelectionMode = ReaderSurfaceState.ShowsSelectionBar(count, _unitRecitationSelection,

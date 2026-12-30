@@ -127,6 +127,47 @@ test("the orchestrator keeps full-size plan evidence in artifacts, not job outpu
   }
 });
 
+test("a one-shard iOS plan builds inside its only leg", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e.yml", import.meta.url), "utf8");
+  const build = workflow.slice(workflow.indexOf("\n  build_ios:"), workflow.indexOf("\n  plan_ios:"));
+  const legs = workflow.slice(workflow.indexOf("\n  ios:"), workflow.indexOf("\n  merge_ios:"));
+  assert(build.includes("needs: plan_ios"));
+	assert(build.includes("needs.plan_ios.outputs.ios-shards != '0'"));
+  assert(build.includes("needs.plan_ios.outputs.ios-shards != '1'"));
+  assert(legs.includes("needs.build_ios.result == (needs.plan_ios.outputs.ios-shards == '1' && 'skipped' || 'success')"));
+  assert(legs.includes("mode: ${{ needs.plan_ios.outputs.ios-shards == '1' && 'build-and-run' || 'prebuilt-run' }}"));
+  assert(legs.includes("perushim_notes_sqlite_artifact: ${{ inputs.perushim_notes_sqlite_artifact }}"));
+});
+
+test("the iOS simulator boots only after a local app build", () => {
+  const runner = readFileSync(new URL("../../.github/workflows/app-mobile-e2e-runner.yml", import.meta.url), "utf8");
+  const build = runner.indexOf("name: Build complete simulator app");
+  const boot = runner.indexOf("name: Start iPhone simulator boot");
+  const download = runner.indexOf("name: Download shared iOS build");
+  assert(build !== -1 && build < boot && boot < download);
+});
+
+test("the iOS planner receives explicit post-ungate fleet acquisition cost inputs", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e.yml", import.meta.url), "utf8");
+  const androidPlan = workflow.indexOf("name: Plan runtime-balanced Android shards");
+  const iosPlan = workflow.indexOf("name: Plan runtime-balanced iOS shards");
+  const iosMatrix = workflow.indexOf("name: Emit iOS matrix", iosPlan);
+  assert(androidPlan !== -1 && iosPlan !== -1 && iosMatrix !== -1);
+  const iosBlock = workflow.slice(iosPlan, iosMatrix);
+  for (const input of [
+    "--fleet-width 3",
+    "--setup-minutes 9",
+    "--acquisition-minutes 8",
+    "--acquisition-failure-rate 0.1",
+    "--acquisition-failure-minutes 15",
+    "--runtime-inflation 1.2",
+  ]) {
+    assert(iosBlock.includes(input), `missing ${input}`);
+  }
+  const androidBlock = workflow.slice(androidPlan, iosPlan);
+  assert(!androidBlock.includes("--fleet-width"), "Android keeps legacy uncosted planning");
+});
+
 test("emits a matrix for Android and rejects an inconsistent platform", () => {
   const android = { ...plan(["a"], ["b"]), kind: "android-shard-plan", platform: "android" };
   assert.deepEqual(shardMatrix(android), { shard: ["1", "2"] });

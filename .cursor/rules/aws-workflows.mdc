@@ -20,8 +20,10 @@ alwaysApply: false
   Verify account/region, live state, compatibility tests and rollback before any
   authorized live write. Reference templates are not evidence of live state.
 - Preserve the public assets bucket's legacy S3 URLs. Keep the sole nginx router
-  running and the private-DNS SSM endpoint until its consumers have a verified
-  replacement. The 2026-10-23 audit in `docs/aws/cost-risk-audit-2026-10-23.md`
+  running. Preserve the data deploy S3 gateway and regional SSM access for
+  ECS secret retrieval. Production database invocations must include `db_url`.
+  See `devops/deploy/README.md` for connectivity checks and rollback.
+  The 2026-10-23 audit in `docs/aws/cost-risk-audit-2026-10-23.md`
   supersedes #2563's unsafe rollout steps.
 - Dorad permits admin-only interruptions for cost savings (one current admin
   user). Admin runs one Fargate Spot task since 2026-10-24; the rollout and
@@ -29,7 +31,7 @@ alwaysApply: false
   website/API capacity and routing unchanged. Spot has no automatic on-demand
   fallback: preserve a tested recovery path. No shutdown schedule is implied.
 - Live execution of the remaining #2576 migrations requires explicit authorization:
-  db-populator Lambda redeploy and SSM endpoint removal, any CDN/OAC change to
+  db-populator Lambda redeploy, changes to SSM networking, any CDN/OAC change to
   the public assets bucket, ARM64 service images (#2562), nginx router
   replacement or resize (#2561), edge caching in front of the router (#2508),
   admin scale-to-zero scheduling, and further log-retention reduction. Each

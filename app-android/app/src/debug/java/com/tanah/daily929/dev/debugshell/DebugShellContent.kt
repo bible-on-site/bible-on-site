@@ -7,6 +7,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
 private const val TITLE_TEXT_SIZE_SP = 20f
 private const val HEADING_TEXT_SIZE_SP = 16f
@@ -76,7 +78,7 @@ internal class DebugShellContent(
         }
     }
 
-    private fun textView(value: String, sizeSp: Float): TextView = TextView(context).apply {
+    private fun textView(value: String, sizeSp: Float): TextView = alHeperekTextView(context).apply {
         text = value
         textSize = sizeSp
     }
@@ -86,6 +88,7 @@ internal class DebugShellContent(
     }
 
     private fun button(label: String, kinds: List<DebugShellProbeKind>): Button = Button(context).apply {
+        typeface = AlHeperekFace.SemiBold.load(context)
         text = label
         setOnClickListener { onProbeSelection(kinds) }
     }

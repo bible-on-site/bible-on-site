@@ -18,6 +18,8 @@ import {
 	isPublishDocstringOnlyChange,
 } from "./publish-docstring.mts";
 
+export type ModuleCiFileScopes = ReadonlyMap<string, readonly ModuleKey[]>;
+
 interface ModuleRule {
 	directory: string;
 	/**
@@ -87,11 +89,14 @@ const WEBSITE_ADMIN_SHARED_CONTRACTS = [
 	"web/shared/bulletin-join/index.ts",
 	"web/shared/revalidate/index.ts",
 	"web/shared/tanahpedia/index.ts",
+	"web/shared/tanahpedia/geojson.ts",
 	"web/shared/mysql",
 	"web/shared/reading-metrics",
 ];
 // The article-relationship DTOs bind the admin UI and the Rust API.
 const ADMIN_API_SHARED_CONTRACTS = ["web/shared/article-relationships"];
+// Imported by the website, embedded by MAUI and staged as an Android asset.
+const TAAMIM_MAPPING = "web/shared/taamim/aseret-hadibrot.json";
 
 const UBUNTU_MIRROR_CI_PATHS = [
 	"devops/github/ci/ubuntu-apt-mirrors.mjs",
@@ -113,6 +118,7 @@ export const MODULES = {
 			"app/BibleOnSite/Resources/Raw/recitation-audio.html",
 			...WEBSITE_ADMIN_SHARED_CONTRACTS,
 			"web/shared/branding",
+			TAAMIM_MAPPING,
 		],
 		ciPaths: [
 			...UBUNTU_MIRROR_CI_PATHS,
@@ -177,6 +183,7 @@ export const MODULES = {
 			"data/recitation/recitation.sqlite",
 			"web/bible-on-site/src/data/recitation/opus-playback.json",
 			"web/shared/branding",
+			TAAMIM_MAPPING,
 		],
 		// The e2e-impact selector/collector and the exec coverage-tree
 		// extractor drive the Appium suite (#2085). The runner workflow defines
@@ -189,8 +196,18 @@ export const MODULES = {
 			".github/workflows/app-package.yml",
 			".github/workflows/app-mobile-e2e.yml",
 			".github/workflows/app-mobile-e2e-runner.yml",
+			"global.json",
+			".nvmrc",
+			"devops/package.json",
+			"devops/bun.lock",
+			"devops/github/ci/files-hash.mjs",
+			"devops/github/ci/nuget-cache-key.mjs",
 			"devops/github/ci/audit-android-aab-size.mjs",
 			"devops/github/ci/audit-android-aab-size.test.mjs",
+			"devops/github/ci/android-sdk-install.mjs",
+			"devops/github/ci/android-sdk-install.test.mjs",
+			"devops/github/ci/android-sdk-manifest.mjs",
+			"devops/github/ci/android-sdk-manifest.test.mjs",
 			"devops/github/ci/dotnet-toolchain.mjs",
 			"devops/github/ci/dotnet-toolchain.test.mjs",
 			"devops/github/ci/e2e-impact",
@@ -222,9 +239,19 @@ export const MODULES = {
 			"devops/github/ci/determine-changes.ts",
 			// The rewrite lane and Codacy share this root SwiftLint contract.
 			".swiftlint.yml",
+			// The lane borrows the mobile-e2e bootstrapper to start its simulator.
+			// Keep the exact runtime inputs here rather than the whole Android-heavy
+			// mobile-e2e tree.
+			"app/mobile-e2e/package.json",
+			"app/mobile-e2e/boot-ios.mjs",
+			"app/mobile-e2e/simulator.mjs",
+			"app/mobile-e2e/ios-boot-observation.mjs",
+			"app/mobile-e2e/native-logs.mjs",
+			"app/mobile-e2e/ios_simulator_wallpaper.py",
 			// The scaffold copies these shared snapshots into the development bundle.
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
+			"data/recitation/recitation.sqlite",
 		],
 		// The Swift rewrite scaffold is not delivered content yet. Every file in
 		// it requires validation but must never package, release, or bump a version.
@@ -378,6 +405,109 @@ export type ModuleChanges = Record<
 const isAt = (file: string, path: string) =>
 	file === path || file.startsWith(`${path}/`);
 
+// run.mjs statically imports helpers for both platforms. Only standalone
+// platform scripts and their isolated tests can skip the opposite runner.
+const APP_ANDROID_ONLY =
+	/^(?:app\/(?:BibleOnSite\/Platforms\/Android|BibleOnSite\.DeviceTests)(?:\/|$)|app\/mobile-e2e\/(?:android-(?:pilot|ready|snapshot-check)|configure-avd-display|device-tests(?:-pilot)?|release-smoke|xharness-results)\.|app\/mobile-e2e\/android-[^/]+\.test\.mjs$|devops\/github\/ci\/(?:android-sdk-[^/]+|audit-android-aab-size)\.)/;
+const APP_IOS_ONLY =
+	/^app\/(?:(?:BibleOnSite\/Platforms\/iOS|extensions\/AssetPackDownloader)(?:\/|$)|mobile-e2e\/(?:ios-(?:boot-observation|build-artifact|discovery-trace|sim-state)|boot-ios|sign-simulator-app|simulator|(?:test_)?ios_simulator_wallpaper)\.|mobile-e2e\/(?:ios-[^/]+|prepare-wda|verify-ios-host-log)\.test\.mjs$)/;
+const APP_WINDOWS_ONLY =
+	/^app\/(?:BibleOnSite\/Platforms\/Windows|BibleOnSite\.Tests\.E2E)(?:\/|$)/;
+// Local Debug builds on iOS and Windows can bootstrap from the Android notes.
+const APP_SHARED_DEBUG_NOTES =
+	"app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes";
+
+// Inputs of playwright.recitation.config.ts, including its test fixture and
+// the website manifest used by check-decoder-pins.mjs.
+const APP_IOS_AUDIO_CI_PATHS = [
+	...SHARED_CI_PATHS,
+	...UBUNTU_MIRROR_CI_PATHS,
+	"app/devops/recitation-decoder",
+	"app/BibleOnSite/Resources/Raw/recitation-audio.html",
+	"app/BibleOnSite/Resources/Raw/recitation-mpeg.min.js",
+	"app/BibleOnSite.Tests/Fixtures/seek-reference.pcm.gz",
+	"app/BibleOnSite.Tests/Fixtures/esther-10.mp3",
+	"app/BibleOnSite.Tests/Fixtures/esther-10-reference.pcm.gz",
+	"app/BibleOnSite.Tests/Fixtures/esther-10-reference.json",
+	"data/recitation/fixtures/seek.mp3",
+	"data/recitation/fixtures/seek.ogg",
+	"data/recitation/fixtures/seek-opus.pcm.gz",
+	"web/bible-on-site/package.json",
+	"web/bible-on-site/bun.lock",
+	"web/bible-on-site/playwright.recitation.config.ts",
+	"web/bible-on-site/tests/e2e/929/sefer-view/app-recitation-decoder.test.ts",
+	"web/bible-on-site/tests/util/playwright/test-fixture.ts",
+	"web/bible-on-site/tests/util/coverage/sanitize-coverage.mjs",
+	"web/bible-on-site/src/hooks/useIsWideEnough.ts",
+	"web/shared/tests-util/e2e-impact",
+	"web/shared/tests-util/environment.mjs",
+];
+
+const DATABASE_BACKUPS_CI_PATHS = [
+	".github/workflows/ci.yml",
+	"devops/github/ci/determine-changes.ts",
+	".github/workflows/ci-db-backup.yml",
+	".github/workflows/db-backup.yml",
+	"devops/backups",
+	"docs/aws/cloudformation/db-backups.yaml",
+];
+const TRANSCRIPTION_CI_PATHS = [
+	".github/workflows/ci.yml",
+	"devops/github/ci/determine-changes.ts",
+	".github/workflows/ci-transcription.yml",
+	"devops/transcription",
+];
+
+export function detectFlowChanges(files: string[]) {
+	const touches = (paths: string[]) =>
+		files.some((file) => paths.some((path) => isAt(file, path)));
+	const app = MODULES.app;
+	const appFiles = files.filter(
+		(file) =>
+			!isModuleEvidenceDocumentation(file) &&
+			!isAt(file, "app/BibleOnSite.Tests") &&
+			[app.directory, ...app.extraModulePaths, ...app.ciPaths].some((path) =>
+				isAt(file, path),
+			),
+	);
+	const sharedNotesChanged =
+		appFiles.length > 0 && detectChanges(files).perushim_pipeline.module_changed;
+	const ios = appFiles.some(
+		(file) => !APP_ANDROID_ONLY.test(file) && !APP_WINDOWS_ONLY.test(file),
+	);
+	const packageInputs = appFiles.filter(
+		(file) =>
+			!isAt(file, "app/mobile-e2e") &&
+			!isAt(file, "app/BibleOnSite.Tests.MobileE2E"),
+	);
+	return {
+		app_ios_package_ci_changed:
+			sharedNotesChanged ||
+			packageInputs.some(
+				(file) => !APP_ANDROID_ONLY.test(file) && !APP_WINDOWS_ONLY.test(file),
+			),
+		app_windows_package_ci_changed:
+			sharedNotesChanged ||
+			packageInputs.some(
+				(file) =>
+					(!APP_ANDROID_ONLY.test(file) && !APP_IOS_ONLY.test(file)) ||
+					isAt(file, APP_SHARED_DEBUG_NOTES),
+			),
+		app_ios_e2e_ci_changed:
+			sharedNotesChanged ||
+			ios ||
+			appFiles.some((file) => isAt(file, APP_SHARED_DEBUG_NOTES)),
+		app_android_e2e_ci_changed:
+			sharedNotesChanged ||
+			appFiles.some(
+				(file) => !APP_IOS_ONLY.test(file) && !APP_WINDOWS_ONLY.test(file),
+			),
+		app_ios_audio_ci_changed: touches(APP_IOS_AUDIO_CI_PATHS),
+		database_backups_ci_changed: touches(DATABASE_BACKUPS_CI_PATHS),
+		transcription_ci_changed: touches(TRANSCRIPTION_CI_PATHS),
+	};
+}
+
 // The data delivery path whose change legitimately re-runs a data deployment
 // with unchanged payload content. `data_ci_changed` additionally covers shared
 // CI plumbing (ci.yml, composite actions, this detector), which must never
@@ -423,6 +553,7 @@ const APP_ANDROID_CI_PATHS = [
 	"devops/github/ci/determine-changes.ts",
 	".github/workflows/ci-app-android.yml",
 	"app-android",
+	TAAMIM_MAPPING,
 	// Host contract tests consume the shared canonical schemas and bundled
 	// snapshots directly; changing those inputs must revalidate native access
 	// without making the isolated rewrite part of the MAUI release module.
@@ -606,7 +737,10 @@ export function isSchemaOnlyDataChange(files: string[]): boolean {
 	);
 }
 
-export function detectChanges(changedFiles: string[]): ModuleChanges {
+export function detectChanges(
+	changedFiles: string[],
+	ciFileScopes?: ModuleCiFileScopes,
+): ModuleChanges {
 	const rules: Record<ModuleKey, ModuleRule> = MODULES;
 	return Object.fromEntries(
 		Object.entries(rules).map(([key, rule]) => [
@@ -620,12 +754,15 @@ export function detectChanges(changedFiles: string[]): ModuleChanges {
 						(rule.extraModulePaths ?? []).some((path) => isAt(file, path)) ||
 						(rule.extraModulePattern?.test(file) ?? false),
 				),
-				ci_changed: changedFiles.some(
-					(file) =>
+				ci_changed: changedFiles.some((file) => {
+					const matches =
 						rule.ciPaths.some((path) => isAt(file, path)) ||
 						(rule.extraCiPattern?.test(file) ?? false) ||
-						(rule.ciOnlyPattern?.test(file) ?? false),
-				),
+						(rule.ciOnlyPattern?.test(file) ?? false);
+					if (!matches) return false;
+					const scope = ciFileScopes?.get(file);
+					return scope ? scope.includes(key) : true;
+				}),
 			},
 		]),
 	) as ModuleChanges;
@@ -781,6 +918,207 @@ export function listChangedFiles(base: BaseRevision, cwd?: string): string[] {
 	return changedFilesContext(base, cwd).files;
 }
 
+interface KeyedBlocks {
+	blocks: Map<string, string>;
+	outline: string;
+}
+
+/**
+ * Splits the `jobs:` section into top-level job blocks. The outline keeps a
+ * placeholder for each job key, so adding, removing or reordering jobs is not
+ * misread as an edit inside an existing job.
+ */
+function splitWorkflowJobs(source: string): KeyedBlocks | null {
+	const lines = source.split("\n");
+	const blocks = new Map<string, string>();
+	const outline: string[] = [];
+	let inJobs = false;
+	let current: string | null = null;
+	for (const line of lines) {
+		if (!inJobs) {
+			outline.push(line);
+			if (/^jobs:\s*$/.test(line)) inJobs = true;
+			continue;
+		}
+		if (/^\S/.test(line)) {
+			inJobs = false;
+			current = null;
+			outline.push(line);
+			continue;
+		}
+		const key = /^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$/.exec(line)?.[1];
+		if (key) {
+			current = key;
+			blocks.set(key, `${line}\n`);
+			outline.push(`  [job:${key}]`);
+		} else if (current && (line.trim() === "" || line.startsWith("    "))) {
+			blocks.set(current, `${blocks.get(current)}${line}\n`);
+		} else {
+			current = null;
+			outline.push(line);
+		}
+	}
+	return blocks.size > 0 ? { blocks, outline: outline.join("\n") } : null;
+}
+
+/**
+ * Returns job keys whose internal blocks differ, or null when anything outside
+ * those blocks changed (or the YAML shape is unrecognized). This intentionally
+ * recognizes only exact job-internal attribution; unknown edits stay shared.
+ */
+export function internallyChangedWorkflowJobs(
+	baseSource: string,
+	headSource: string,
+): Set<string> | null {
+	const base = splitWorkflowJobs(baseSource);
+	const head = splitWorkflowJobs(headSource);
+	if (!base || !head || base.outline !== head.outline) return null;
+	const changed = new Set<string>();
+	for (const key of base.blocks.keys()) {
+		if (base.blocks.get(key) !== head.blocks.get(key)) changed.add(key);
+	}
+	return changed;
+}
+
+/** Splits the MODULES object into top-level module-entry blocks. */
+function splitModuleEntries(source: string): KeyedBlocks | null {
+	const lines = source.split("\n");
+	const blocks = new Map<string, string>();
+	const outline: string[] = [];
+	let inModules = false;
+	let current: string | null = null;
+	for (const line of lines) {
+		if (!inModules) {
+			outline.push(line);
+			if (/^export const MODULES = \{\s*$/.test(line)) inModules = true;
+			continue;
+		}
+		if (/^} satisfies Record/.test(line)) {
+			inModules = false;
+			current = null;
+			outline.push(line);
+			continue;
+		}
+		const key = /^\t([a-z0-9_]+): \{\s*$/.exec(line)?.[1];
+		if (key) {
+			current = key;
+			blocks.set(key, `${line}\n`);
+			outline.push(`\t[module:${key}]`);
+		} else if (current && (line.trim() === "" || line.startsWith("\t\t"))) {
+			blocks.set(current, `${blocks.get(current)}${line}\n`);
+		} else {
+			current = null;
+			outline.push(line);
+		}
+	}
+	return blocks.size > 0 ? { blocks, outline: outline.join("\n") } : null;
+}
+
+/**
+ * Returns module keys whose internal entries differ, or null when shared
+ * constants/helpers or the object shape itself changed.
+ */
+export function internallyChangedModuleEntries(
+	baseSource: string,
+	headSource: string,
+): Set<string> | null {
+	const base = splitModuleEntries(baseSource);
+	const head = splitModuleEntries(headSource);
+	if (!base || !head || base.outline !== head.outline) return null;
+	const changed = new Set<string>();
+	for (const key of base.blocks.keys()) {
+		if (base.blocks.get(key) !== head.blocks.get(key)) changed.add(key);
+	}
+	return changed;
+}
+
+function gitFileAtRevision(
+	cwd: string | undefined,
+	revision: string,
+	file: string,
+): string | undefined {
+	try {
+		return execFileSync("git", ["show", `${revision}:${file}`], {
+			cwd,
+			encoding: "utf8",
+		});
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Infers the single module whose change-detection outputs gate a workflow job.
+ * Jobs with no direct module gate, or with gates for several modules, return
+ * no owner and keep the conservative shared routing.
+ */
+export function workflowJobModuleOwner(
+	source: string,
+	job: string,
+): ModuleKey | undefined {
+	const block = splitWorkflowJobs(source)?.blocks.get(job);
+	if (!block) return undefined;
+	const modules = new Set<string>();
+	for (const match of block.matchAll(
+		/needs\.determine_changes\.outputs\.([a-z0-9_]+)_(?:module|ci)_changed/g,
+	))
+		modules.add(match[1]);
+	if (modules.size !== 1) return undefined;
+	const [module] = modules;
+	return module in MODULES ? (module as ModuleKey) : undefined;
+}
+
+/**
+ * Attributes a shared routing file to one module only when the whole edit is
+ * provably inside a job/entry owned by that module. Every ambiguity remains
+ * shared; in merge-queue validation an ambiguous orchestration-only edit is
+ * ignored rather than repeated after its PR-scoped validation.
+ */
+function scopedSharedCiFiles(
+	context: ChangeContext,
+	cwd: string | undefined,
+	ignoreUnscoped: boolean,
+): ModuleCiFileScopes {
+	const scopes = new Map<string, readonly ModuleKey[]>();
+	for (const file of [
+		".github/workflows/ci.yml",
+		"devops/github/ci/determine-changes.ts",
+	]) {
+		if (!context.files.includes(file)) continue;
+		const baseSource = gitFileAtRevision(cwd, context.baseSha, file);
+		const headSource = gitFileAtRevision(cwd, context.headSha, file);
+		if (baseSource === undefined || headSource === undefined) continue;
+		const changed =
+			file === ".github/workflows/ci.yml"
+				? internallyChangedWorkflowJobs(baseSource, headSource)
+				: internallyChangedModuleEntries(baseSource, headSource);
+		let owner: ModuleKey | undefined;
+		if (changed?.size === 1) {
+			const [section] = changed;
+			if (file === ".github/workflows/ci.yml") {
+				const headOwner = workflowJobModuleOwner(headSource, section);
+				owner =
+					headOwner === workflowJobModuleOwner(baseSource, section)
+						? headOwner
+						: undefined;
+			} else {
+				owner = section in MODULES ? (section as ModuleKey) : undefined;
+			}
+		}
+		if (owner) {
+			scopes.set(file, [owner]);
+		} else if (ignoreUnscoped) {
+			// Queue validation reruns module code interactions, not orchestration-only
+			// edits each entry already validated on its pull request. An exact owner
+			// above still selects that module so its required check exists. Perushim
+			// generation is the inverse case: ci-only inputs are deliberately
+			// queue-only, so this is their one validation stage.
+			scopes.set(file, ["perushim_pipeline"]);
+		}
+	}
+	return scopes;
+}
+
 export function main(env = process.env, cwd?: string): ModuleChanges {
 	const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_OUTPUT } = env;
 	if (!GITHUB_EVENT_NAME || !GITHUB_EVENT_PATH || !GITHUB_OUTPUT) {
@@ -807,8 +1145,12 @@ export function main(env = process.env, cwd?: string): ModuleChanges {
 	const deliveryFiles = docOnly
 		? files.filter((file) => file !== PUBLISH_SOURCE_PATH)
 		: files;
+	const mergeGroup = GITHUB_EVENT_NAME === "merge_group";
 	const changes = applyReleaseRecovery(
-		detectChanges(deliveryFiles),
+		detectChanges(
+			deliveryFiles,
+			scopedSharedCiFiles(context, cwd, mergeGroup),
+		),
 		recoveryModules,
 	);
 	if (docOnly) {
@@ -817,7 +1159,6 @@ export function main(env = process.env, cwd?: string): ModuleChanges {
 			"Audited publisher docstring-only change: data checks required, no delivery.",
 		);
 	}
-	const mergeGroup = GITHUB_EVENT_NAME === "merge_group";
 	// Inert documentation requests no automatic validation when every
 	// touched path (rename sources included) falls within a documentation
 	// boundary and nothing routed any module's checks (#3621).
@@ -853,6 +1194,9 @@ export function main(env = process.env, cwd?: string): ModuleChanges {
 		`${key}_module_changed=${flags.module_changed}`,
 		`${key}_ci_changed=${flags.ci_changed}`,
 	]);
+	for (const [name, changed] of Object.entries(detectFlowChanges(files))) {
+		lines.push(`${name}=${changed}`);
+	}
 	lines.push(
 		`data_schema_only_changed=${!mergeGroup && isSchemaOnlyDataChange(deliveryFiles)}`,
 	);

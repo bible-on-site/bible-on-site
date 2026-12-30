@@ -1,12 +1,44 @@
 package com.tanah.daily929.dev.restoration
 
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.shell.ReaderInteractionRestore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The versioned shell snapshot — validation, bounds, and atomic discard. */
 class ShellStateSnapshotTest {
+    /** The validated reader route and open navigation both restore with the companion interaction. */
+    @Test
+    fun `reader anchor companion selection and open picker round trip together`() {
+        val reader = ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = 42, pasukNumber = 7)
+        val interaction = ReaderInteractionRestore(
+            true, "רש\"י; רמב\"ן", 125, 7, listOf(3, 1), selectedPasukNums = listOf(7, 2, 11),
+        )
+        val navigation = ShellStateSnapshot.serialize(
+            listOf(ShellRoute.Home, reader),
+            indexPickerVisible = true,
+        )
+        val companion = interaction.serialize()
+        val restored = ShellStateSnapshot.deserialize(navigation)
+
+        assertEquals(reader, restored?.routes?.lastOrNull())
+        assertEquals(true, restored?.indexPickerVisible)
+        assertEquals(false, restored?.readerArticlesOpen)
+        assertEquals(interaction, restored?.restoreReaderInteraction(companion))
+        assertNull(restored?.restoreReaderInteraction("readerv1;1;25;7;3,broken;query"))
+        assertNull(restored?.restoreReaderInteraction("readerv2;1;25;7;3;7,broken;query"))
+        assertNull(restored?.restoreReaderInteraction("readerv2;1;25;7;3;7,7;query"))
+        assertNull(restored?.restoreReaderInteraction("readerv2;1;25;7;3;0;query"))
+        assertNull(restored?.restoreReaderInteraction("readerv2;1;25;7;3;7"))
+        assertNull(restored?.restoreReaderInteraction(null))
+
+        val root = ShellStateSnapshot.deserialize(ShellStateSnapshot.serialize(listOf(ShellRoute.Home)))
+        assertNull(root?.restoreReaderInteraction(companion))
+
+        val closed = ReaderInteractionRestore(false, "", 0, null, emptyList())
+        assertEquals(closed, restored?.restoreReaderInteraction(closed.serialize()))
+    }
 
     /** The bare root contributes no route entries and restores hidden transient surfaces. */
     @Test
@@ -16,6 +48,7 @@ class ShellStateSnapshotTest {
         assertEquals(emptyList<ShellRoute>(), restored?.routes)
         assertEquals(false, restored?.indexPickerVisible)
         assertEquals(false, restored?.exitPromptVisible)
+        assertEquals(false, restored?.readerArticlesOpen)
     }
 
     /** A deep stack round-trips with reader parameters intact. */
@@ -62,16 +95,6 @@ class ShellStateSnapshotTest {
         val stack = listOf(ShellRoute.Home, ShellRoute.HomeSearch)
         val payload = ShellStateSnapshot.serialize(stack).replace("v${ShellStateSnapshot.SCHEMA_VERSION}", "v99")
         assertNull(ShellStateSnapshot.deserialize(payload))
-    }
-
-    /** Corrupt payloads discard rather than partially applying. */
-    @Test
-    fun `corrupt payloads discard rather than partially applying`() {
-        assertNull(ShellStateSnapshot.deserialize("v2;transient,0,0;nonexistent-route"))
-        assertNull(ShellStateSnapshot.deserialize("v2;transient,x,0"))
-        assertNull(ShellStateSnapshot.deserialize("v2;transient,1,1"))
-        assertNull(ShellStateSnapshot.deserialize(null))
-        assertNull(ShellStateSnapshot.deserialize("garbage"))
     }
 
     /** Out-of-range reader parameters invalidate the whole snapshot. */

@@ -213,24 +213,6 @@
 	overflow: visible;
 }
 
-.panelArticleOpen .panel[data-active="false"],
-.panelArticleOpen .articlesScroll {
-	position: absolute;
-	top: 0;
-	left: 0;
-	right: 0;
-	/* Zero-height clipping: hidden panes contribute nothing to the leaf's
-	   scrollable overflow — the open article cannot leave blank scrollable
-	   space below a shorter commentary tab. And because clientHeight is 0
-	   the maximum scroll offset of the inner scrollers only grows, so the
-	   masonry and commentary scroll positions are never re-clamped while
-	   the article is open and survive its close round-trip (#3875). */
-	height: 0;
-	overflow: hidden;
-	visibility: hidden;
-	pointer-events: none;
-}
-
 .panelArticleOpen .panelArticleOverlay {
 	position: static;
 	inset: auto;
@@ -308,12 +290,6 @@
 		color 0.15s;
 }
 
-.perushTagItem[data-selected] .perushTag {
-	background: var(--sefer-panel-selected);
-	border-color: var(--sefer-panel-selected);
-	color: var(--sefer-panel-selected-ink);
-}
-
 @media (hover: hover) {
 	.perushTag:hover {
 		border-color: var(--hc-muted, var(--sefer-panel-muted));
@@ -323,6 +299,16 @@
 .perushTag:focus-visible {
 	outline: 2px solid var(--link-accent, #1a73e8);
 	outline-offset: 2px;
+}
+
+.perushTag:active {
+	scale: var(--press-scale);
+}
+
+.perushTagItem[data-selected] .perushTag {
+	background: var(--sefer-panel-selected);
+	border-color: var(--sefer-panel-selected);
+	color: var(--sefer-panel-selected-ink);
 }
 
 /* Scope control: selection follows the reader across the Tanach unless a
@@ -652,6 +638,24 @@
 	direction: rtl;
 }
 
+.panelArticleOpen .panel[data-active="false"],
+.panelArticleOpen .articlesScroll {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	/* Zero-height clipping: hidden panes contribute nothing to the leaf's
+	   scrollable overflow — the open article cannot leave blank scrollable
+	   space below a shorter commentary tab. And because clientHeight is 0
+	   the maximum scroll offset of the inner scrollers only grows, so the
+	   masonry and commentary scroll positions are never re-clamped while
+	   the article is open and survive its close round-trip (#3875). */
+	height: 0;
+	overflow: hidden;
+	visibility: hidden;
+	pointer-events: none;
+}
+
 .articlesMasonry {
 	column-width: 170px;
 	column-gap: 10px;
@@ -910,7 +914,6 @@
 }
 
 .panelTab:active,
-.perushTag:active,
 .scopeToggle:active,
 .deepBack:active,
 .noteRetry:active,

@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.preferences
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 
 /**
@@ -10,13 +11,18 @@ import androidx.core.content.edit
  * preference continuity across the in-place upgrade is structural — reading
  * migration-relevant keys never writes or resets user-authored state.
  */
-class AndroidPreferenceKeyValueStore(
-    context: Context,
+class AndroidPreferenceKeyValueStore internal constructor(
+    private val preferences: SharedPreferences,
 ) : PreferenceKeyValueStore {
-    private val preferences = context.applicationContext.getSharedPreferences(
-        "${context.applicationContext.packageName}$PREFERENCES_FILE_SUFFIX",
-        Context.MODE_PRIVATE,
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences(
+            "${context.applicationContext.packageName}$PREFERENCES_FILE_SUFFIX",
+            Context.MODE_PRIVATE,
+        ),
     )
+
+    /** Whether this entry was written, independently of its value. */
+    internal fun contains(key: String): Boolean = preferences.contains(key)
 
     /** Integer value for [key], or [defaultValue] when absent or type-mismatched. */
     override fun getInt(key: String, defaultValue: Int): Int = try {
@@ -44,11 +50,11 @@ class AndroidPreferenceKeyValueStore(
         preferences.edit { putBoolean(key, value) }
     }
 
-    /** String value for [key], or [defaultValue] when absent or type-mismatched. */
+    /** String or donor Long value for [key], or [defaultValue] otherwise. */
     override fun getString(key: String, defaultValue: String): String = try {
         preferences.getString(key, defaultValue) ?: defaultValue
     } catch (_: ClassCastException) {
-        defaultValue
+        (preferences.all[key] as? Long)?.toString() ?: defaultValue
     }
 
     /** Stores a string value. */

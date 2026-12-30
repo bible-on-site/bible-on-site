@@ -115,6 +115,10 @@ public partial class MoedPage : ContentPage, IQueryAttributable, IAnalyticsScree
     /// </summary>
     private void SetupPlatformChrome()
     {
+#if WINDOWS
+        UnitNavigationButtons.ConfigureSurfaceOwner(ResolveBackOwner, FanMenu, PerushimPanel, null,
+            ExitFullScreenButton);
+#endif
         _platformChrome = new ReaderPlatformChrome(
             new ReaderPlatformChromeSurfaces
             {
@@ -221,6 +225,7 @@ public partial class MoedPage : ContentPage, IQueryAttributable, IAnalyticsScree
 
     protected override async void OnAppearing()
     {
+        _analyticsVisit.Begin();
         base.OnAppearing();
         _platformChrome.Appearing();
         SubscribeRecitation();
@@ -329,6 +334,7 @@ public partial class MoedPage : ContentPage, IQueryAttributable, IAnalyticsScree
 
     protected override void OnDisappearing()
     {
+        _analyticsVisit.End();
         _platformChrome.Disappearing();
         ResetRecitationSession();
         PreferencesService.Instance.PreferencesChanged -= OnRecitationPreferencesChanged;
@@ -415,6 +421,8 @@ public partial class MoedPage : ContentPage, IQueryAttributable, IAnalyticsScree
     /// </summary>
     public AnalyticsScreen? AnalyticsScreen => null;
 
+    private readonly AnalyticsVisit<(int UnitId, bool ShowingArticles)> _analyticsVisit = new();
+
     protected override void OnNavigatedTo(NavigatedToEventArgs args)
     {
         base.OnNavigatedTo(args);
@@ -433,10 +441,10 @@ public partial class MoedPage : ContentPage, IQueryAttributable, IAnalyticsScree
         {
             return;
         }
-        AnalyticsScreens.Report(_chrome.IsShowingArticles
+        _analyticsVisit.Report((_viewModel.UnitId, _chrome.IsShowingArticles), () => _chrome.IsShowingArticles
             ? AnalyticsScreens.ForArticlesList("ReaderArticles", ArticlesListScope.Moed,
                 _viewModel.UnitId, _viewModel.Heading)
-            : AnalyticsScreens.ForMoed(_viewModel.UnitId, _viewModel.Heading));
+            : AnalyticsScreens.ForMoed(_viewModel.UnitId, _viewModel.Heading, _viewModel.Unit?.Slug));
     }
 
     #endregion

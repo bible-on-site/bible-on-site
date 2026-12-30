@@ -1,9 +1,12 @@
 using System.Drawing;
 using System.Text.Json;
 using BibleOnSite.Tests.E2E.Fixtures;
+using BibleOnSite.Tests.E2E.Navigation;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
 
 namespace BibleOnSite.Tests.E2E.Pages;
 
@@ -256,6 +259,12 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
         await InvokeButtonAsync("PerushimChevronButton");
         var sheet = await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
         await WaitForVisibleLayoutElementAsync("PerushimCloseButton");
+        foreach (var automationId in new[] { "PreviousUnitToolbarButton", "NextUnitToolbarButton" })
+        {
+            var button = await FindOnscreenElementAsync(automationId, TimeSpan.FromSeconds(5));
+            button.Should().NotBeNull("the chevrons stay visible behind the docked pane");
+            button!.IsEnabled.Should().BeFalse("the docked perushim pane owns unit navigation");
+        }
         IsVisible(fixture.MainWindow, "PerushimDragGrip").Should().BeFalse("the docked pane has no drag grip");
         var reading = await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
         var bottomBar = await WaitForVisibleLayoutElementAsync("ReaderBottomBarSurface");
@@ -339,6 +348,8 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
             },
             TimeSpan.FromSeconds(5));
         closedProof.Should().NotBeNull("touching the docked close action closes the companion");
+        (await fixture.WaitForVisibleAsync("NextUnitToolbarButton")).Should().NotBeNull(
+            "dismissing the docked pane restores navigation to the next perek");
 
         await InvokeButtonAsync("PerushimChevronButton");
         await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
@@ -398,6 +409,85 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
 
     private bool IsVisible(AutomationElement window, string automationId) =>
         window.FindAllDescendants(fixture.CF.ByAutomationId(automationId)).Any(element => !element.IsOffscreen);
+
+    [Theory]
+    [InlineData("SettingsDisplayRow", "DisplayPreferencesContentColumn")]
+    [InlineData("SettingsPerekRow", "PerekPreferencesContentColumn")]
+    [InlineData("RecitationSettingsRow", "RecitationPreferencesContentColumn")]
+    [InlineData("SettingsSoundRow", "SoundPreferencesContentColumn")]
+    [InlineData("SettingsSupportRow", "SupportPreferencesContentColumn")]
+    [InlineData("SettingsPacksRow", "ExtensionPacksContentColumn")]
+    public async Task WideWindows_CenterEachSettingsSubpage(string rowId, string columnId)
+    {
+        await fixture.OpenHomeAsync();
+        var scale = fixture.WindowScale();
+        var desktopLogicalWidth = fixture.Automation.GetDesktop().BoundingRectangle.Width / scale;
+        var wideTarget = Math.Min(1320, desktopLogicalWidth - 60);
+        wideTarget.Should().BeGreaterThan(1100);
+        await fixture.ResizeLogicalAsync(wideTarget, 840);
+        fixture.MoveWindowAsideForNativeInput();
+
+        await OpenSettingsSubpageAsync(rowId);
+        var column = await WaitForVisibleLayoutElementAsync(columnId);
+
+        AssertCappedAndCentered(Measure(column, scale), fixture.MainWindow.BoundingRectangle, scale, ContentColumnMaxWidth, columnId);
+    }
+
+    [Fact]
+    public async Task DisplaySettings_FontSliderExposesItsHebrewName()
+    {
+        await OpenSettingsSubpageAsync("SettingsDisplayRow");
+
+        var slider = await WaitForVisibleLayoutElementAsync("FontFactorSlider");
+
+        slider.Name.Should().Be("גודל גופן");
+        slider.Properties.IsKeyboardFocusable.Value.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PerekSettings_InvokingStartupOptionsMovesTheUiaSelectedState()
+    {
+        await OpenSettingsSubpageAsync("SettingsPerekRow");
+        var today = await WaitForVisibleLayoutElementAsync("PerekTodaysOption");
+        var last = await WaitForVisibleLayoutElementAsync("PerekLastLearntOption");
+        today.Name.Should().Be("הפרק של היום");
+        last.Name.Should().Be("האחרון שלמדתי");
+        today.Properties.IsKeyboardFocusable.Value.Should().BeTrue();
+        last.Properties.IsKeyboardFocusable.Value.Should().BeTrue();
+
+        var original = ItemStatus(today) == "נבחר" ? today : last;
+        var other = ReferenceEquals(original, today) ? last : today;
+        ItemStatus(original).Should().Be("נבחר");
+        ItemStatus(other).Should().BeEmpty();
+
+        try
+        {
+            other.AsButton().Invoke();
+            await WaitForSelectionAsync(other, original);
+        }
+        finally
+        {
+            original.AsButton().Invoke();
+        }
+        await WaitForSelectionAsync(original, other);
+    }
+
+    private async Task OpenSettingsSubpageAsync(string rowId)
+    {
+        await fixture.OpenHomeTileAsync("HomePreferences");
+        var row = await WaitForVisibleLayoutElementAsync(rowId);
+        row.AsButton().Invoke();
+    }
+
+    private async Task WaitForSelectionAsync(AutomationElement selected, AutomationElement unselected)
+    {
+        var result = await fixture.WaitForElementAsync(_ =>
+            ItemStatus(selected) == "נבחר" && ItemStatus(unselected).Length == 0 ? selected : null);
+        result.Should().NotBeNull("UIA must announce only {0} as selected", selected.Name);
+    }
+
+    private static string ItemStatus(AutomationElement element) =>
+        element.Properties.ItemStatus.ValueOrDefault ?? string.Empty;
 
     private async Task InvokeButtonAsync(string automationId)
     {
@@ -556,5 +646,234 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
         var artifacts = Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".artifacts"));
         Directory.CreateDirectory(artifacts);
         return artifacts;
+    }
+}
+
+[Collection(nameof(LegacyNavigationCollection))]
+public sealed class WindowsDesktopSidebarSpreadTests(LegacyNavigationFixture fixture)
+{
+    [Fact]
+    public async Task PerushimDockDropoutAndFullscreenExit_KeepKeyboardFocusInTheReader()
+    {
+        (await fixture.WaitForRealizedPasukAsync()).Should().NotBeNull();
+        var scale = fixture.WindowScale();
+        var desktopWidth = fixture.Automation.GetDesktop().BoundingRectangle.Width / scale;
+        var textScale = new global::Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+        var minSpreadWidth = MinimumSpreadWidth(textScale);
+        var width = Math.Min(desktopWidth - 60, minSpreadWidth + 240);
+        await fixture.ResizeLogicalAsync(width, 840);
+        fixture.MoveWindowAsideForNativeInput();
+        if (Rendered(fixture.MainWindow, "FlyoutAlHaperek").FirstOrDefault() is { } initialNavRow &&
+            IsNavPaneExpanded(initialNavRow))
+        {
+            await ToggleSidebarAsync();
+            await WaitForNavPaneCollapsedAsync();
+        }
+
+        await ClickAsync("PerushimChevronButton");
+        const string closeId = "PerushimCloseButton";
+        const string viewportId = "PerushimContentViewport";
+        await FocusAsync(closeId);
+        await fixture.ResizeLogicalAsync(1000, 840);
+        await WaitForHiddenAsync(closeId);
+        await WaitForRenderedAsync(viewportId);
+        await AssertVisibleFocusAsync(closeId);
+
+        await fixture.ResizeLogicalAsync(width, 840);
+        await WaitForRenderedAsync(closeId);
+        var beforeFullscreen = (await WaitForRenderedAsync(viewportId)).BoundingRectangle;
+        Keyboard.Type(VirtualKeyShort.F11);
+        const string exitId = "ExitFullScreenButton";
+        await FocusAsync(exitId);
+        var fullscreen = (await WaitForRenderedAsync(viewportId)).BoundingRectangle;
+        ((double)fullscreen.Width).Should().BeApproximately(beforeFullscreen.Width, 4);
+        Keyboard.Type(VirtualKeyShort.F11);
+        await WaitForHiddenAsync(exitId);
+        await WaitForRenderedAsync("PerushimChevronButton");
+        await AssertVisibleFocusAsync(exitId);
+        ((double)(await WaitForRenderedAsync(viewportId)).BoundingRectangle.Width).Should().BeApproximately(beforeFullscreen.Width, 4);
+
+        await ClickAsync(closeId);
+        await WaitForHiddenAsync(viewportId);
+    }
+
+    [Fact]
+    public async Task TogglingDockedSidebar_CollapsesAndRestoresSpreadWithoutClippingThePerek()
+    {
+        (await fixture.WaitForRealizedPasukAsync()).Should().NotBeNull();
+        var scale = fixture.WindowScale();
+        var desktopWidth = fixture.Automation.GetDesktop().BoundingRectangle.Width / scale;
+        var textScale = new global::Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+        var minSpreadWidth = MinimumSpreadWidth(textScale);
+        var width = Math.Min(desktopWidth - 60, minSpreadWidth + 240);
+        width.Should().BeGreaterThan(minSpreadWidth, "the window must fit the spread beside the collapsed sidebar rail");
+        await fixture.ResizeLogicalAsync(width, 840);
+        fixture.MoveWindowAsideForNativeInput();
+
+        var paneWasOpen = Rendered(fixture.MainWindow, "FlyoutAlHaperek").FirstOrDefault() is { } initialNavRow &&
+            IsNavPaneExpanded(initialNavRow);
+        if (paneWasOpen)
+        {
+            await ToggleSidebarAsync();
+            await WaitForNavPaneCollapsedAsync();
+        }
+
+        try
+        {
+            var chapter = (await WaitForRenderedAsync("PerekSource")).Name;
+            await ClickAsync("ArticlesButton");
+            var wideArticles = (await WaitForRenderedAsync("ReaderArticlesView")).BoundingRectangle;
+            var wideReading = (await WaitForRenderedAsync("PerekReadingColumn")).BoundingRectangle;
+            wideArticles.Right.Should().BeLessThanOrEqualTo(wideReading.Left + 4);
+
+            await ToggleSidebarAsync();
+            var sidebar = await WaitForNavPaneExpandedAsync();
+            var collapsed = await fixture.WaitForElementAsync(window =>
+                Rendered(window, "ReaderArticlesView").FirstOrDefault(articles =>
+                    articles.BoundingRectangle.Width > wideArticles.Width + 100 * scale
+                    && !Rendered(window, "PerekReadingColumn").Any()));
+            collapsed.Should().NotBeNull("docking navigation leaves articles in single-pane mode");
+            (await WaitForRenderedAsync("PerekSource")).Name.Should().Be(chapter);
+
+            await ClickAsync("TextButton");
+            var dockedReading = await WaitForRenderedAsync("PerekReadingColumn");
+            var readingBounds = dockedReading.BoundingRectangle;
+            (readingBounds.Width / scale).Should().BeGreaterThanOrEqualTo(700);
+            fixture.MainWindow.BoundingRectangle.Contains(readingBounds).Should().BeTrue(
+                "the reading column stays inside the resized window");
+            readingBounds.IntersectsWith(sidebar.BoundingRectangle).Should().BeFalse(
+                "the docked sidebar must not obscure scripture");
+            (await WaitForRenderedAsync("PasukText")).Should().NotBeNull();
+            Rendered(fixture.MainWindow, "PerekReadingColumn").Should().ContainSingle(
+                "no adjacent perek may become visible beside the docked sidebar");
+            (await WaitForRenderedAsync("PerekSource")).Name.Should().Be(chapter);
+
+            await ClickAsync("ArticlesButton");
+            await WaitForRenderedAsync("ReaderArticlesView");
+            await ToggleSidebarAsync();
+            var restored = await fixture.WaitForElementAsync(window =>
+                Rendered(window, "PerekReadingColumn").FirstOrDefault(reading =>
+                    Rendered(window, "ReaderArticlesView").Any(articles =>
+                        articles.BoundingRectangle.Right <= reading.BoundingRectangle.Left + 4)));
+            restored.Should().NotBeNull("closing navigation restores both RTL spread lanes");
+            Rendered(fixture.MainWindow, "PerekReadingColumn").Should().ContainSingle();
+            (await WaitForRenderedAsync("PerekSource")).Name.Should().Be(chapter);
+        }
+        finally
+        {
+            var navIsOpen = Rendered(fixture.MainWindow, "FlyoutAlHaperek").FirstOrDefault() is { } navRow &&
+                IsNavPaneExpanded(navRow);
+            if (navIsOpen != paneWasOpen)
+            {
+                await ToggleSidebarAsync();
+            }
+        }
+    }
+
+    private static double MinimumSpreadWidth(double textScale) =>
+        Math.Min(920, 700 * textScale) + 360 * textScale + 16;
+
+    // WinUI keeps a 48-DIP collapsed rail, so row presence alone is not pane openness.
+    private bool IsNavPaneExpanded(AutomationElement row) =>
+        row.BoundingRectangle.Width / fixture.WindowScale() > 150;
+
+    private async Task<AutomationElement> WaitForNavPaneExpandedAsync()
+    {
+        var expanded = await fixture.WaitForElementAsync(window =>
+            Rendered(window, "FlyoutAlHaperek").FirstOrDefault(IsNavPaneExpanded));
+        if (expanded is null)
+        {
+            throw new InvalidOperationException(
+                $"the navigation pane should expand. Candidates: {DescribeCandidates("FlyoutAlHaperek")}");
+        }
+        return expanded;
+    }
+
+    private async Task WaitForNavPaneCollapsedAsync()
+    {
+        var collapsed = await fixture.WaitForElementAsync(window =>
+        {
+            var rows = Rendered(window, "FlyoutAlHaperek").ToArray();
+            return rows.Length > 0 && rows.All(row => !IsNavPaneExpanded(row)) ? window : null;
+        });
+        if (collapsed is null)
+        {
+            throw new InvalidOperationException(
+                $"the navigation pane should collapse. Candidates: {DescribeCandidates("FlyoutAlHaperek")}");
+        }
+    }
+
+    private IEnumerable<AutomationElement> Rendered(AutomationElement window, string automationId) =>
+        window.FindAllDescendants(fixture.CF.ByAutomationId(automationId))
+            .Where(element => fixture.HasCenterInsideWindow(element) && fixture.IsRenderedAtCenter(element));
+
+    private async Task<AutomationElement> WaitForRenderedAsync(string automationId)
+    {
+        var rendered = await fixture.WaitForElementAsync(window => Rendered(window, automationId).FirstOrDefault());
+        if (rendered is not null)
+        {
+            return rendered;
+        }
+
+        throw new InvalidOperationException(
+            $"{automationId} must render inside the window. Candidates: {DescribeCandidates(automationId)}");
+    }
+
+    private string DescribeCandidates(string automationId)
+    {
+        var candidates = fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId(automationId)).ToArray();
+        if (candidates.Length == 0)
+        {
+            return "none";
+        }
+
+        return string.Join("; ", candidates.Select(candidate =>
+        {
+            var bounds = candidate.BoundingRectangle;
+            var centerInside = fixture.HasCenterInsideWindow(candidate);
+            var rendered = centerInside && fixture.IsRenderedAtCenter(candidate);
+            return $"offscreen={candidate.IsOffscreen} rect={bounds.Left},{bounds.Top},{bounds.Right},{bounds.Bottom} " +
+                $"logicalWidth={bounds.Width / fixture.WindowScale():0.#} centerInside={centerInside} rendered={rendered}";
+        }));
+    }
+
+    private Task ToggleSidebarAsync() => ClickAsync("TitleBarNavigationButton");
+
+    private async Task FocusAsync(string automationId)
+    {
+        fixture.ActivateWindow();
+        var button = await WaitForRenderedAsync(automationId);
+        button.Focus();
+        button.Properties.HasKeyboardFocus.Value.Should().BeTrue();
+    }
+
+    private async Task WaitForHiddenAsync(string automationId)
+    {
+        var hidden = await fixture.WaitForElementAsync(window =>
+            !Rendered(window, automationId).Any() ? window : null);
+        if (hidden is null)
+        {
+            throw new InvalidOperationException(
+                $"{automationId} should no longer render. Candidates: {DescribeCandidates(automationId)}");
+        }
+    }
+
+    private async Task AssertVisibleFocusAsync(string hiddenAutomationId)
+    {
+        var focused = await fixture.WaitForElementAsync(_ =>
+        {
+            var element = fixture.Automation.FocusedElement();
+            return element is not null && element.AutomationId != hiddenAutomationId && !element.IsOffscreen
+                && element.Properties.HasKeyboardFocus.ValueOrDefault && fixture.HasCenterInsideWindow(element)
+                && fixture.IsRenderedAtCenter(element) ? element : null;
+        });
+        focused.Should().NotBeNull("focus must move to a visible control inside the reader when {0} disappears", hiddenAutomationId);
+    }
+
+    private async Task ClickAsync(string automationId)
+    {
+        var button = await WaitForRenderedAsync(automationId);
+        fixture.ActivateWindow();
+        fixture.Click(button);
     }
 }

@@ -361,7 +361,8 @@ export async function main({ env = process.env, args = process.argv.slice(2), ap
   const event = env.GITHUB_EVENT_NAME;
   requireValue(ownRepository(payload.repository) && ((event === "push" && payload.ref === "refs/heads/master")
     || (event === "workflow_run" && events.includes(payload.workflow_run?.event))
-    || (event === "delete" && payload.ref_type === "branch" && queueRef(payload.ref))), "Unsupported cleanup event");
+    || (event === "delete" && payload.ref_type === "branch" && queueRef(payload.ref))
+    || event === "schedule" || event === "workflow_dispatch"), "Unsupported cleanup event");
   requireValue(args.length === 1 && ["--apply", "--dry-run"].includes(args[0]), "Explicit mode required");
   const report = await cancelMergedRuns({ api, dryRun: args[0] === "--dry-run",
     journal: durableJournal(`${directory}/merged-actions.jsonl`) });

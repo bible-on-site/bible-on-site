@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.Models;
 using BibleOnSite.ViewModels;
 
@@ -40,6 +41,7 @@ public partial class TanahpediaSearchPanel : ContentView
         InitializeComponent();
 #if WINDOWS
         _filterSheetFocusScope = new PopupFocusScope(FilterSheetOverlay);
+        SearchGridLayout.ConfigureWindows(SearchPanel, ResultsList);
 #endif
         BindingContext = _viewModel;
         UpdateStatus();
@@ -199,7 +201,7 @@ public partial class TanahpediaSearchPanel : ContentView
 #endif
     }
 
-    private async void OnSheetDismissed(object? sender, TappedEventArgs e) => await CloseFilterSheetAsync();
+    private async void OnSheetDismissed(object? sender, EventArgs e) => await CloseFilterSheetAsync();
 
     private async Task CloseFilterSheetAsync()
     {

@@ -98,14 +98,39 @@ test.describe("Articles Section", () => {
 	test("carousel controls stay hidden when every card fits", async ({
 		page,
 	}) => {
-		// 4 test articles fit side by side at desktop width.
+		// Perek 320 has exactly 2 test articles; they fit inside the aligned
+		// desktop column. Perek 1's 4 cards do not fit that column, so using it
+		// here would assert the opposite of the carousel's correct overflow state.
 		await page.setViewportSize({ width: 1366, height: 850 });
-		await page.goto("/929/1");
+		await page.goto("/929/320");
 
 		const articlesSection = page.locator("section").filter({
 			has: page.locator("text=מאמרים על הפרק"),
 		});
-		await expect(articlesSection.locator("a").first()).toBeVisible();
+		const firstCard = articlesSection.locator("a").first();
+		await expect(firstCard).toBeVisible();
+		const carouselGeometry = await firstCard.evaluate((card) => {
+			const scroller = card.parentElement;
+			if (!scroller) throw new Error("Article card has no carousel scroller");
+			return {
+				clientWidth: scroller.clientWidth,
+				scrollWidth: scroller.scrollWidth,
+			};
+		});
+		// Keep the no-overflow precondition explicit. Otherwise a layout change
+		// could make this spec pass against the pre-hydration hidden controls
+		// without proving anything about the settled carousel state.
+		expect(
+			carouselGeometry.scrollWidth - carouselGeometry.clientWidth,
+			"the fixture cards must fit before asserting hidden controls",
+		).toBeLessThanOrEqual(2);
+		// SSR also renders the controls hidden. The shared header control is
+		// disabled until hydration, so use it as the page's hydration witness
+		// before asserting a state that looks identical before and after a
+		// correct hydration.
+		await expect(
+			page.getByRole("button", { name: "התאמות נגישות" }),
+		).toBeEnabled();
 		await expect(
 			articlesSection.getByRole("button", { name: "מאמר הבא" }),
 		).toBeHidden();

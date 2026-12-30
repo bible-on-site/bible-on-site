@@ -39,6 +39,10 @@ interface GraphQLOperation<Variables, ResponseData> {
 
     /** Reflection-free response-data deserializer used at the typed boundary. */
     val responseDataDeserializer: KSerializer<ResponseData>
+
+    /** End-to-end budget of this operation's blocking transport exchange. */
+    val timeoutMillis: Int
+        get() = ApiHttpRequest.DEFAULT_TIMEOUT_MILLIS
 }
 
 /** JSON settings shared by GraphQL request construction and response decoding. */
@@ -98,6 +102,11 @@ object GraphQLRequestFactory {
         headers = mapOf(
             "Accept" to JSON_MEDIA_TYPE,
             "Content-Type" to JSON_MEDIA_TYPE,
+        ),
+        timeouts = ApiHttpRequest.ApiHttpTimeouts(
+            connectTimeoutMillis = operation.timeoutMillis,
+            readTimeoutMillis = operation.timeoutMillis,
+            totalTimeoutMillis = operation.timeoutMillis,
         ),
     )
 }
@@ -224,13 +233,24 @@ class GraphQLOperationClient(
     private val json: Json = GraphQLJson.format,
 ) {
     /** Executes [operation] and returns its typed response-data payload. */
-    fun <Variables, ResponseData> execute(operation: GraphQLOperation<Variables, ResponseData>): ResponseData {
+    fun <Variables, ResponseData> execute(operation: GraphQLOperation<Variables, ResponseData>): ResponseData =
+        execute(operation) { false }
+
+    /**
+     * Executes [operation] while forwarding caller cancellation to the
+     * transport. Cancellation is a resource-release signal; decoding failure
+     * policy is unchanged.
+     */
+    fun <Variables, ResponseData> execute(
+        operation: GraphQLOperation<Variables, ResponseData>,
+        isCancelled: () -> Boolean,
+    ): ResponseData {
         val request = GraphQLRequestFactory.makeRequest(
             operation = operation,
             endpoint = endpoint,
             json = json,
         )
-        return decodeResponse(operation, transport.execute(request))
+        return decodeResponse(operation, transport.execute(request, isCancelled))
     }
 
     private fun <Variables, ResponseData> decodeResponse(

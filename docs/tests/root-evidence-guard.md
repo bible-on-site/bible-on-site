@@ -8,16 +8,21 @@ repository-root `evidence/` directory
 cleanup follow-up to [#2917](https://github.com/bible-on-site/bible-on-site/issues/2917)
 and [#3055](https://github.com/bible-on-site/bible-on-site/pull/3055)).
 
-The independent **Root evidence guard** CI job runs
+The **Reject tracked repository-root evidence** step of the
+unconditional `determine_changes` control-plane job runs
 [devops/github/ci/root-evidence-guard.mjs](../../devops/github/ci/root-evidence-guard.mjs)
-on every pull request, push to master and merge-group run, with no
-module-change or build prerequisites — an evidence-only change still
-fails it. The gate scans the git index of the checked-out tree and fails
-on any tracked path that is exactly `evidence` or under `evidence/` at
-the repository root — arbitrary extensions, nesting, hidden filenames,
-force-added paths and root files/symlinks named `evidence` alike. It
-also requires the root `.gitignore` `/evidence/` anchor to stay in place
-as first-line protection. Cross Module CI requires this job to succeed.
+on every pull request, push to master and merge-group run. The scanner is
+pure Node stdlib, so the step executes immediately after checkout and
+Node setup — before any dependency lifecycle script (`setup-js`) or
+in-repo routing code can mutate the worktree or the git index it
+inspects — and an evidence-only change still fails it. The gate scans
+the git index of the checked-out tree and fails on any tracked path
+that is exactly `evidence` or under `evidence/` at the repository root —
+arbitrary extensions, nesting, hidden filenames, force-added paths and
+root files/symlinks named `evidence` alike. It also requires the root
+`.gitignore` `/evidence/` anchor to stay in place as first-line
+protection. Cross Module CI fails closed through `determine_changes`
+when this step does not pass.
 
 Scope is the root path only: module-scoped evidence such as
 `docs/evidence/` and per-suite coverage/e2e evidence remain allowed.

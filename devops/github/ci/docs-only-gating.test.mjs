@@ -20,6 +20,61 @@ const load = (name) => {
 const ci = load("ci.yml");
 const jobs = ci.jobs;
 
+function checkoutInputs(job) {
+	const step = jobs[job].steps.find((step) =>
+		step.uses?.startsWith("actions/checkout@"),
+	);
+	assert.equal(step.with["fetch-tags"], false, job);
+	assert.equal(step.with["sparse-checkout-cone-mode"], false, job);
+	return step.with["sparse-checkout"].trim().split("\n").sort();
+}
+
+test("lightweight CI checkouts materialize only their reporting, test, or policy inputs", () => {
+	for (const [job, paths] of Object.entries({
+		setup_env: ["/web/admin/package.json", "/web/bible-on-site/package.json"],
+		website_publish_test_results_to_codecov: ["/codecov.yml"],
+		cross_module_ci: [
+			"/codecov.yml",
+			"/devops/github/ci/codecov-report-state.mjs",
+			"/devops/merge-lcov.mts",
+			"*.c",
+			"*.cpp",
+			"*.cxx",
+			"*.dart",
+			"*.go",
+			"*.h",
+			"*.hpp",
+			"*.kt",
+			"*.m",
+			"*.php",
+			"*.swift",
+			"*.vala",
+		],
+	})) {
+		assert.deepEqual(checkoutInputs(job), paths.sort(), job);
+	}
+});
+
+test("Cross Module CI materializes the whole tree before any repo-wide audits", () => {
+	const steps = jobs.cross_module_ci.steps;
+	const materialize = steps.findIndex(
+		(step) => step.run === "git sparse-checkout disable",
+	);
+	const setup = steps.findIndex((step) => step.id === "devops-bun-cache");
+	assert.ok(materialize >= 0 && materialize < setup);
+	assert.equal(steps[materialize].if, steps[setup].if);
+	assert.equal(
+		steps[materialize].if,
+		"${{ needs.determine_changes.outputs.docs_only != 'true' || needs.determine_changes.outputs.renovate_config_only == 'true' }}",
+	);
+	for (const name of [
+		"Test release, deployment, and CI reporting guards",
+		"Validate Renovate configuration",
+	]) {
+		assert.ok(steps.findIndex((step) => step.name === name) > materialize, name);
+	}
+});
+
 // The router output every gate consumes.
 test("determine_changes publishes the docs_only output", () => {
 	assert.equal(
@@ -38,9 +93,10 @@ test("determine_changes publishes the renovate_config_only output", () => {
 	);
 });
 
-// Jobs allowed to evaluate to a run while docs_only is true: the router, the
-// detection tier that feeds recovery triggers and module outputs, the cheap
-// unconditional workflow/root guards, and the required status-resolution
+// Jobs allowed to evaluate to a run while docs_only is true: the control-plane
+// pair — the router (which also carries the unconditional workflow/root guard
+// steps) and the environment job (setup, baseline and image availability
+// detection) — plus the required status-resolution
 // aggregator (which restores the trusted master baselines and republishes real
 // coverage so codecov/* and Cross Module CI contexts arrive honestly).
 // Detection is not validation: a missing baseline must still trigger the
@@ -50,10 +106,6 @@ test("determine_changes publishes the renovate_config_only output", () => {
 const EXEMPT = new Set([
 	"determine_changes",
 	"setup_env",
-	"determine_baseline_availability",
-	"determine_docker_image_availability",
-	"workflow_timeouts",
-	"root_evidence_guard",
 	"cross_module_ci",
 ]);
 const DOCS_PROOF =
@@ -74,41 +126,31 @@ test("every non-exempt job is proof-gated off docs-only work", () => {
 	}
 });
 
-test("workflow and root guards always run independently of change detection", () => {
-	for (const name of ["workflow_timeouts", "root_evidence_guard"]) {
-		assert.ok(jobs[name], `missing job ${name}`);
-		assert.equal(
-			jobs[name].if,
-			undefined,
-			`${name} must never be skipped by diff classification`,
-		);
-		assert.equal(
-			String(jobs[name].needs ?? "").includes("determine_changes"),
-			false,
-			`${name} must not depend on the PR-controlled change detector`,
+test("workflow and root guards always run inside the unconditional router job", () => {
+	// The guards execute as steps of determine_changes, which never skips
+	// and never depends on routing: their failure fails the job before any
+	// downstream lane can ride a skipped gate to green.
+	assert.ok(jobs.determine_changes, "missing job determine_changes");
+	assert.equal(
+		jobs.determine_changes.if,
+		undefined,
+		"determine_changes must never be skipped by diff classification",
+	);
+	const steps = jobs.determine_changes.steps.map((step) => String(step.name ?? ""));
+	for (const needle of [
+		"Check all workflow job limits",
+		"Reject tracked repository-root evidence",
+		"Validate dashboard data and build",
+	]) {
+		assert.ok(
+			steps.includes(needle),
+			`determine_changes lost its consolidated guard step: ${needle}`,
 		);
 	}
 });
 
-test("heavy preamble validation jobs skip through the shared gate", () => {
-	for (const name of [
-		"database_backups",
-		"transcription_ci",
-		"perushim_data",
-	]) {
-		assert.ok(jobs[name], `missing job ${name}`);
-		assert.ok(
-			job_if_includes(name, "docs_only != 'true'"),
-			`${name} must skip docs-only runs`,
-		);
-	}
-	// The same suites skip on Renovate-config-only runs (#3795).
-	for (const name of ["database_backups", "transcription_ci"]) {
-		assert.ok(
-			job_if_includes(name, "renovate_config_only != 'true'"),
-			`${name} must skip Renovate-config-only runs`,
-		);
-	}
+test("perushim data skips through the shared gate", () => {
+	assert.ok(job_if_includes("perushim_data", "docs_only != 'true'"));
 	assert.ok(
 		job_if_includes("perushim_data", "renovate_config_only != 'true'"),
 		"perushim_data only heals baselines on Renovate-config-only runs",
@@ -116,11 +158,7 @@ test("heavy preamble validation jobs skip through the shared gate", () => {
 });
 
 test("the detection tier never skips: baseline gaps must still recover", () => {
-	for (const name of [
-		"setup_env",
-		"determine_baseline_availability",
-		"determine_docker_image_availability",
-	]) {
+	for (const name of ["setup_env", "determine_changes"]) {
 		assert.ok(jobs[name], `missing job ${name}`);
 		assert.ok(
 			!job_if_includes(name, "docs_only"),
@@ -131,7 +169,7 @@ test("the detection tier never skips: baseline gaps must still recover", () => {
 	// The consolidated flag re-enables the aggregator gate and lets
 	// perushim_data heal its own baselines on docs-only runs.
 	assert.equal(
-		jobs.determine_baseline_availability.outputs.baseline_recovery_required,
+		jobs.setup_env.outputs.baseline_recovery_required,
 		"${{ steps.check_master_coverage_artifacts.outputs.baseline_recovery_required }}",
 	);
 	assert.ok(
@@ -160,10 +198,6 @@ test("the required aggregator always evaluates and gates recovered work", () => 
 		undefined,
 		"check_prerequisites must always run so a failed detector blocks the merge",
 	);
-	assert.ok(
-		String(check.run).includes("docs_only"),
-		"docs-only runs must not demand results from docs-gated suites",
-	);
 	// The coverage tail must stay ungated: master-baseline restore plus the
 	// real codecov uploads are what resolve the required codecov contexts.
 	const publish = jobs.cross_module_ci.steps.filter(
@@ -180,45 +214,87 @@ test("detector and unconditional guard result checks run inside the gate script"
 	);
 	assert.ok(check, "cross_module_ci lost its prerequisite gate step");
 	const run = String(check.run);
-	// The docs-only suite gate covers only the heavy suites that skip on
-	// docs-only runs. Detectors and the cheap guards sit outside it, so a
-	// failure in any of them still blocks the merge.
-	const gatedStart = run.indexOf('docs_only }}" != "true"');
-	assert.ok(gatedStart >= 0, "docs-gated suite block is missing");
-	const gatedSuites = run.slice(
-		gatedStart,
-		run.indexOf("\nfi", gatedStart),
-	);
-	for (const unconditional of [
-		"workflow_timeouts",
-		"root_evidence_guard",
-		"determine_changes",
-		"determine_baseline_availability",
-		"determine_docker_image_availability",
-	]) {
+	for (const unconditional of ["determine_changes", "setup_env"]) {
 		const needle = `needs.${unconditional}.result`;
 		assert.ok(
-			run.includes(`${needle} }}" != "success"`),
+			run.includes(`\nif [ "\${{ ${needle} }}" != "success"`),
 			`${unconditional} result is never checked`,
 		);
-		assert.ok(
-			!gatedSuites.includes(needle),
-			`${unconditional} result check must not sit inside the docs-only suite gate`,
-		);
 	}
-	for (const suite of ["database_backups", "transcription_ci"]) {
-		assert.ok(
-			gatedSuites.includes(`needs.${suite}.result`),
-			`${suite} is a docs-gated suite and must stay inside the gate`,
+});
+
+test("backup and transcription validation require and restore coverage only when selected", () => {
+	const steps = jobs.cross_module_ci.steps;
+	const gate = steps.find((step) => step.id === "check_prerequisites");
+	const merge = steps.find((step) => step.name === "Merge Test Coverage (Website + API)");
+	for (const [job, flag, name, coverage] of [
+		["database_backups", "database_backups_ci_changed", "database backup", "db-backup"],
+		["transcription_ci", "transcription_ci_changed", "transcription", "transcription"],
+	]) {
+		const output = `needs.determine_changes.outputs.${flag}`;
+		const condition = `\${{ ${output} == 'true' }}`;
+		assert.equal(jobs[job].if, condition);
+		assert.ok(jobs.cross_module_ci.needs.includes(job));
+		assert.ok(gate.run.includes(`if [ "\${{ ${output} }}" = "true" ] && [ "\${{ needs.${job}.result }}" != "success" ]`));
+		assert.equal(
+			steps.find((step) => step.name === `Restore ${name} coverage`).if,
+			condition,
 		);
+		assert.ok(merge.run.includes(`if [ "\${{ ${output} }}" = "true" ]; then\n  EXTRA_REPORTS+=(--require ../.coverage/${coverage}/lcov.info)`));
 	}
+});
+
+test("the mobile workflow gates every platform job and preserves full baseline recovery", () => {
+	const mobile = load("app-mobile-e2e.yml");
+	const caller = jobs.app_mobile_e2e;
+	const crossModule = jobs.cross_module_ci;
+	const recovery = "needs.setup_env.outputs.is_app_master_coverage_available == 'false'";
+	const callerTriggers = new Set(
+		caller.if.split("&& (")[1].split(")")[0].trim().split(/\s*\|\|\s*/),
+	);
+	assert.ok(callerTriggers.delete(recovery));
+	for (const [platform, platformJobs] of [
+		["android", ["plan_android", "android", "merge_android", "android_device_tests", "android_release_smoke"]],
+		["ios", ["plan_ios", "build_ios", "ios", "merge_ios"]],
+	]) {
+		const input = `run_${platform}`;
+		const flag = `needs.determine_changes.outputs.app_${platform}_e2e_ci_changed == 'true'`;
+		const platformRecovery = `needs.setup_env.outputs.is_app_e2e_${platform}_coverage_available == 'false'`;
+		const run = `RUN_APP_${platform.toUpperCase()}_E2E`;
+		assert.ok(callerTriggers.delete(flag));
+		assert.ok(callerTriggers.delete(platformRecovery));
+		assert.equal(caller.with[input], `\${{ ${flag} || ${recovery} || ${platformRecovery} }}`);
+		assert.ok(caller.with.force_full_suite.includes(platformRecovery));
+		assert.equal(crossModule.env[run], caller.with[input]);
+		for (const trigger of ["workflow_call", "workflow_dispatch"]) {
+			assert.equal(mobile.on[trigger].inputs[input].type, "boolean");
+			assert.equal(mobile.on[trigger].inputs[input].default, true);
+		}
+		for (const job of platformJobs) {
+			assert.ok(mobile.jobs[job].if.startsWith(`\${{ inputs.${input} `), job);
+		}
+		const fresh = crossModule.steps.find((step) => step.name.startsWith("Restore App E2E coverage (this run") && step.with.path.endsWith(`/${platform}`));
+		assert.equal(fresh.if, `needs.app_mobile_e2e.result == 'success' && env.${run} == 'true'`);
+		const baseline = crossModule.steps.find((step) => step.name.startsWith("Restore App E2E coverage (master baseline") && step.if.includes(`is_app_e2e_${platform}_coverage_available`));
+		assert.ok(baseline.if.startsWith(`env.${run} != 'true' && `));
+	}
+	assert.deepEqual([...callerTriggers], []);
+	assert.ok(caller.with.force_full_suite.includes(recovery));
+	assert.equal(
+		jobs.app_ci.env.RUN_ANDROID_RELEASE_VALIDATION,
+		`\${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || ${recovery} }}`,
+	);
+	assert.equal(
+		jobs.app_ci.steps.find((step) => step.name === "Verify Android release package").if,
+		"env.RUN_ANDROID_RELEASE_VALIDATION == 'true'",
+	);
 });
 
 test("docs-only baseline recovery can build a missing MongoDB image", () => {
 	const build = jobs.build_sefaria_mongo_docker;
 	assert.ok(build, "missing build_sefaria_mongo_docker job");
 	assert.ok(
-		String(build.needs).includes("determine_baseline_availability"),
+		String(build.needs).includes("setup_env"),
 		"image producer must see baseline recovery outputs",
 	);
 	const gate = String(build.if);
@@ -387,13 +463,6 @@ test("required status checks still resolve on docs-only merges", () => {
 });
 
 test("a Renovate-config-only change keeps a dedicated validation leg", () => {
-	const check = jobs.cross_module_ci.steps.find(
-		(step) => step.id === "check_prerequisites",
-	);
-	assert.ok(
-		String(check.run).includes("renovate_config_only"),
-		"the docs-gated suite block must also cover Renovate-only runs",
-	);
 	const validate = jobs.cross_module_ci.steps.find((step) =>
 		String(step.name ?? "").includes("Validate Renovate"),
 	);

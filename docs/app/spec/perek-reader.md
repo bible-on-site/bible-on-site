@@ -45,6 +45,28 @@ adapters), and the reading-measurement helpers
 - Only the displayed carousel page belongs in the accessibility tree;
   off-screen carousel pages are excluded (`IsOffscreenCarouselPage`).
 
+### Native Android page identity
+
+The Kotlin reader uses the portable Android `FlipBook` pager from
+[doradsoft/flip-book](https://github.com/doradsoft/flip-book). Gradle resolves
+`io.github.doradsoft:flip-book:0.1.2` from Maven Central and checks its
+[signature](../android-dependency-verification.md). The [adaptive reading contract](adaptive-reading.md)
+defines the shared navigation and gesture rules.
+
+[`PerekReaderSurface`](../../../app-android/app/src/main/java/com/tanah/daily929/dev/reader/ui/PerekReaderSurface.kt)
+configures `pageRange = 1..LAST_PEREK_ID` and `ReadingDirection.RIGHT_TO_LEFT`.
+Each position is the perek ID itself. The first and last positions are 1 and
+929. The zero-based index above applies to the pinned MAUI carousel.
+
+The pager owns horizontal turns and keeps at most the current page and its
+two neighbors attached. The app's `FlipBook.PageAdapter` binds each position
+to a reusable `PerekPageContentView`. A completed turn calls
+`onPositionCommitted`, which resets recitation, updates navigation and loads
+the new perek's perushim. A cancelled drag leaves those states intact.
+`snapTo(perekId)` displays a programmatic target without issuing a second
+navigation callback. The reader reserves keyboard input while menus,
+selection or modal commentary controls are active.
+
 ## 2. Which perek opens first
 
 `GetInitialPerekId()` resolution order (first match wins):
@@ -191,9 +213,15 @@ metadata-driven optional content, never a rendering prerequisite:
 - Pixel loading is a durable-cache concern only in the disposable cache
   directory: `perek-illustrations/{sha256(s3Key)}.webp`. The asset URL is
   the assets origin plus each S3 key segment percent-encoded; downloads use
-  a 15 s client timeout, share concurrent requests for the same key, write
-  atomically, and delete an empty result. Any failure or missing bytes
-  yields null rather than an error surface.
+  a 15 s client timeout and an 8 MiB asset cap, share concurrent requests
+  for the same key while a consumer remains, write atomically, discard empty
+  or oversized downloads without writing them, and replace undecodable disk
+  entries. Disk entries are evicted least-recently-used within 32 MiB,
+  decoded memory entries within 24 MiB and 32 entries, and bitmap decoding
+  samples down to at most 1600×1600 pixels. Gallery frames keep only their
+  latest generation in flight, cancel loads that lose their final consumer,
+  and never present a stale bitmap. Any failure or missing bytes yields null
+  rather than an error surface.
 - While pixels load, the frame shows a spinner described `טוען איור`; on
   failure it shows `האיור אינו זמין כרגע` inside the reserved frame. The
   caption remains available. Captions render at most two lines with tail
@@ -548,6 +576,95 @@ The shared window/placement/focus contract is
   focus retry loop yields once the user focuses any other element.
 - Pesukim text is not selectable in the list rows (the tap chain owns
   pointer input) but is selectable in the focused-pasuk view.
+
+## 14. Native flip-book page model (iOS and iPadOS)
+
+The native reader keeps the platform page-turn implementation inside a
+[FlipBook Swift package](https://github.com/doradsoft/flip-book/tree/master/swift).
+Xcode pins the revision of a tested Swift tag. The package owns generic
+turn and spread tests. The app tests its layout policy, anchor restoration
+and complete reader flows. The reader supplies logical pages and
+reading state; the library owns the `UIPageViewController`, its data source
+and delegate, RTL physical turn direction, single-page/spread adaptation,
+programmatic turns, completion, and cancellation. UIKit-specific delegate or
+gesture details do not leak into feature code. Any blocking UIKit limitation
+is documented as a reproduction against this section before it shapes reader
+behavior. The web implementation guidance is the shared
+[flip-book integration workflow](../../../.github/instructions/flipbook-integration.instructions.md)
+and the behavior/performance evidence in
+[sefer-turn-performance.md](../../website/sefer-turn-performance.md); matching
+semantics matter, while implementation stays native.
+
+### Logical pages, spread, and usable space
+
+- One logical page is one perek. It owns the active pasuk/reading position,
+  selection, pane focus, and recitation anchor for that perek.
+- Compact width, accessibility Dynamic Type, or insufficient usable width
+  after navigation chrome uses **one reading pane**: the perek scripture.
+- Regular width with enough usable space uses a **two-page RTL spread** with a
+  centered spine and double-sided pages. The primary perek pane is on the
+  right and its companion perushim/articles pane is on the left. The two
+  panes are one logical page and remain paired across every completed turn.
+- A separating hinge or folded geometry is treated as unusable space. When a
+  hinge materially reduces either pane, the reader falls back to one pane
+  instead of splitting text across the hinge.
+- UIKit models a centered-spine spread as a flattened sequence of leaf views,
+  not as paired logical pages. The wrapper therefore keeps the companion and
+  primary leaves adjacent in that sequence so one completed turn advances both
+  leaves of the same logical perek together. Edge-spine single-pane reading is
+  single-sided; double-sided pages are enabled only for a centered-spine
+  spread. UIKit's scroll transition accepts exactly one view controller, so
+  a reduced-motion non-curl spread composes the paired panes inside one
+  logical leaf instead of using a centered spine or double-sided page.
+- Resizing across the boundary does not change the logical perek. The active
+  pasuk, selected pane, scroll/reading position, selection, and recitation
+  anchor are retained in canonical reader state and reapplied to the new
+  layout. Switching layouts is not a perek turn and must not advance history.
+- Navigation state restoration stores the logical page/perek target in the
+  canonical shell route. The flip-book restoration payload is limited to the
+  logical page index and spread flag; it is validated against the 929-page
+  corpus before use. In-reader turns retarget the existing reader route in
+  place without arming a shell transition or publishing a replacement
+  navigation path.
+
+### Direction, input, and cancellation
+
+- Hebrew logical forward order is perek `n` → `n + 1`; next chapter is a
+  leftward touch/pointer/keyboard turn and previous chapter is rightward.
+  The wrapper translates that logical order to UIKit's direction vocabulary.
+  Page-curl uses logical book order, while UIKit's scroll transition exposes
+  physical leaf order and may chain several leaf transitions in one strong
+  pan. RTL scroll therefore reverses the data-source edge vocabulary, and
+  every completed transition reconciles canonical state with the realized
+  visible leaf so a strong pan cannot leave visible and persisted positions
+  on different perakim.
+- Programmatic previous/next turns use the same completion contract as
+  interactive turns and never bypass route-state persistence.
+- An interactive turn that is released before completion reports cancellation
+  exactly once, leaves the source perek active, and must not mutate the
+  canonical navigation target, active pasuk, selection, or recitation anchor.
+- A completed turn reports completion exactly once, updates the visible page
+  and canonical reader target, clears transient pasuk selection unless the
+  target already carries one, and preserves pane pairing.
+- Keyboard and pointer input follow the same RTL rules: unclaimed left input
+  advances and right input returns. Focused editing/scroll controls keep
+  their own keys first. Reduced motion keeps the navigation API but may
+  present a non-curl transition when the platform requires it; VoiceOver
+  exposes only the realized visible pane(s) and every control keeps a stable
+  automation identifier.
+
+### Shared regression cases
+
+| Input/state | Expected outcome |
+| --- | --- |
+| Compact-width next swipe | advances one perek; only scripture pane exists |
+| Regular-width next swipe | advances one logical spread; perek remains right, companion remains left |
+| Partial swipe released early | cancellation callback; source perek remains selected and persisted |
+| Programmatic next/previous control | completion callback; canonical reader target changes after the turn |
+| Width crosses spread boundary | same perek/pasuk/pane/selection/recitation anchor retained; no extra turn callback |
+| Accessibility Dynamic Type in regular width | single reading pane, full Dynamic Type scaling, no horizontal clipping |
+| Corpus edge | no page is synthesized beyond perek 1 or 929; input is inert at the edge |
+| VoiceOver/pointer/keyboard | only visible panes exposed; same logical direction rules as touch |
 
 ## Acceptance criteria
 

@@ -6,9 +6,11 @@ successful peak was 1.9 minutes. Reusable-workflow callers cannot declare this
 field; their runner jobs declare it in the called workflow. Step timeouts do not
 replace job timeouts.
 
-The independent **Workflow timeout policy** CI job checks every `.yml` and `.yaml`
-workflow on each PR, push to master and merge-group run. Cross Module CI requires
-this job to succeed. Run the same checks locally from `devops`:
+The **Check all workflow job limits** step of the unconditional
+`determine_changes` control-plane job checks every `.yml` and `.yaml`
+workflow on each PR, push to master and merge-group run. Cross Module CI
+fails closed through `determine_changes` when this step does not pass.
+Run the same checks locally from `devops`:
 
 ```sh
 bun run test:workflow-timeouts
@@ -38,6 +40,16 @@ No successful sampled job exceeded 39.5 minutes. A 60-minute ceiling allows abou
 Existing limits below an hour are retained, including backup and cleanup jobs.
 The fixture leak behind [#3305](https://github.com/bible-on-site/bible-on-site/issues/3305)
 is repaired separately; cancellation limits do not repair leaked child processes.
+
+### Swift simulator suite
+
+The Swift job has a 40-minute limit. Its UI suite grew from
+[three tests](https://github.com/bible-on-site/bible-on-site/actions/runs/51919640916/job/160524106445)
+to 19. On the [expanded run](https://github.com/bible-on-site/bible-on-site/actions/runs/52027533745/job/160866361018),
+setup, formatting, compilation and unit tests took 11m31s. After UI startup,
+12 cases took another 7m12s. The job timed out during case 13 at the old
+20-minute limit. The new limit covers the remaining serial cases and allows
+for variation in simulator and cold build times.
 
 ## Deployment impact and rollback
 

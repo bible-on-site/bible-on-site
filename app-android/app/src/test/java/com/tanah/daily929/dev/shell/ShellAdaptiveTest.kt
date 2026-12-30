@@ -43,7 +43,7 @@ class ShellAdaptiveTest {
     /** Wide unfolded and tablet windows use an equal RTL spread with a comfortable gutter. */
     @Test
     fun `wide reader windows use a two pane spread`() {
-        val layout = ShellAdaptive.readerLayout(adaptiveTestWindow(width = 900f, heightDp = 700f))
+        val layout = ReaderAdaptivePlanner.readerLayout(adaptiveTestWindow(width = 900f, heightDp = 700f))
 
         assertEquals(ReaderPaneArrangement.VERTICAL_SPREAD, layout.arrangement)
         assertEquals(1f, layout.primaryWeight, 0.0001f)
@@ -54,7 +54,7 @@ class ShellAdaptiveTest {
     /** Compact reader windows stay in one reading column. */
     @Test
     fun `compact reader windows stay single pane`() {
-        val layout = ShellAdaptive.readerLayout(adaptiveTestWindow(width = 420f, heightDp = 800f))
+        val layout = ReaderAdaptivePlanner.readerLayout(adaptiveTestWindow(width = 420f, heightDp = 800f))
 
         assertEquals(ReaderPaneArrangement.SINGLE, layout.arrangement)
         assertEquals(0f, layout.gapDp, 0.0001f)
@@ -68,7 +68,9 @@ class ShellAdaptiveTest {
             rightDp = 400f,
             orientation = ShellHingeOrientation.VERTICAL,
         )
-        val layout = ShellAdaptive.readerLayout(adaptiveTestWindow(width = 800f, heightDp = 700f, hinge = hinge))
+        val layout = ReaderAdaptivePlanner.readerLayout(
+            adaptiveTestWindow(width = 800f, heightDp = 700f, hinge = hinge),
+        )
 
         assertEquals(ReaderPaneArrangement.VERTICAL_SPREAD, layout.arrangement)
         assertEquals(400f, layout.primaryWeight, 0.0001f)
@@ -84,7 +86,9 @@ class ShellAdaptiveTest {
             bottomDp = 360f,
             orientation = ShellHingeOrientation.HORIZONTAL,
         )
-        val layout = ShellAdaptive.readerLayout(adaptiveTestWindow(width = 700f, heightDp = 700f, hinge = hinge))
+        val layout = ReaderAdaptivePlanner.readerLayout(
+            adaptiveTestWindow(width = 700f, heightDp = 700f, hinge = hinge),
+        )
 
         assertEquals(ReaderPaneArrangement.HORIZONTAL_SPLIT, layout.arrangement)
         assertEquals(320f, layout.primaryWeight, 0.0001f)
@@ -92,15 +96,17 @@ class ShellAdaptiveTest {
         assertEquals(40f, layout.gapDp, 0.0001f)
     }
 
-    /** A non-separating flat hinge never forces a cramped spread in a medium-width window. */
+    /** A non-separating but occluding hinge cannot be crossed by a flat spread. */
     @Test
-    fun `flat hinge does not force spread`() {
+    fun `an occluding flat hinge does not force spread`() {
         val hinge = adaptiveTestHinge(
             leftDp = 290f,
             rightDp = 310f,
             orientation = ShellHingeOrientation.VERTICAL,
         ).copy(separating = false)
-        val layout = ShellAdaptive.readerLayout(adaptiveTestWindow(width = 600f, heightDp = 700f, hinge = hinge))
+        val layout = ReaderAdaptivePlanner.readerLayout(
+            adaptiveTestWindow(width = 600f, heightDp = 700f, hinge = hinge),
+        )
 
         assertEquals(ReaderPaneArrangement.SINGLE, layout.arrangement)
     }

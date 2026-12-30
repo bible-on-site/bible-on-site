@@ -8,53 +8,65 @@
  *    marker file.
  *  - `post`: if the marker exists, restore the local dependency.
  *
- * Replaces web/bible-on-site/.husky/{pre-commit,post-commit} — invoked by the
- * flip-book-npm-dep (pre-commit) and flip-book-local-restore (post-commit)
- * pre-commit hooks.
+ * Invoked by the flip-book-npm-dep and flip-book-local-restore hooks.
  *
  * usage: node devops/flip-book-dep.mjs <pre|post>
  */
-import { spawnSync } from "node:child_process";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+	NPM_VERSION,
+	restorationMarker,
+	toggleFlipBookDependency,
+} from "../web/bible-on-site/scripts/toggle-flip-book-dep.mjs";
 import { resolveBunCommand } from "./windows-bun.mjs";
 
-const bunExecutable = resolveBunCommand();
-const websiteDir = resolve("web/bible-on-site");
-const markerFile = resolve(websiteDir, ".flip-book-was-local");
+export function runFlipBookHook(
+	stage,
+	websiteDir = resolve("web/bible-on-site"),
+	run = execFileSync,
+	install,
+) {
+	const markerFile = restorationMarker(websiteDir);
+	const options = { cwd: websiteDir, stdio: "inherit" };
 
-function bunRun(script, stdio = "inherit") {
-	return spawnSync(bunExecutable, ["run", script], {
-		cwd: websiteDir,
-		stdio,
-	});
-}
+	if (stage === "post") {
+		if (!existsSync(markerFile)) return;
+		// Old hooks wrote an empty marker. Only those need sibling discovery.
+		const reference = readFileSync(markerFile, "utf8");
+		if (reference && !reference.startsWith("file:"))
+			throw new Error("Invalid local flip-book restoration marker");
+		toggleFlipBookDependency("local", {
+			projectRoot: websiteDir,
+			fileReference: reference || undefined,
+			forCommit: true,
+		});
+		run(resolveBunCommand(), ["install"], options);
+		rmSync(markerFile);
+		return;
+	}
 
-if (process.argv[2] === "post") {
-	// Restore local flip-book only if the pre-commit hook switched it to npm.
-	if (!existsSync(markerFile)) process.exit(0);
-	rmSync(markerFile);
-	process.exit(bunRun("flip-book:local").status ?? 1);
-}
-
-rmSync(markerFile, { force: true });
-// The check only reads package.json — spawn it directly so it works where
-// bun/node_modules are absent (e.g. pre-commit.ci clones); a `bun run`
-// failure there would otherwise masquerade as a local dependency.
-const check = spawnSync(
-	process.execPath,
-	["scripts/toggle-flip-book-dep.mjs", "check"],
-	{ cwd: websiteDir, stdio: ["ignore", "inherit", "ignore"] },
-);
-if (check.status !== 0) {
-	console.info(
-		"Auto-fixing: switching html-flip-book-react from local to npm...",
+	// Installation or staging may have failed after the manifest was pinned.
+	// Retry both steps, keeping the original reference until post succeeds.
+	const manifest = JSON.parse(
+		readFileSync(resolve(websiteDir, "package.json"), "utf8"),
 	);
-	writeFileSync(markerFile, "");
-	if (bunRun("flip-book:npm").status !== 0) process.exit(1);
-	const add = spawnSync("git", ["add", "package.json", "bun.lock"], {
-		cwd: websiteDir,
-		stdio: "inherit",
+	const current = manifest.dependencies?.["html-flip-book-react"];
+	if (current?.startsWith("file:")) writeFileSync(markerFile, current);
+	else if (current !== NPM_VERSION || !existsSync(markerFile)) return;
+	toggleFlipBookDependency("npm", {
+		projectRoot: websiteDir,
+		run: install,
+		forCommit: true,
 	});
-	if (add.status !== 0) process.exit(1);
+	run("git", ["add", "package.json", "bun.lock"], options);
+}
+
+if (
+	process.argv[1] &&
+	resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+	runFlipBookHook(process.argv[2]);
 }

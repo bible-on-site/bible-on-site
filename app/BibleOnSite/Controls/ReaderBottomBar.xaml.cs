@@ -38,10 +38,10 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
     private Button? _previewReading;
     private Button? _previewPerushim;
     private Button? _previewArticles;
-    private Button? _previewFullscreen;
     private Border? _previewModeSegments;
     private Border? _previewArticleBadge;
 #if WINDOWS
+    private Button? _previewFullscreen;
     private Windows.UI.ViewManagement.UISettings? _textSettings;
     private bool _textScaleListening;
 #endif

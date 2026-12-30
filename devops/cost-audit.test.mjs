@@ -210,22 +210,12 @@ test("ecs-capacity fails public services with no running task but tolerates Spot
 	assert.equal(check.evaluate(adminPaused).ok, true);
 });
 
-test("router, endpoint and CDN evaluators pin the audited state", () => {
+test("router and CDN evaluators pin the audited state", () => {
 	const router = GUARD_CHECKS.find((c) => c.id === "router");
 	const running = { Reservations: [{ Instances: [{ State: { Name: "running" }, InstanceType: "t3.small" }] }] };
 	assert.equal(router.evaluate(running).ok, true);
 	assert.equal(router.evaluate({ Reservations: [{ Instances: [{ State: { Name: "running" }, InstanceType: "t3.micro" }] }] }).ok, false);
 	assert.equal(router.evaluate({ Reservations: [{ Instances: [{ State: { Name: "stopped" }, InstanceType: "t3.small" }] }] }).ok, false);
-
-	const endpoints = GUARD_CHECKS.find((c) => c.id === "vpc-endpoints");
-	assert.equal(
-		endpoints.evaluate({ VpcEndpoints: [{ VpcEndpointId: "vpce-0dd7903d30e03208c", State: "available" }, { VpcEndpointId: "vpce-0388b3ea36b6a3214", State: "available" }] }).ok,
-		true,
-	);
-	assert.equal(
-		endpoints.evaluate({ VpcEndpoints: [{ VpcEndpointId: "vpce-0dd7903d30e03208c", State: "available" }] }).ok,
-		false,
-	);
 
 	const cdn = GUARD_CHECKS.find((c) => c.id === "cdn-caching");
 	const disabled = { Distribution: { DistributionConfig: { Enabled: true, DefaultCacheBehavior: { CachePolicyId: "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" } } } };
@@ -233,6 +223,32 @@ test("router, endpoint and CDN evaluators pin the audited state", () => {
 	const cached = structuredClone(disabled);
 	cached.Distribution.DistributionConfig.DefaultCacheBehavior.CachePolicyId = "658327ea-f89d-4fab-a63d-7e88639e58f6";
 	assert.equal(cdn.evaluate(cached).ok, false);
+});
+
+const s3Gateway = {
+	VpcEndpointId: "vpce-0388b3ea36b6a3214",
+	VpcEndpointType: "Gateway",
+	ServiceName: "com.amazonaws.il-central-1.s3",
+	State: "available",
+	RouteTableIds: ["rtb-test"],
+};
+
+test("the endpoint guard queries only the S3 gateway and requires an available route", () => {
+	const check = GUARD_CHECKS.find((c) => c.id === "vpc-endpoints");
+	assert.deepEqual(check.args, ["ec2", "describe-vpc-endpoints", "--vpc-endpoint-ids", s3Gateway.VpcEndpointId]);
+	assert.equal(check.evaluate({ VpcEndpoints: [s3Gateway] }).ok, true);
+	assert.equal(check.evaluate({}).ok, false);
+	assert.equal(check.evaluate({ VpcEndpoints: [] }).ok, false);
+	for (const change of [
+		{ VpcEndpointId: "vpce-other" },
+		{ State: "pending" },
+		{ VpcEndpointType: "Interface" },
+		{ ServiceName: "com.amazonaws.il-central-1.ssm" },
+		{ RouteTableIds: [] },
+		{ RouteTableIds: undefined },
+	]) {
+		assert.equal(check.evaluate({ VpcEndpoints: [{ ...s3Gateway, ...change }] }).ok, false);
+	}
 });
 
 test("observability evaluators report gaps without failing", () => {
@@ -284,12 +300,7 @@ const HEALTHY = {
 		],
 	},
 	"describe-instances": { Reservations: [{ Instances: [{ State: { Name: "running" }, InstanceType: "t3.small" }] }] },
-	"describe-vpc-endpoints": {
-		VpcEndpoints: [
-			{ VpcEndpointId: "vpce-0dd7903d30e03208c", State: "available" },
-			{ VpcEndpointId: "vpce-0388b3ea36b6a3214", State: "available" },
-		],
-	},
+	"describe-vpc-endpoints": { VpcEndpoints: [s3Gateway] },
 	"get-distribution": { Distribution: { DistributionConfig: { Enabled: true, DefaultCacheBehavior: { CachePolicyId: "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" } } } },
 	"describe-budgets": { Budgets: [] },
 	"get-anomaly-monitors": { AnomalyMonitors: [] },

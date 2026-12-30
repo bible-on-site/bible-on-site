@@ -243,7 +243,7 @@ jobs:
       - name: Compile Windows Release
         if: ${{ inputs.compile_only }}
         working-directory: ${{ env.APP_DIRECTORY }}
-        run: dotnet build BibleOnSite/BibleOnSite.csproj -c Release -f net11.0-windows10.0.19041.0
+        run: dotnet build BibleOnSite/BibleOnSite.csproj -c Release -f net11.0-windows10.0.19041.0 -p:TargetFrameworks=net11.0-windows10.0.19041.0
 
       - name: Package MSIX
         if: ${{ !inputs.compile_only }}
@@ -580,15 +580,12 @@ jobs:
     name: Package iOS (IPA)
     if: ${{ always() && !cancelled() && !failure() && (inputs.platform == 'iOS' || inputs.platform == 'All') }}
     runs-on: xcode-27
-    # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
-    # fifteen minutes, so any lane that overlaps a shard-length execution dies
-    # runnerless with zero steps. Every heavy macOS lane serializes through one
-    # repository-wide gate — pending lanes wait in the scheduler (which does not
-    # consume the acquisition budget) instead of competing for the fleet.
-    concurrency:
-      group: xcode27-fleet
-      cancel-in-progress: false
-      queue: max
+    # No xcode27-fleet gate: the width-1 serialization was #4257 incident
+    # response when concurrent acquisitions died runnerless at ~15 minutes.
+    # The 2026-12-29 canary (run 52485862231) ran three concurrent xcode-27
+    # acquisitions to success inside ten minutes, and job 161582349212 survived
+    # 4h25m in acquisition the day before — the abandonment signature is gone,
+    # so the gate only suppressed pool utilization (depth 24 for one holder).
     outputs:
       artifact_name: ${{ steps.set_artifact_name.outputs.artifact_name }}
       module_version: ${{ steps.get_version.outputs.VERSION }}
@@ -730,19 +727,6 @@ jobs:
           restore-keys: |
             ios-pkg-obj-${{ steps.toolchain.outputs.id }}-
 
-      - name: Install compatible iOS simulator runtime
-        run: |
-          echo "Current simulator runtimes:"
-          xcrun simctl list runtimes
-          echo ""
-          # The .NET iOS SDK uses iphonesimulator SDK 23A339 which requires a compatible runtime
-          # The pre-installed runtimes (iOS 18.x/26.x) aren't compatible - download one that is
-          echo "Downloading compatible iOS simulator runtime..."
-          xcodebuild -downloadPlatform iOS 2>/dev/null || echo "Download completed or not needed"
-          echo ""
-          echo "Updated simulator runtimes:"
-          xcrun simctl list runtimes
-
       - name: Setup iOS signing
         env:
           CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
@@ -821,18 +805,6 @@ jobs:
           key: ${{ steps.recitation_audio_identity.outputs.key }}
           restore-keys: recitation-audio-v2-opus-
 
-      - name: Prepare lossless recitation book extension packages
-        run: python app/devops/prepare_recitation_assets.py --platform iOS --cache "${{ github.workspace }}/.cache/recitation-assets"
-        env:
-          RECITATION_ASSETS_ORIGIN: ${{ vars.ASSETS_BASE_URL }}
-
-      - name: Save verified recitation audio cache
-        if: ${{ github.ref == 'refs/heads/master' && steps.recitation_audio.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v6
-        with:
-          path: .cache/recitation-assets/*.ogg
-          key: ${{ steps.recitation_audio.outputs.cache-primary-key }}
-
       # The extension's DerivedData is keyed on its own sources: any hit means
       # the .appex is already built and the xcodebuild step below is skipped.
       - name: Hash extension sources
@@ -870,6 +842,7 @@ jobs:
       - name: Package IPA
         working-directory: ${{ env.APP_DIRECTORY }}
         env:
+          RECITATION_ASSETS_ORIGIN: ${{ vars.ASSETS_BASE_URL }}
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
           API_SIGNING_KEY: ${{ (github.ref == 'refs/heads/master' && secrets.API_SIGNING_KEY) || '' }}
         run: |
@@ -877,6 +850,13 @@ jobs:
           dotnet run --project devops -- Package --platform iOS --configuration Release \
             --ios-team-id "${{ secrets.IOS_TEAM_ID }}" \
             2>&1 | sed -E 's/(Apple (Distribution|Development): )[^(]+(\([^)]*\))/\1[masked] \3/g'
+
+      - name: Save verified recitation audio cache
+        if: ${{ github.ref == 'refs/heads/master' && steps.recitation_audio.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/recitation-assets/*.ogg
+          key: ${{ steps.recitation_audio.outputs.cache-primary-key }}
 
       - name: Verify final IPA signing and downloader extension
         run: |

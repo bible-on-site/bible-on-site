@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -13,6 +14,16 @@ import android.widget.Toast
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.model.ShareCopyComposition
+import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
+
+internal fun readerCopyText(source: String, pesukim: List<Pasuk>, inputs: PasukDisplayInputs): String =
+    ShareCopyComposition.formatPerekText(source, pesukim, inputs.masking, inputs.taamim, inputs.taamimMode)
+
+internal fun readerShareText(source: String, pesukim: List<Pasuk>, inputs: PasukDisplayInputs, url: String): String {
+    if (pesukim.isEmpty()) return ""
+    return ShareCopyComposition.appendToSharedText(readerCopyText(source, pesukim, inputs), url)
+}
 
 /**
  * The selection chrome — the bar that replaces the floating toolbar in
@@ -35,6 +46,7 @@ internal class SelectionChromeController(
         bar.setBackgroundColor(ReaderTheme.selectionBackground(ReaderTheme.isDark(context)))
         bar.gravity = Gravity.CENTER_VERTICAL
         val back = TextView(context).apply {
+            typeface = Typeface.SANS_SERIF
             id = R.id.SelectionBackButton
             ProductionAutomation.apply(this, "SelectionBackButton")
             text = "←"
@@ -42,7 +54,8 @@ internal class SelectionChromeController(
             textSize = 22f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setOnClickListener { surface.controller.clearSelection() }
+            announceAsButton()
+            setOnClickListener { surface.navigation.clearAllSelections() }
         }
         bar.addView(
             back,
@@ -60,16 +73,32 @@ internal class SelectionChromeController(
             surface.selectionCountLabel,
             LinearLayout.LayoutParams(0, surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP), 1f),
         )
+        bar.addView(
+            surface.recitation.controls.selection,
+            LinearLayout.LayoutParams(
+                surface.dp(PerekReaderSurface.CHROME_ACTION_WIDTH_DP),
+                surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP),
+            ),
+        )
         bar.addView(selectionAction("העתק", R.id.SelectionCopyButton) { copySelection() })
         bar.addView(selectionAction("שתף", R.id.SelectionShareButton) { shareSelection() })
     }
 
     /** Reflects the selection state — the bar owns the top edge while selection lives. */
     fun refreshSelectionBar() {
-        if (surface.controller.selectionActive) {
+        val selecting = surface.controller.selectionActive
+        if (selecting || surface.recitation.ownsBar) {
             surface.selectionBarFrame.visibility = View.VISIBLE
             surface.topChrome.visibility = View.GONE
-            surface.selectionCountLabel.text = "${surface.controller.selectedPasukNums.size} פסוקים נבחרו"
+            surface.selectionCountLabel.text = if (selecting) {
+                "${surface.controller.selectedPasukNums.size} פסוקים נבחרו"
+            } else {
+                "קריינות"
+            }
+            for (id in listOf(R.id.SelectionCopyButton, R.id.SelectionShareButton)) {
+                surface.selectionBarFrame.findViewById<View>(id)?.visibility =
+                    if (selecting) View.VISIBLE else View.GONE
+            }
         } else {
             surface.selectionBarFrame.visibility = View.GONE
             if (surface.chromeVisible && !surface.fullscreen) {
@@ -80,7 +109,7 @@ internal class SelectionChromeController(
     }
 
     private fun selectionAction(label: String, viewId: Int, action: () -> Unit): TextView {
-        val button = TextView(context)
+        val button = alHeperekTextView(context)
         button.id = viewId
         ProductionAutomation.apply(button, context.resources.getResourceEntryName(viewId))
         button.text = label
@@ -88,6 +117,7 @@ internal class SelectionChromeController(
         button.textSize = SELECTION_ACTION_TEXT_SIZE_SP
         button.setTextColor(Color.WHITE)
         button.gravity = Gravity.CENTER
+        button.announceAsButton()
         button.setPadding(
             surface.dp(SELECTION_ACTION_HORIZONTAL_PADDING_DP),
             0,
@@ -111,20 +141,12 @@ internal class SelectionChromeController(
         return state.payload.pesukim.filter { selected.contains(it.pasukNum) }
     }
 
-    /** Composes the copy/share payload exactly like the reference — body plus one URL line. */
+    /** Composes the share payload exactly like the reference — body plus one URL line. */
     private fun composeSharedText(): String {
         val pesukim = selectedPesukim()
         if (pesukim.isEmpty()) {
             return ""
         }
-        val inputs = surface.controller.modes.displayInputs()
-        val body = ShareCopyComposition.formatPerekText(
-            surface.controller.perekSource(surface.displayedPerekId),
-            pesukim,
-            inputs.masking,
-            inputs.taamim,
-            inputs.taamimMode,
-        )
         val state = surface.controller.loads.loadState(surface.displayedPerekId)
             as? PerekReaderController.LoadState.Loaded
         val url = ShareCopyComposition.forPerekSelection(
@@ -132,11 +154,29 @@ internal class SelectionChromeController(
             surface.controller.selectedPasukNums,
             state?.payload?.pesukim?.size ?: pesukim.size,
         )
-        return ShareCopyComposition.appendToSharedText(body, url)
+        return formatShare(pesukim, url)
+    }
+
+    private fun formatShare(pesukim: List<Pasuk>, url: String): String =
+        readerShareText(
+            surface.controller.perekSource(surface.displayedPerekId),
+            pesukim,
+            surface.controller.modes.displayInputs(),
+            url,
+        )
+
+    fun shareChapter() {
+        val perekId = surface.displayedPerekId
+        val chapter = surface.controller.loads.loadState(perekId) as? PerekReaderController.LoadState.Loaded ?: return
+        share(formatShare(chapter.payload.pesukim, ShareCopyComposition.forPerek(perekId)))
     }
 
     private fun copySelection() {
-        val text = composeSharedText()
+        val text = readerCopyText(
+            surface.controller.perekSource(surface.displayedPerekId),
+            selectedPesukim(),
+            surface.controller.modes.displayInputs(),
+        )
         if (text.isEmpty()) {
             return
         }
@@ -147,7 +187,10 @@ internal class SelectionChromeController(
     }
 
     private fun shareSelection() {
-        val text = composeSharedText()
+        share(composeSharedText())
+    }
+
+    private fun share(text: String) {
         if (text.isEmpty()) {
             return
         }

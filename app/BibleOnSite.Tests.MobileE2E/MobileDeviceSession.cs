@@ -108,6 +108,13 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
             // so the live session is retried once rather than rebuilt.
             Adapter.RestartApp(Driver!, environment);
         }
+        catch (WebDriverException exception) when (Configuration.Platform == MobilePlatform.IOS
+            && IosPlatformAdapter.IsTransientLaunchError(exception))
+        {
+            // The launch and its one retry both timed out in XCTest, and every
+            // later launch on this session would repeat that. Rebuild once.
+            Rebuild(environment);
+        }
         catch (WebDriverTimeoutException)
         {
             // A restart command that gets no response at all means the agent

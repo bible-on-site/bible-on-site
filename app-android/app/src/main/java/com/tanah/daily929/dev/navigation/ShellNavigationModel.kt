@@ -1,5 +1,8 @@
 package com.tanah.daily929.dev.navigation
 
+import com.tanah.daily929.dev.links.AppLink
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
+
 /**
  * The shell navigation back-stack as a pure state machine. The root entry is
  * always the home screen — the shipping navigation model has no flyout and no
@@ -92,9 +95,27 @@ class ShellNavigationModel {
      * Null anchors deliberately consume a stale link/search landing after
      * user-driven carousel or chrome navigation.
      */
-    fun updateCurrentReaderTarget(perekId: Int, pasukNumber: Int?, articleId: Int?): Boolean {
+    fun updateCurrentReaderTarget(
+        perekId: Int,
+        pasukAnchor: PasukViewportAnchor?,
+        articleId: Int?,
+        preserveSegment: Boolean = false,
+    ): Boolean {
         val current = currentRoute() as? ShellRoute.PerekReader
-        val updated = current?.copy(perekId = perekId, pasukNumber = pasukNumber, articleId = articleId)
+        val retargeted = current?.retarget(
+            perekId = perekId,
+            pasukNumber = pasukAnchor?.pasukNum,
+            articleId = articleId,
+            pasukAnchorFractionMilli = pasukAnchor?.intraPasukFractionMilli,
+            pasukAnchorCopyIndex = pasukAnchor?.copyIndex,
+        )
+        val sameLogicalTarget = current?.perekId == perekId &&
+            current.pasukNumber == pasukAnchor?.pasukNum && current.articleId == articleId
+        val updated = if (preserveSegment && sameLogicalTarget && retargeted != null) {
+            retargeted.copy(segmentStart = current.segmentStart, segmentEnd = current.segmentEnd)
+        } else {
+            retargeted
+        }
         val changed = updated != null && updated != current
         if (changed) {
             entries[entries.lastIndex] = updated
@@ -125,6 +146,36 @@ class ShellNavigationModel {
         RETARGET_EXISTING_READER,
     }
 }
+
+/** Opens an in-content link through the reader-owning navigation policy. */
+internal fun ShellNavigationModel.openLinkedTarget(target: AppLink.Target) {
+    val index = topmostReaderIndex()
+    val anchor = target.pasukNumber.takeIf { target.articleId == null }
+    if (index < 0) {
+        push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, target.perekId, anchor))
+    } else {
+        val reader = stackSnapshot()[index] as ShellRoute.PerekReader
+        replaceAt(index, reader.retarget(target.perekId, anchor, articleId = null))
+        while (stackSnapshot().lastIndex > index) pop()
+    }
+    target.articleId?.let { push(ShellRoute.ArticleDetail(it, target.perekId)) }
+}
+
+internal fun ShellRoute.PerekReader.retarget(
+    perekId: Int,
+    pasukNumber: Int?,
+    articleId: Int?,
+    pasukAnchorFractionMilli: Int? = null,
+    pasukAnchorCopyIndex: Int? = null,
+) = copy(
+    perekId = perekId,
+    pasukNumber = pasukNumber,
+    articleId = articleId,
+    segmentStart = null,
+    segmentEnd = null,
+    pasukAnchorFractionMilli = pasukAnchorFractionMilli,
+    pasukAnchorCopyIndex = pasukAnchorCopyIndex,
+)
 
 /** Search and preferences are the rail's push-capable top-level destinations. */
 private fun isRailDestination(route: ShellRoute): Boolean =

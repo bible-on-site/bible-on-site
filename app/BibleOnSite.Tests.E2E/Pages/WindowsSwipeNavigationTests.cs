@@ -7,9 +7,9 @@ using FlaUI.Core.WindowsAPI;
 namespace BibleOnSite.Tests.E2E.Pages;
 
 /// <summary>
-/// #4328: a horizontal touch or pen swipe pages the Windows reader - right
-/// advances and left returns, as in the Hebrew page order - while a mouse drag
-/// does not.
+/// #4328/#4262 D-4: a horizontal touch or pen swipe pages the Windows reader's
+/// flat carousel in Hebrew logical order - left advances and right returns -
+/// while a mouse drag does not.
 /// </summary>
 [Collection("Offline reader")]
 public sealed class WindowsSwipeNavigationTests(OfflineReaderFixture fixture)
@@ -24,13 +24,15 @@ public sealed class WindowsSwipeNavigationTests(OfflineReaderFixture fixture)
     {
         await fixture.OpenHomeAsync();
         await fixture.OpenChapterFromHomeAsync(Start, Start);
+        (await fixture.WaitForRealizedPasukAsync(Start)).Should().NotBeNull(
+            "the swipe starts only after the chapter's manipulation surface has realized");
         fixture.MoveWindowAsideForNativeInput();
 
-        await SwipeAsync(pen, direction: 1);
-        await ShouldShowAsync(Next, "a swipe to the right advances");
-
         await SwipeAsync(pen, direction: -1);
-        await ShouldShowAsync(Start, "a swipe to the left returns");
+        await ShouldShowAsync(Next, "a swipe to the left advances");
+
+        await SwipeAsync(pen, direction: 1);
+        await ShouldShowAsync(Start, "a swipe to the right returns");
     }
 
     [Fact]

@@ -17,7 +17,7 @@
  *   3. Guardrails - the cost-relevant live settings that must not drift:
  *      log retention (180/365/365 days), per-service capacity (admin-only
  *      FARGATE_SPOT, website/API on-demand, website 1-3, others 1), the sole nginx
- *      router (t3.small, running), both preserved VPC endpoints, and the
+ *      router (t3.small, running), the S3 gateway endpoint, and the
  *      asset CDN staying on Managed-CachingDisabled.
  *   4. Observability - informational gaps the November 1 cost report could
  *      not close: AWS Budgets, Cost Explorer anomaly monitors, S3 request
@@ -54,7 +54,7 @@ const ASSETS_DISTRIBUTION_ID = "E1WMX9UV9D2726";
 const CACHING_DISABLED_POLICY_ID = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ROUTER_INSTANCE_ID = "i-0d811651c11294634";
 const ROUTER_INSTANCE_TYPE = "t3.small";
-const VPC_ENDPOINT_IDS = ["vpce-0dd7903d30e03208c", "vpce-0388b3ea36b6a3214"];
+const S3_GATEWAY_ID = "vpce-0388b3ea36b6a3214";
 const ECS_CLUSTER = "bible-on-site-cluster";
 const LOG_RETENTION_DAYS = {
 	"/ecs/bible-on-site-website": 180,
@@ -356,16 +356,20 @@ export const GUARD_CHECKS = [
 	},
 	{
 		id: "vpc-endpoints",
-		title: "Preserved SSM/S3 VPC endpoints stay available",
+		title: "The data deploy S3 gateway stays available",
 		region: REGION,
-		args: ["ec2", "describe-vpc-endpoints", "--vpc-endpoint-ids", ...VPC_ENDPOINT_IDS],
+		args: ["ec2", "describe-vpc-endpoints", "--vpc-endpoint-ids", S3_GATEWAY_ID],
 		evaluate(json) {
-			const byId = new Map((json.VpcEndpoints ?? []).map((e) => [e.VpcEndpointId, e.State]));
-			const observed = VPC_ENDPOINT_IDS.map((id) => `${id}=${byId.get(id) ?? "missing"}`);
+			const gateway = json.VpcEndpoints?.find((e) => e.VpcEndpointId === S3_GATEWAY_ID);
 			return {
-				ok: VPC_ENDPOINT_IDS.every((id) => byId.get(id) === "available"),
-				expected: "both endpoints available",
-				observed: observed.join(" "),
+				ok: gateway?.State === "available"
+					&& gateway.VpcEndpointType === "Gateway"
+					&& gateway.ServiceName === `com.amazonaws.${REGION}.s3`
+					&& (gateway.RouteTableIds?.length ?? 0) > 0,
+				expected: `${S3_GATEWAY_ID} available S3 gateway with a route table`,
+				observed: gateway
+					? `${gateway.State} ${gateway.ServiceName} ${gateway.VpcEndpointType} (${gateway.RouteTableIds?.length ?? 0} route tables)`
+					: "missing",
 			};
 		},
 	},

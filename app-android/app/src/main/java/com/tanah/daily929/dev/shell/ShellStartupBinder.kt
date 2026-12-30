@@ -9,8 +9,11 @@ import com.tanah.daily929.dev.catalog.PerekScheduleLoader
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
 import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
+import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.preferences.BookmarkNameStore
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
+import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationStore
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 import com.tanah.daily929.dev.startup.StartupPipeline
 import java.io.File
@@ -76,7 +79,10 @@ internal object ShellStartupBinder {
     fun snapshotReads(context: Context, store: PreferenceKeyValueStore): List<StartupPipeline.LocalRead<Any?>> {
         val filesDir = context.applicationContext.filesDir
         return listOf(
-            StartupPipeline.LocalRead("preferences") { AppPreferences(store) },
+            StartupPipeline.LocalRead("preferences") {
+                AppPreferences(store, File(filesDir, BookmarkNameStore.FILE_NAME))
+                    .apply { diagnosticLogger = AndroidPlatformDiagnostics.createLogger() }
+            },
             StartupPipeline.LocalRead("starter-cache") { readStarterSnapshot(filesDir) },
             StartupPipeline.LocalRead("moadim-cache") { readMoadimPresence(filesDir) },
         )
@@ -85,6 +91,7 @@ internal object ShellStartupBinder {
     private fun readStarterSnapshot(filesDir: File): StarterSnapshotCache.StarterSnapshot? =
         readCacheText(File(filesDir, StarterSnapshotCache.CACHE_FILE_NAME))
             ?.let { StarterSnapshotCache.parse(it) }
+            ?.also { PerekIllustrationStore.publish(it.content) }
 
     private fun readMoadimPresence(filesDir: File): Boolean {
         val text = readCacheText(File(filesDir, MOADIM_CACHE_FILE_NAME))

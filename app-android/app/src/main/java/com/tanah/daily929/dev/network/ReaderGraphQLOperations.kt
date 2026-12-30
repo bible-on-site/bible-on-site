@@ -2,6 +2,12 @@ package com.tanah.daily929.dev.network
 
 import kotlinx.serialization.Serializable
 
+/** Bounded end-to-end budget of the cheap durable starter-revision probe. */
+private const val STARTER_REVISION_TIMEOUT_MILLIS = 2_000
+
+/** Bounded end-to-end budget of the complete starter snapshot fetch. */
+private const val STARTER_FETCH_TIMEOUT_MILLIS = 5_000
+
 /** Author summary consumed by the first reader milestone. */
 @Serializable
 data class ReaderAuthor(
@@ -54,6 +60,7 @@ data class ReaderArticleCoveringSource(
 class GetStarterRevisionOperation : GraphQLOperation<GraphQLNoVariables, GetStarterRevisionOperation.ResponseData> {
     override val operationName = OPERATION_NAME
     override val query = QUERY
+    override val timeoutMillis: Int = STARTER_REVISION_TIMEOUT_MILLIS
     override val variables = GraphQLNoVariables()
     override val variablesSerializer = GraphQLNoVariables.serializer()
     override val responseDataDeserializer = ResponseData.serializer()
@@ -87,6 +94,7 @@ class GetStarterRevisionOperation : GraphQLOperation<GraphQLNoVariables, GetStar
 class GetStarterOperation : GraphQLOperation<GraphQLNoVariables, GetStarterOperation.ResponseData> {
     override val operationName = OPERATION_NAME
     override val query = QUERY
+    override val timeoutMillis: Int = STARTER_FETCH_TIMEOUT_MILLIS
     override val variables = GraphQLNoVariables()
     override val variablesSerializer = GraphQLNoVariables.serializer()
     override val responseDataDeserializer = ResponseData.serializer()
@@ -131,13 +139,13 @@ class GetStarterOperation : GraphQLOperation<GraphQLNoVariables, GetStarterOpera
         /** Editorial priority. */
         val priority: Int,
         /** Article-row revision, or null before the additive schema is available. */
-        val revision: Int?,
+        val revision: Int? = null,
         /** Whether covering sources are verified pasuk-level coverage. */
-        val coverageVerified: Boolean,
+        val coverageVerified: Boolean = false,
         /** Canonical coordinates covered by the article. */
-        val coveringSources: List<ReaderArticleCoveringSource>,
+        val coveringSources: List<ReaderArticleCoveringSource> = emptyList(),
         /** Optional persisted reading metrics. */
-        val readingMetric: ReaderReadingMetric?,
+        val readingMetric: ReaderReadingMetric? = null,
     )
 
     /** One recurring Hebrew month/day article assignment. */
@@ -335,9 +343,12 @@ class ArticlesByPerekIdOperation(
 /** Full article body and progress units for the reader's article surface. */
 class ArticleByIdOperation(
     id: Int,
+    includeRevision: Boolean = true,
 ) : GraphQLOperation<ArticleByIdOperation.ArticleVariables, ArticleByIdOperation.ResponseData> {
     override val operationName = OPERATION_NAME
-    override val query = QUERY
+    override val query = if (includeRevision) QUERY else QUERY.lineSequence()
+        .filterNot { it.trim() == "revision" }
+        .joinToString("\n")
     override val variables = ArticleVariables(id)
     override val variablesSerializer = ArticleVariables.serializer()
     override val responseDataDeserializer = ResponseData.serializer()
@@ -374,7 +385,7 @@ class ArticleByIdOperation(
         /** Editorial priority. */
         val priority: Int,
         /** Article-row revision, or null before the additive schema is available. */
-        val revision: Int?,
+        val revision: Int? = null,
         /** Optional persisted reading metrics. */
         val readingMetric: ReaderReadingMetric?,
         /** Ordered readable-block progress units. */

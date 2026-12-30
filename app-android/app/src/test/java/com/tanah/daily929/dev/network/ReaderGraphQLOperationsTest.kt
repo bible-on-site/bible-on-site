@@ -17,6 +17,8 @@ private const val ESTIMATED_SECONDS = 99
 private const val WORDS_PER_MINUTE = 220
 private const val CALC_VERSION = 2
 private const val SOURCE_HASH = "abc123"
+private const val STARTER_REVISION_TIMEOUT_MILLIS = 2_000
+private const val STARTER_FETCH_TIMEOUT_MILLIS = 5_000
 
 /** Contract-document and response-model coverage for the first reader GraphQL operations. */
 class ReaderGraphQLOperationsTest {
@@ -71,6 +73,13 @@ class ReaderGraphQLOperationsTest {
             normalizedQuery(expectedDedications),
             normalizedQuery(DedicationsOperation.QUERY),
         )
+    }
+
+    /** Verifies the revision probe and full startup fetch carry their distinct bounded budgets. */
+    @Test
+    fun `starter operations carry the bounded startup budgets`() {
+        assertEquals(STARTER_REVISION_TIMEOUT_MILLIS, GetStarterRevisionOperation().timeoutMillis)
+        assertEquals(STARTER_FETCH_TIMEOUT_MILLIS, GetStarterOperation().timeoutMillis)
     }
 
     /** Verifies starter decoding across authors, articles, counters, metrics, dates, and illustrations. */

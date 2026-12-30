@@ -9,6 +9,7 @@ import {
 	DETEKT_JAR_SHA256,
 	codacyDetektJarCachePath,
 	detektArgs,
+	mergeAwareDetektInputs,
 	selectDetektInputs,
 	sha256File,
 } from "./precommit-detekt.mjs";
@@ -35,6 +36,37 @@ describe("precommit-detekt input selection", () => {
 		for (const trigger of ["devops/codacy-detekt.yml", "devops/precommit-detekt.mjs"]) {
 			assert.deepEqual(selectDetektInputs([trigger], () => all), all);
 		}
+	});
+});
+
+describe("precommit-detekt merge-aware narrowing", () => {
+	const inputs = ["app-android/app/src/Foo.kt", "app-android/app/src/Incoming.kt"];
+
+	function runner(mergeHeadStatus, diffStdout) {
+		return (command, args) => {
+			assert.equal(command, "git");
+			if (args[0] === "rev-parse") {
+				return { status: mergeHeadStatus, stdout: mergeHeadStatus === 0 ? "abc123\n" : "" };
+			}
+			return { status: 0, stdout: diffStdout };
+		};
+	}
+
+	it("passes inputs through outside a merge", () => {
+		assert.deepEqual(mergeAwareDetektInputs(inputs, runner(1, "")), inputs);
+	});
+
+	it("drops merge-incoming files unchanged from MERGE_HEAD", () => {
+		const merged = mergeAwareDetektInputs(inputs, runner(0, "app-android/app/src/Foo.kt\0"));
+		assert.deepEqual(merged, ["app-android/app/src/Foo.kt"]);
+	});
+
+	it("passes inputs through when the merge diff fails", () => {
+		const failing = (command, args) =>
+			args[0] === "rev-parse"
+				? { status: 0, stdout: "abc123\n" }
+				: { status: 1, stdout: "" };
+		assert.deepEqual(mergeAwareDetektInputs(inputs, failing), inputs);
 	});
 });
 

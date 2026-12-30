@@ -36,7 +36,7 @@ import {
 import { discoverSuiteTests, parseTestSource } from "./xunit-discovery.ts";
 import { downloadArtifact, extractZip, findArtifact } from "./github.ts";
 import { fingerprintSource } from "./fingerprint.ts";
-import { parseNameStatusZ } from "./e2e-impact.ts";
+import { parseNameStatusZ, resolveDiff } from "./e2e-impact.ts";
 import type {
 	ExecCoverageTest,
 	ExecCoverageTree,
@@ -416,6 +416,25 @@ describe("selectTests fallbacks", () => {
 });
 
 describe("selectTests mapping", () => {
+	test("the packaged taamim mapping triggers the full mobile suite", () => {
+		const { runAllOnChange } = loadRules(fileURLToPath(
+			new URL("../../../../app/mobile-e2e/e2e-impact.json", import.meta.url),
+		));
+		const path = "web/shared/taamim/aseret-hadibrot.json";
+		const rules = { ...RULES, runAllOnChange };
+		const manifest = select({
+			rules,
+			changedFiles: [{ path, status: "modified" }],
+		});
+		assert.deepEqual(manifest.fallbacks, [`global-trigger:${path}`]);
+		assert.equal(manifest.selectAll, true);
+		const sibling = select({
+			rules,
+			changedFiles: [{ path: `${path}.bak`, status: "modified" }],
+		});
+		assert.deepEqual(selectedIds(sibling), RULES.alwaysRun);
+	});
+
 	test("a covered file selects only the tests that recorded it", () => {
 		const manifest = select({
 			changedFiles: [{ path: "app/BibleOnSite/Controls/FloatingSearchBar.xaml", status: "modified" }],
@@ -1944,72 +1963,83 @@ describe("collect-appium --exec-tree CLI", () => {
 });
 
 describe("plan CLI", () => {
+	const writeAndroidManifest = (dir: string) => {
+		const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+		const rules = loadRules(join(repoRoot, "app/mobile-e2e/e2e-impact.json"));
+		const discovered = applicableTests(
+			discoverSuiteTests(
+				repoRoot,
+				rules.tests.root,
+				rules.tests.glob,
+				rules.tests.category ?? "",
+			),
+			"android",
+		).map((test) => test.id);
+		assert(discovered.length > 0);
+		const verboseReason = `covered-file:${"app/BibleOnSite/Pages/PerekPage.xaml/".repeat(4_000)}`;
+		const manifest: SelectionManifest = {
+			schemaVersion: SCHEMA_VERSION,
+			suite: rules.suite,
+			platform: "android",
+			mode: "subset",
+			selectAll: false,
+			snapshotSha: SNAPSHOT,
+			testedSha: TESTED,
+			fingerprint: "f".repeat(64),
+			forced: false,
+			fallbacks: [],
+			changedFiles: [{
+				path: "app/BibleOnSite/Pages/PerekPage.xaml",
+				status: "modified",
+				resolution: "tests",
+				reason: "covered",
+				tests: discovered,
+			}],
+			selected: discovered.map((id, index) => ({
+				id,
+				reasons: index < 2 ? [verboseReason] : [],
+			})),
+			unselected: [],
+			newTests: [],
+			staleTreeTests: [],
+			unchangedStructural: [],
+			nonApplicableTestChanges: [],
+			dynamicTestFiles: [],
+			filter: { vstest: null, playwright: null },
+		};
+		const manifestPath = join(dir, "selection-manifest.json");
+		writeFileSync(manifestPath, JSON.stringify(manifest));
+	};
+
+	const runPlan = (dir: string, extraArgs: string[] = [], env: NodeJS.ProcessEnv = {}) => {
+		const manifestPath = join(dir, "selection-manifest.json");
+		const planPath = join(dir, "android-shard-plan.json");
+		const shards = join(dir, "shards");
+		const impact = fileURLToPath(new URL("./e2e-impact.ts", import.meta.url));
+		const result = spawnSync(process.execPath, [
+			impact,
+			"plan",
+			"--suite", "app/mobile-e2e",
+			"--platform", "android",
+			"--manifest", manifestPath,
+			"--tested-sha", TESTED,
+			"--mode", "shadow",
+			"--max-shards", "2",
+			"--target-minutes", "8",
+			"--out", planPath,
+			"--shard-dir", shards,
+			...extraArgs,
+		], { encoding: "utf8", env: { ...process.env, ...env } });
+		return { result, planPath, shards };
+	};
+
 	test("writes compact shard assignments from oversized selection evidence", () => {
 		const dir = mkdtempSync(join(tmpdir(), "e2e-impact-plan-"));
 		try {
-			const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
-			const rules = loadRules(join(repoRoot, "app/mobile-e2e/e2e-impact.json"));
-			const discovered = applicableTests(
-				discoverSuiteTests(
-					repoRoot,
-					rules.tests.root,
-					rules.tests.glob,
-					rules.tests.category ?? "",
-				),
-				"android",
-			).map((test) => test.id);
-			assert(discovered.length > 0);
-			const verboseReason = `covered-file:${"app/BibleOnSite/Pages/PerekPage.xaml/".repeat(4_000)}`;
-			const manifest: SelectionManifest = {
-				schemaVersion: SCHEMA_VERSION,
-				suite: rules.suite,
-				platform: "android",
-				mode: "subset",
-				selectAll: false,
-				snapshotSha: SNAPSHOT,
-				testedSha: TESTED,
-				fingerprint: "f".repeat(64),
-				forced: false,
-				fallbacks: [],
-				changedFiles: [{
-					path: "app/BibleOnSite/Pages/PerekPage.xaml",
-					status: "modified",
-					resolution: "tests",
-					reason: "covered",
-					tests: discovered,
-				}],
-				selected: discovered.map((id, index) => ({
-					id,
-					reasons: index < 2 ? [verboseReason] : [],
-				})),
-				unselected: [],
-				newTests: [],
-				staleTreeTests: [],
-				unchangedStructural: [],
-				nonApplicableTestChanges: [],
-				dynamicTestFiles: [],
-				filter: { vstest: null, playwright: null },
-			};
-			const manifestPath = join(dir, "selection-manifest.json");
-			const planPath = join(dir, "android-shard-plan.json");
-			const shards = join(dir, "shards");
-			writeFileSync(manifestPath, JSON.stringify(manifest));
-			assert(Buffer.from(readFileSync(manifestPath)).toString("base64").length > 128 * 1024);
+			writeAndroidManifest(dir);
+			assert(Buffer.from(readFileSync(join(dir, "selection-manifest.json"))).toString("base64").length > 128 * 1024);
 
-			const impact = fileURLToPath(new URL("./e2e-impact.ts", import.meta.url));
-			const result = spawnSync(process.execPath, [
-				impact,
-				"plan",
-				"--suite", "app/mobile-e2e",
-				"--platform", "android",
-				"--manifest", manifestPath,
-				"--tested-sha", TESTED,
-				"--mode", "shadow",
-				"--max-shards", "2",
-				"--target-minutes", "8",
-				"--out", planPath,
-				"--shard-dir", shards,
-			], { encoding: "utf8" });
+			const { result, planPath, shards } = runPlan(dir);
 			assert.equal(result.status, 0, result.stderr);
 
 			const plan = JSON.parse(readFileSync(planPath, "utf8"));
@@ -2022,6 +2052,62 @@ describe("plan CLI", () => {
 					entry.reasons.length === 1 && entry.reasons[0] === `shard:${shardNumber}`));
 				assert(Buffer.from(readFileSync(shardPath)).toString("base64").length < 128 * 1024);
 			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("labels the plan summary with the requested platform", () => {
+		const dir = mkdtempSync(join(tmpdir(), "e2e-impact-plan-summary-"));
+		try {
+			writeAndroidManifest(dir);
+			const summaryPath = join(dir, "summary.md");
+			const { result } = runPlan(dir, [], { GITHUB_STEP_SUMMARY: summaryPath });
+			assert.equal(result.status, 0, result.stderr);
+			const summary = readFileSync(summaryPath, "utf8");
+			assert.match(summary, /^### android shard plan — shadow mode$/m);
+			assert.doesNotMatch(summary, /### iOS shard plan/);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("parses fleet cost inputs into fingerprinted plan evidence", () => {
+		const dir = mkdtempSync(join(tmpdir(), "e2e-impact-plan-fleet-"));
+		try {
+			writeAndroidManifest(dir);
+			const { result, planPath } = runPlan(dir, [
+				"--fleet-width", "1",
+				"--setup-minutes", "9",
+				"--acquisition-minutes", "10",
+				"--acquisition-failure-rate", "0.5",
+				"--acquisition-failure-minutes", "15",
+				"--runtime-inflation", "1.2",
+			]);
+			assert.equal(result.status, 0, result.stderr);
+			const plan = JSON.parse(readFileSync(planPath, "utf8"));
+			assert.equal(plan.config.setupMs, 9 * 60_000);
+			assert.equal(plan.config.fleet.width, 1);
+			assert.equal(plan.config.fleet.acquisitionMs, 10 * 60_000);
+			assert.equal(plan.config.fleet.acquisitionFailureRate, 0.5);
+			assert.equal(plan.config.fleet.acquisitionFailureMs, 15 * 60_000);
+			assert.equal(plan.config.fleet.runtimeInflation, 1.2);
+			assert.equal(plan.config.fleet.pilotOverheadMs, 0);
+			assert.equal(plan.fleetDecision.width, 1);
+			assert.equal(plan.fleetDecision.expectedAcquisitionMs, 25 * 60_000);
+			assert(plan.fleetDecision.candidates.length > 0);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("rejects fleet cost flags without an explicit fleet width", () => {
+		const dir = mkdtempSync(join(tmpdir(), "e2e-impact-plan-fleet-invalid-"));
+		try {
+			writeAndroidManifest(dir);
+			const { result } = runPlan(dir, ["--acquisition-minutes", "10"]);
+			assert.notEqual(result.status, 0);
+			assert.match(result.stderr, /require --fleet-width/);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -2090,5 +2176,86 @@ describe("selectTests shared coverage", () => {
 			"Suite.Pilot.Search",
 			"Suite.Pilot.Startup",
 		]);
+	});
+});
+
+describe("resolveDiff compare-base", () => {
+	const HEAD = "a".repeat(40);
+	const SNAPSHOT = "b".repeat(40);
+	const PR_BASE = "c".repeat(40);
+
+	async function captureCompare(flags: Map<string, string>) {
+		const calls: { base: string; head: string }[] = [];
+		const result = await resolveDiff(
+			flags,
+			SNAPSHOT,
+			HEAD,
+			async (_repo, base, head) => {
+				calls.push({ base, head });
+				return {
+					status: "ahead",
+					mergeBaseSha: base,
+					files: [],
+					truncated: false,
+				};
+			},
+		);
+		return { calls, result };
+	}
+
+	function compareFlags(extra: Record<string, string> = {}) {
+		return new Map<string, string>([
+			["compare", "true"],
+			["repo", "bible-on-site/bible-on-site"],
+			...Object.entries(extra),
+		]);
+	}
+
+	async function withToken<T>(run: () => Promise<T>): Promise<T> {
+		const hadToken = "GH_TOKEN" in process.env;
+		const original = process.env.GH_TOKEN;
+		process.env.GH_TOKEN = "test-token";
+		try {
+			return await run();
+		} finally {
+			if (hadToken) process.env.GH_TOKEN = original;
+			else delete process.env.GH_TOKEN;
+		}
+	}
+
+	test("compare starts at the snapshot sha when no compare-base is given", async () => {
+		await withToken(async () => {
+			const { calls } = await captureCompare(compareFlags());
+			assert.deepEqual(calls, [{ base: SNAPSHOT, head: HEAD }]);
+		});
+	});
+
+	test("--compare-base overrides the compare start so a pull request diffs only its own change", async () => {
+		await withToken(async () => {
+			const { calls, result } = await captureCompare(
+				compareFlags({ "compare-base": PR_BASE }),
+			);
+			assert.deepEqual(calls, [{ base: PR_BASE, head: HEAD }]);
+			assert.equal(result.problem, null);
+		});
+	});
+
+	test("a diverged compare reports the overriding base rather than the snapshot", async () => {
+		await withToken(async () => {
+			const result = await resolveDiff(
+				compareFlags({ "compare-base": PR_BASE }),
+				SNAPSHOT,
+				HEAD,
+				async () => ({
+					status: "diverged",
+					mergeBaseSha: PR_BASE,
+					files: [],
+					truncated: false,
+				}),
+			);
+			assert.equal(result.problem?.kind, "not-ancestor");
+			assert.ok(result.problem?.reason.includes(PR_BASE));
+			assert(!result.problem?.reason.includes(SNAPSHOT));
+		});
 	});
 });

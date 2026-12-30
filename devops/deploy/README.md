@@ -66,18 +66,21 @@ or database changes.
 Run `python -m unittest discover -s devops/deploy/data-deploy -p "test_*.py"`
 from the repository root to verify that additive migrations preserve existing rows.
 
-#### Database credentials and the SSM endpoint
+#### Database credentials and network access
 
-The production database Lambda accepts `db_url` in the invocation payload.
-The CD deployer and the schema recovery procedure both read the URL from
-Parameter Store on the caller side. Legacy callers that omit it still rely
-on private SSM access from inside the VPC. Never log the payload or store
-credentials in a deployment artifact.
+Every production caller, including manual recovery, must supply `db_url`.
+Read the SecureString on the caller side and pass it in memory in the
+invocation payload. Never log the URL or payload or save them in artifacts.
+The database Lambda has no NAT gateway or configured `DB_URL`. The legacy
+SSM lookup in its code requires separate network access and cannot support
+production recovery. Use the [pinned connection check](#mention-decoration-schema-recovery)
+below before recovery. Use the S3 gateway for SQL file downloads.
 
-The SSM interface endpoint also serves ECS startup requests through private
-DNS. Public task IPs alone do not demonstrate that replacements can start
-without the endpoint. Keep it enabled until [#4021](https://github.com/bible-on-site/bible-on-site/issues/4021)
-covers all callers, including schema recovery.
+Website, API and admin tasks use their execution role to retrieve secrets
+over HTTPS from the regional SSM API. Keep public IP assignment, outbound
+HTTPS, DNS, subnet routes and the required Parameter Store and KMS permissions
+working for replacement tasks. Do not add a private endpoint requirement to
+the task execution role.
 
 #### db-populator redeploy
 
@@ -131,7 +134,7 @@ in `il-central-1`. Packaging fetches the Python dependencies and RDS CA bundle.
    ```
 
    The returned `CodeSha256` must equal the local zip hash. If it does not, stop
-   and redeploy the rollback zip (step 6) before investigating.
+   and redeploy the rollback zip (step 5) before investigating.
 
 4. Check an authorized data deployment for successful per-file statement
    counts. Correlate the Lambda invocation window with CloudTrail events for
@@ -140,29 +143,44 @@ in `il-central-1`. Packaging fetches the Python dependencies and RDS CA bundle.
    the former. A full production deployment replaces data, so avoid running
    one solely to exercise network access.
 
-5. For rollback, repeat step 3 with the original zip and the latest verified
-   revision ID. Confirm the restored hash matches the original.
+5. Verify the original handler accepts `db_url` before rollback. Repeat step 3
+   with the original zip and the latest verified revision ID. Confirm the
+   restored hash matches the original.
 
-#### Endpoint migration checks
+#### SSM connectivity and rollback
 
-Before changing private DNS, inventory SSM clients by execution role and
-endpoint ID in CloudTrail. Run the recovery connection check below and verify
-that the Lambda execution role does not read parameters during the probe.
-Identify and migrate any remaining legacy callers before retiring their
-fallback. Check subnet routes, security groups and IAM restrictions for all
-three ECS services.
+Keep the S3 gateway and its route table association intact. In account
+`250598594267`, region `il-central-1`, the [cost audit](../cost-audit.mjs)
+checks the gateway independently of any SSM interface endpoint.
 
-For an approved migration window, retain the endpoint while testing the
-public SSM route. Save its configuration and policy. Pause concurrent
-deployments, disable private DNS on this endpoint only, allow DNS caches to
-expire, then test fresh isolated tasks for each service. Confirm successful
-parameter reads outside the endpoint and verify the database callers. Do
-not replace serving tasks during the test. Restore private DNS immediately
-on any failure and verify fresh task startup on the original path.
+1. Check running services and active releases. For each service, start one
+   isolated Fargate task with the current task definition, subnets, security
+   groups and public IP setting. Verify the image supports an immediate
+   `/bin/true` override before launching. Leave serving tasks untouched.
+2. Check that each task exits successfully and match its task ID to a
+   successful execution-role `GetParameters` event in CloudTrail. Check
+   the caller and endpoint ID. Run the version-pinned, empty-file database
+   probe below. Only the caller should read the parameter.
+3. If the public path fails during cutover, restore private DNS on the
+   existing SSM endpoint. After deletion, first check for an existing
+   replacement. If none exists, use the private pre-cutover snapshot in
+   EC2 create-vpc-endpoint input format. Verify the account, region, VPC,
+   regional SSM service, subnets, security groups, endpoint policy, IP and
+   DNS options against the approved snapshot. Use private DNS enabled.
+   Set `SNAPSHOT` to the private JSON file. Check for `DryRunOperation`
+   before running the same command without `--dry-run` for authorized rollback.
 
-Retire the endpoint only after approval and a successful observation window.
-Coordinate the endpoint inventory in `devops/cost-audit.mjs` and the reference
-template. Recreating a deleted endpoint takes time and changes its ID.
+   ```bash
+   aws ec2 create-vpc-endpoint --region il-central-1 --dry-run \
+     --cli-input-json "file://$SNAPSHOT"
+   ```
+
+4. Record the new ID. Wait for the endpoint to become available, verify
+   the VPC resolver returns its private interface addresses, and repeat
+   startup, connectivity and service health checks. If keeping the
+   replacement, update the reference inventory and audit with its new ID.
+   Run the hosted cost audit and report any regression on
+   [#4021](https://github.com/bible-on-site/bible-on-site/issues/4021).
 
 #### Schema-only releases
 

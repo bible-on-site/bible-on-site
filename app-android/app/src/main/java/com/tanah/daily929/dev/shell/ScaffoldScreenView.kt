@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,8 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -57,8 +56,7 @@ internal fun ScaffoldScreen(
     } else {
         SingleScaffoldColumn(
             title = when (route) {
-                is ShellRoute.HomeSearch -> ShellCopy.SEARCH_PLACEHOLDER
-                is ShellRoute.Scaffold -> DESTINATION_TITLES[route.destination] ?: route.destination.routeName
+                is ShellRoute.Scaffold -> route.destination.scaffoldTitle
                 else -> ShellCopy.LOADING_TITLE
             },
             resolutionSummary = inputs.resolutionSummary,
@@ -80,7 +78,7 @@ private fun ReaderScaffoldScreen(
     val windowMetrics = inputs.windowMetrics
     val navigator = inputs.navigator
     val layoutWindow = insetAdjustedWindowMetrics(windowMetrics)
-    val layout = ShellAdaptive.readerLayout(layoutWindow)
+    val layout = ReaderAdaptivePlanner.readerLayout(layoutWindow)
     val companionActive = layout.arrangement != ReaderPaneArrangement.SINGLE
     val liveReaderSurface = state.readerSurface
     LaunchedEffect(companionActive, liveReaderSurface) {
@@ -116,7 +114,13 @@ private fun ReaderScaffoldScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .absolutePadding(
+                    left = layout.singlePaneInsets.leftDp.dp,
+                    top = layout.singlePaneInsets.topDp.dp,
+                    right = layout.singlePaneInsets.rightDp.dp,
+                    bottom = layout.singlePaneInsets.bottomDp.dp,
+                ),
         ) {
             readerPaneContent(Modifier.fillMaxSize())
         }
@@ -193,20 +197,6 @@ private fun ReaderHorizontalSplit(
 }
 
 @Composable
-private fun insetAdjustedWindowMetrics(windowMetrics: ShellWindowMetrics): ShellWindowMetrics {
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
-    val safeDrawing = WindowInsets.safeDrawing
-    return ShellAdaptive.windowInsideInsets(
-        window = windowMetrics,
-        leftDp = with(density) { safeDrawing.getLeft(density, layoutDirection).toDp().value },
-        topDp = with(density) { safeDrawing.getTop(density).toDp().value },
-        rightDp = with(density) { safeDrawing.getRight(density, layoutDirection).toDp().value },
-        bottomDp = with(density) { safeDrawing.getBottom(density).toDp().value },
-    )
-}
-
-@Composable
 private fun SingleScaffoldColumn(
     title: String,
     resolutionSummary: List<Pair<String, String>>,
@@ -266,7 +256,7 @@ private fun ReaderPane(
             // The navigator owns surface release: adaptive movable-content relocation is
             // a composition move, not a reader lifetime boundary.
             AndroidView(
-                factory = { requireNotNull(navigator.createReaderSurface(activity, route)) },
+                factory = { requireNotNull(navigator.readerSurfaces.create(activity, route)) },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -336,6 +326,9 @@ private fun ReaderCompanionPane(
         }
     }
 }
+
+internal val ShellRoute.ScaffoldDestination.scaffoldTitle: String
+    get() = DESTINATION_TITLES[this] ?: routeName
 
 private val DESTINATION_TITLES = mapOf(
     ShellRoute.ScaffoldDestination.LEARNING_CALENDAR to "לוח שנה",

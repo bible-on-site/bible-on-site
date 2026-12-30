@@ -194,8 +194,8 @@ Lambda function for deploying SQL data to RDS MySQL.
 
 **Features:**
 - Runs in VPC (can access RDS)
-- Gets DB credentials from SSM Parameter Store
-- Downloads SQL files from S3
+- Receives `db_url` from the caller, which reads Parameter Store before invoking the Lambda
+- Downloads SQL files through the S3 gateway endpoint
 - Executes SQL statements against RDS
 - Invoked by GitHub Actions CD workflow
 

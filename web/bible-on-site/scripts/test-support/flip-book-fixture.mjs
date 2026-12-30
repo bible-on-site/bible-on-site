@@ -8,6 +8,7 @@ export function fixture(
 	{
 		localVersion = "0.0.0-alpha.94",
 		publishedVersion = "0.0.0-alpha.93",
+		checkout = "flip-book",
 		folderNames = ["react", "base"],
 	} = {},
 ) {
@@ -18,7 +19,7 @@ export function fixture(
 		fs.rmSync(directory, { recursive: true, force: true });
 	});
 	const project = path.join(directory, "bible-on-site", "web", "bible-on-site");
-	const repo = path.join(directory, "html-flip-book");
+	const repo = path.join(directory, checkout);
 	const react = path.join(repo, folderNames[0]);
 	const base = path.join(repo, folderNames[1]);
 	const target = path.join(project, "node_modules", "html-flip-book-react");
@@ -96,6 +97,8 @@ export function fixture(
 		[base, "flipbook.js"],
 	]) {
 		json(path.join(source, "package.json"), {
+			name:
+				source === react ? "html-flip-book-react" : "html-flip-book-vanilla",
 			version: localVersion,
 			main: `./dist/${main}`,
 			types: "./dist/index.d.ts",

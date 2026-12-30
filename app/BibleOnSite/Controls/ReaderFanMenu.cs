@@ -34,7 +34,18 @@ public class ReaderFanMenu : Grid
     public Button ToggleButton { get; }
 
     /// <summary>Whether the fan is currently open.</summary>
-    public bool IsOpen => _isOpen;
+    public bool IsOpen
+    {
+        get => _isOpen;
+        private set
+        {
+            if (_isOpen != value)
+            {
+                _isOpen = value;
+                OnPropertyChanged();
+            }
+        }
+    }
 
     /// <summary>
     /// Raised synchronously at the start of the open animation — the page
@@ -204,7 +215,7 @@ public class ReaderFanMenu : Grid
     /// <summary>Toggles the fan with animation.</summary>
     public async Task ToggleAsync()
     {
-        _isOpen = !_isOpen;
+        IsOpen = !IsOpen;
         if (_isOpen)
         {
             await AnimateOpenAsync();
@@ -308,7 +319,7 @@ public class ReaderFanMenu : Grid
     {
         if (_isOpen)
         {
-            _isOpen = false;
+            IsOpen = false;
             await AnimateCloseAsync();
         }
     }
@@ -319,7 +330,7 @@ public class ReaderFanMenu : Grid
     /// </summary>
     public void ResetToClosed()
     {
-        _isOpen = false;
+        IsOpen = false;
         foreach (var satellite in _satellites)
         {
             satellite.Opacity = 0;

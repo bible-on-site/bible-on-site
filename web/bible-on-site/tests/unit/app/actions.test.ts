@@ -7,7 +7,6 @@ jest.mock("../../../src/lib/articles", () => ({
 }));
 jest.mock("../../../src/lib/perushim", () => ({
 	getPerushNotes: jest.fn(),
-	getPerushNotesBatch: jest.fn(),
 	getPerushimByPerekId: jest.fn(),
 	getPerushimByPerekIds: jest.fn(),
 }));
@@ -15,7 +14,6 @@ jest.mock("../../../src/lib/reading-metrics", () => ({
 	getArticleProgressUnits: jest.fn(),
 	getPerekMetrics: jest.fn(),
 	getPerekProgressUnitsBatch: jest.fn(),
-	getPerushProgressUnitsBatch: jest.fn(),
 	// Faithful passthrough: resolves the read, falls back on rejection —
 	// the contract under test is that metric failures degrade, not reject.
 	metricOrFallback: jest.fn(
@@ -72,11 +70,9 @@ import {
 	getArticleForBook,
 	getArticleProgressUnitsForBook,
 	getArticleSummariesForPerek,
-	getNoteProgressUnitsForPerekBatch,
 	getPerekSummariesBatch,
 	getPerushimSummariesForPerek,
 	getPerushNotesForPage,
-	getPerushNotesForPerekBatch,
 	getSeferPresentationData,
 } from "../../../src/app/929/[number]/actions";
 import {
@@ -99,13 +95,11 @@ import {
 	getPerushimByPerekId,
 	getPerushimByPerekIds,
 	getPerushNotes,
-	getPerushNotesBatch,
 } from "../../../src/lib/perushim";
 import {
 	getArticleProgressUnits,
 	getPerekMetrics,
 	getPerekProgressUnitsBatch,
-	getPerushProgressUnitsBatch,
 } from "../../../src/lib/reading-metrics";
 import { selectPerekImages } from "../../../src/lib/seo/perek-illustrations";
 import { getPerekImagesByChapter } from "../../../src/lib/seo/perek-images-data";
@@ -126,9 +120,6 @@ const mockGetPerushNotes = getPerushNotes as jest.MockedFunction<
 >;
 const mockGetPerushimByPerekId = getPerushimByPerekId as jest.MockedFunction<
 	typeof getPerushimByPerekId
->;
-const mockGetPerushNotesBatch = getPerushNotesBatch as jest.MockedFunction<
-	typeof getPerushNotesBatch
 >;
 const mockGetArticleSummariesByPerekId =
 	getArticleSummariesByPerekId as jest.MockedFunction<
@@ -163,10 +154,6 @@ const mockGetPerekMetrics = getPerekMetrics as jest.MockedFunction<
 const mockGetPerekProgressUnitsBatch =
 	getPerekProgressUnitsBatch as jest.MockedFunction<
 		typeof getPerekProgressUnitsBatch
-	>;
-const mockGetPerushProgressUnitsBatch =
-	getPerushProgressUnitsBatch as jest.MockedFunction<
-		typeof getPerushProgressUnitsBatch
 	>;
 
 describe("getSeferPresentationData", () => {
@@ -284,24 +271,6 @@ describe("getPerushNotesForPage", () => {
 		const result = await getPerushNotesForPage(1, 999);
 
 		expect(result).toEqual([]);
-	});
-});
-
-describe("getPerushNotesForPerekBatch", () => {
-	beforeEach(() => {
-		jest.clearAllMocks();
-	});
-
-	it("delegates to getPerushNotesBatch with perek and perush ids", async () => {
-		const batch = {
-			1: [{ pasuk: 3, noteIdx: 0, noteContent: "<p>x</p>" }],
-		};
-		mockGetPerushNotesBatch.mockResolvedValue(batch);
-
-		const result = await getPerushNotesForPerekBatch(14, [1, 2]);
-
-		expect(mockGetPerushNotesBatch).toHaveBeenCalledWith(14, [1, 2]);
-		expect(result).toEqual(batch);
 	});
 });
 
@@ -491,27 +460,6 @@ describe("getArticleProgressUnitsForBook", () => {
 
 		expect(mockGetArticleProgressUnits).toHaveBeenCalledWith(42);
 		expect(result).toEqual(units);
-	});
-});
-
-describe("getNoteProgressUnitsForPerekBatch", () => {
-	beforeEach(() => {
-		jest.clearAllMocks();
-	});
-
-	it("returns the stored note units keyed by perush id", async () => {
-		const units = [{ key: "3:1", wordCount: 7, cumulativeWords: 7 }];
-		mockGetPerushProgressUnitsBatch.mockResolvedValue(
-			new Map([
-				[10, units],
-				[11, []],
-			]),
-		);
-
-		const result = await getNoteProgressUnitsForPerekBatch(5, [10, 11]);
-
-		expect(mockGetPerushProgressUnitsBatch).toHaveBeenCalledWith(5, [10, 11]);
-		expect(result).toEqual({ "10": units, "11": [] });
 	});
 });
 

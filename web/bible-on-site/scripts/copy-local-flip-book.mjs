@@ -50,6 +50,49 @@ function activeLocalRepository(projectRoot, env) {
 	return path.resolve(repoRoot);
 }
 
+// Predev can run a sibling's build automatically, so verify its identity first.
+export function localReactManifest(directory) {
+	try {
+		const pkg = readPackage(directory);
+		return pkg?.name === "html-flip-book-react" ? pkg : null;
+	} catch (error) {
+		if (
+			error instanceof SyntaxError ||
+			["ENOENT", "ENOTDIR"].includes(error.code)
+		)
+			return null;
+		throw error;
+	}
+}
+
+// A recorded worktree wins over discovery. For a fresh checkout prefer the
+// current repository name, while keeping existing local clones working.
+export function findLocalReactPackage(
+	projectRoot,
+	activeRepo = null,
+	minimumVersion = null,
+) {
+	const roots = activeRepo
+		? [activeRepo]
+		: ["flip-book", "html-flip-book"].map((name) =>
+				path.resolve(projectRoot, "..", "..", "..", name),
+			);
+	for (const root of roots) {
+		for (const dir of ["react", "html-flip-book-react"]) {
+			const candidate = path.join(root, dir);
+			const pkg = localReactManifest(candidate);
+			if (!pkg) continue;
+			const { version } = pkg;
+			if (minimumVersion === null || atLeastVersion(version, minimumVersion))
+				return candidate;
+			console.warn(
+				`predev-deps: skipping local ${version} at ${candidate} because it is older than ${minimumVersion} or cannot be compared. Set USE_LOCAL_FLIP_BOOK=1 to use the preferred checkout intentionally.`,
+			);
+		}
+	}
+	return null;
+}
+
 export function resolveLocalFlipBook(
 	projectRoot,
 	env = process.env,
@@ -63,29 +106,21 @@ export function resolveLocalFlipBook(
 	const explicit =
 		fileDependency || env.USE_LOCAL_FLIP_BOOK === "1" || activeRepo !== null;
 	if (!explicit && (!automatic || env.USE_LOCAL_FLIP_BOOK === "0")) return null;
-	const repoDir =
-		activeRepo ?? path.resolve(projectRoot, "..", "..", "..", "html-flip-book");
 	const reactSrc = fileDependency
 		? path.resolve(projectRoot, dep.slice("file:".length))
-		: ["react", "html-flip-book-react"]
-				.map((name) => path.join(repoDir, name))
-				.find((candidate) =>
-					fs.existsSync(path.join(candidate, "package.json")),
-				);
+		: findLocalReactPackage(
+				projectRoot,
+				activeRepo,
+				explicit ? null : (dep ?? ""),
+			);
 	if (!reactSrc || !fs.existsSync(path.join(reactSrc, "package.json"))) {
 		if (explicit)
 			throw new Error(
-				`Local flip-book package is missing under ${reactSrc ?? repoDir}`,
+				`Local flip-book package is missing under ${reactSrc ?? activeRepo ?? "the flip-book or html-flip-book sibling"}`,
 			);
 		return null;
 	}
 	const version = readPackage(reactSrc).version;
-	if (!explicit && !atLeastVersion(version, dep)) {
-		console.warn(
-			`predev-deps: keeping published flip-book ${dep}; local ${version} at ${reactSrc} is older or cannot be compared. Set USE_LOCAL_FLIP_BOOK=1 to use that checkout intentionally.`,
-		);
-		return null;
-	}
 	const repoRoot = path.dirname(reactSrc);
 	const baseSrc = ["base", "html-flip-book-base", "vanilla"]
 		.map((name) => path.join(repoRoot, name))
