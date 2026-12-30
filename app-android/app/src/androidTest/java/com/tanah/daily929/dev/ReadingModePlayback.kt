@@ -6,6 +6,7 @@ import android.os.Looper
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.recitation.isInstalled
 import com.tanah.daily929.dev.reader.ui.RecitationRequests
 import com.tanah.daily929.dev.recitation.ALIGNMENT_READY
 import com.tanah.daily929.dev.recitation.AndroidRecitationDecoder

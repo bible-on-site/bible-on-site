@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.shell.preferences
 
+import com.tanah.daily929.dev.parasha.MinhagPreferences
+import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.preferences.InMemoryPreferenceStore
 import org.junit.Assert.assertEquals
@@ -99,6 +101,43 @@ class ReadingPreferencesStateTest {
         assertEquals(MaskChoice.CUSTOM, state.choice(MaskedName.SHADDAI))
         assertEquals("שקי", state.custom(MaskedName.SHADDAI))
         assertEquals(MaskChoice.AS_IS, state.choice(MaskedName.EL))
+    }
+
+    /** On-perek playback and commentary controls persist and clamp through the mirror. */
+    @Test
+    fun `on-perek playback and commentary controls persist and clamp`() {
+        val state = ReadingPreferencesState(preferences)
+        assertEquals(true, state.qriynotEnabled)
+        assertEquals(AppPreferences.INLINE_COMMENTARY_LIMIT_DEFAULT, state.inlineCommentaryLimit)
+
+        state.qriynotEnabled = false
+        state.inlineCommentaryLimit = 0
+        assertEquals(false, preferences.qriynotEnabled)
+        assertEquals(AppPreferences.INLINE_COMMENTARY_LIMIT_MIN, preferences.inlineCommentaryLimit)
+        state.inlineCommentaryLimit = 120
+        assertEquals(AppPreferences.INLINE_COMMENTARY_LIMIT_MAX, preferences.inlineCommentaryLimit)
+    }
+
+    /** The preferences screen edits the same stamped parasha custom store the reader uses. */
+    @Test
+    fun `minhag edits persist through the shared parasha custom store and notify the shell`() {
+        val customs = ParashaCustomPreferences(store)
+        val state = ReadingPreferencesState(preferences, customs)
+        var notifications = 0
+        preferences.addChangeListener { notifications++ }
+
+        state.aliyahCustom = MinhagPreferences.ALIYAH_CHABAD
+        state.haftaraCustom = MinhagPreferences.HAFTARA_SEFARADI
+
+        assertEquals(MinhagPreferences.ALIYAH_CHABAD, customs.aliyahCustom)
+        assertEquals(MinhagPreferences.HAFTARA_SEFARADI, customs.haftaraCustom)
+        assertEquals(2, notifications)
+
+        state.aliyahCustom = "not-a-custom"
+        assertEquals(MinhagPreferences.ALL_CUSTOMS, customs.aliyahCustom)
+        assertEquals(3, notifications)
+        state.aliyahCustom = MinhagPreferences.ALL_CUSTOMS
+        assertEquals(3, notifications)
     }
 
     /** Opening the screen is side-effect free. */

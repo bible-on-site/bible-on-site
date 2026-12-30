@@ -45,7 +45,7 @@ class SearchRemainingParityUiAutomatorTest {
             device.awaitSearchNode(By.textContains(SearchKindAvailability.COMMENTARY_DOWNLOAD_HINT))
             device.settledSearchNode(By.res(SearchAutomation.DOWNLOAD_LINK)).click()
             device.awaitSearchNode(By.res(ADAPTIVE_AUTOMATION_PACKAGE, ID_REMOVE_PERUSHIM), ADAPTIVE_INSTALL_TIMEOUT_MS)
-            device.settledSearchNode(By.res(ADAPTIVE_AUTOMATION_PACKAGE, "SettingsCategoryBack")).click()
+            device.pressBack()
             device.settledSearchNode(By.res(ADAPTIVE_AUTOMATION_PACKAGE, "SettingsOverview"))
             device.pressBack()
 

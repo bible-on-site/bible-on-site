@@ -20,7 +20,6 @@ import com.tanah.daily929.dev.shell.automationResourceId
 
 @Composable
 internal fun BulletinContent(onJoin: (BulletinChannel) -> Unit) {
-    PageTitle("עלון יומי")
     CenteredText("קבלו את הלימוד היומי ישירות אליכם")
     BulletinChannel.entries.forEach { channel ->
         val (icon, brand) = when (channel) {
@@ -46,7 +45,6 @@ internal fun BulletinContent(onJoin: (BulletinChannel) -> Unit) {
 
 @Composable
 internal fun DonationsContent(onContact: () -> Unit) {
-    PageTitle("תרומות")
     Surface(
         shape = MaterialTheme.shapes.medium,
         tonalElevation = 1.dp,

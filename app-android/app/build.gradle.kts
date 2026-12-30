@@ -120,6 +120,22 @@ val copyAlHeperekFontResources = tasks.register<Sync>("copyAlHeperekFontResource
     copyAlHeperekFonts("font", resourceNames = true)
     into(layout.buildDirectory.dir("generated/al-heperek-font-resources"))
 }
+
+// Reuse the single checked-in Fluent font through a generated, resource-safe
+// file name instead of committing a duplicate binary into app-android.
+val fluentIconFontSource = rootProject.layout.projectDirectory.file(
+    "../app/BibleOnSite/Resources/Fonts/FluentSystemIcons-Regular.ttf",
+)
+val copyFluentIconFontResources = tasks.register<Sync>("copyFluentIconFontResources") {
+    val source = fluentIconFontSource.asFile
+    check(source.isFile) { "Missing shared Fluent icon font: $source" }
+    from(source.parentFile) {
+        include(source.name)
+        rename { "fluent_system_icons_regular.ttf" }
+        into("font")
+    }
+    into(layout.buildDirectory.dir("generated/fluent-icon-font-resources"))
+}
 // The internal/debug validation lanes carry the notes payload compressed. Store
 // PAD delivery remains outside this native slice, but explicit download must
 // still materialize and validate the real SQLite bytes fully offline.
@@ -301,6 +317,9 @@ androidComponents {
             task.destinationDirectory
         }
         variant.sources.res?.addGeneratedSourceDirectory(copyAlHeperekFontResources) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(copyFluentIconFontResources) { task ->
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyRecitationCatalogAsset) { task ->

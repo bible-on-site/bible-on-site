@@ -19,6 +19,7 @@ internal fun DisplayPreferenceCards(state: ReadingPreferencesState) {
     FontSizeCard(state)
     LetterSpacingCard(state)
     TaamimCard(state)
+    RelativeFontSizeCards(state)
     DivineNameCard(state)
     BackButtonCard(state)
 }
@@ -26,47 +27,73 @@ internal fun DisplayPreferenceCards(state: ReadingPreferencesState) {
 @Composable
 private fun FontSizeCard(state: ReadingPreferencesState) {
     PreferenceCard("גודל גופן") {
-        PercentPreference(
-            NumericSetting("גודל כללי", "MasterFontPercentPicker", "FontFactorSlider", null, PERCENT_RANGE, STEP),
-            state.masterPercent,
-        ) { state.masterPercent = it }
-        PercentPreference(
-            percentSetting("פסוקים", "Pasuk"),
-            state.pasukPercent,
-        ) { state.pasukPercent = it }
-        PreviewVerse("FontPreviewText", state.pasukEffectiveSize.sp, state.letterSpacing)
-        PreferenceHint(
-            effectiveSizeCopy(state.pasukEffectiveSize),
-            Modifier.automationResourceId("PasukEffectiveSizeLabel"),
-        )
-        PercentPreference(
-            percentSetting("פירושים", "Perush"),
-            state.perushPercent,
-        ) { state.perushPercent = it }
-        PreferenceHint(
-            effectiveSizeCopy(state.perushEffectiveSize),
-            Modifier.automationResourceId("PerushEffectiveSizeLabel"),
-        )
-        PercentPreference(
-            percentSetting("מאמרים ותנ\"ךפדיה", "Article"),
-            state.articlePercent,
-        ) { state.articlePercent = it }
-        PreferenceHint(
-            effectiveSizeCopy(state.articleEffectiveSize),
-            Modifier.automationResourceId("ArticleEffectiveSizeLabel"),
+        NumericPreference(
+            setting = NumericSetting(
+                label = "גודל גופן",
+                valueId = "MasterFontPercentPicker",
+                sliderId = "FontFactorSlider",
+                resetId = null,
+                range = PERCENT_RANGE,
+                step = MASTER_STEP,
+            ),
+            value = state.masterPercent.toFloat(),
+            valueText = "${state.masterPercent}%",
+            onChange = { state.masterPercent = it.roundToInt() },
+            onReset = {},
+            middleContent = {
+                PreviewVerse("FontPreviewText", state.pasukEffectiveSize.sp, state.letterSpacing)
+            },
         )
     }
 }
 
 @Composable
-private fun PercentPreference(setting: NumericSetting, percent: Int, onChange: (Int) -> Unit) {
-    NumericPreference(
-        setting = setting,
-        value = percent.toFloat(),
-        valueText = "$percent%",
-        onChange = { onChange(it.roundToInt()) },
-        onReset = { onChange(AppPreferences.FONT_PERCENT_DEFAULT.toInt()) },
-    )
+private fun RelativeFontSizeCards(state: ReadingPreferencesState) {
+    PreferenceSection("גודל יחסי (אחוז מהגודל הכללי)") {
+        RelativeFontSizeCard(
+            setting = percentSetting("פסוקים", "Pasuk"),
+            percent = state.pasukPercent,
+            effectiveSize = state.pasukEffectiveSize,
+            effectiveId = "PasukEffectiveSizeLabel",
+        ) { state.pasukPercent = it }
+        RelativeFontSizeCard(
+            setting = percentSetting("פירושים", "Perush"),
+            percent = state.perushPercent,
+            effectiveSize = state.perushEffectiveSize,
+            effectiveId = "PerushEffectiveSizeLabel",
+        ) { state.perushPercent = it }
+        RelativeFontSizeCard(
+            setting = percentSetting("מאמרים ותנ\"ךפדיה", "Article"),
+            percent = state.articlePercent,
+            effectiveSize = state.articleEffectiveSize,
+            effectiveId = "ArticleEffectiveSizeLabel",
+        ) { state.articlePercent = it }
+    }
+}
+
+@Composable
+private fun RelativeFontSizeCard(
+    setting: NumericSetting,
+    percent: Int,
+    effectiveSize: Double,
+    effectiveId: String,
+    onChange: (Int) -> Unit,
+) {
+    PreferenceCardContainer {
+        NumericPreference(
+            setting = setting,
+            value = percent.toFloat(),
+            valueText = "$percent%",
+            onChange = { onChange(it.roundToInt()) },
+            onReset = { onChange(AppPreferences.FONT_PERCENT_DEFAULT.toInt()) },
+            middleContent = {
+                PreferenceHint(
+                    effectiveSizeCopy(effectiveSize),
+                    Modifier.automationResourceId(effectiveId),
+                )
+            },
+        )
+    }
 }
 
 @Composable
@@ -88,12 +115,13 @@ private fun LetterSpacingCard(state: ReadingPreferencesState) {
     PreferenceCard("ריווח בין אותיות") {
         NumericPreference(
             setting = NumericSetting(
-                label = "ריווח",
+                label = "",
                 valueId = "ReadingLetterSpacingPicker",
                 sliderId = "ReadingLetterSpacingSlider",
                 resetId = "ResetReadingLetterSpacingButton",
                 range = 0f..AppPreferences.READING_LETTER_SPACING_MAX.toFloat(),
                 step = SPACING_STEP,
+                description = "ריווח בין אותיות",
             ),
             value = state.letterSpacing.toFloat(),
             valueText = String.format(Locale.ROOT, "%.2f", state.letterSpacing),
@@ -105,7 +133,7 @@ private fun LetterSpacingCard(state: ReadingPreferencesState) {
 }
 
 @Composable
-private fun TaamimCard(state: ReadingPreferencesState) {
+internal fun TaamimCard(state: ReadingPreferencesState) {
     PreferenceCard("טעמי עשרת הדברות") {
         Column(modifier = Modifier.automationResourceId("TaamimModePicker")) {
             listOf(
@@ -140,7 +168,7 @@ private fun percentSetting(label: String, family: String) = NumericSetting(
     sliderId = "${family}FontPercentSlider",
     resetId = "Reset${family}FontPercentButton",
     range = PERCENT_RANGE,
-    step = STEP,
+    step = RELATIVE_STEP,
 )
 
 private fun effectiveSizeCopy(size: Double): String {
@@ -150,7 +178,8 @@ private fun effectiveSizeCopy(size: Double): String {
 
 private val PERCENT_RANGE =
     ReadingPreferencesState.MIN_PERCENT.toFloat()..ReadingPreferencesState.MAX_PERCENT.toFloat()
-private const val STEP = 5f
+private const val MASTER_STEP = 5f
+private const val RELATIVE_STEP = 1f
 private const val SPACING_STEP = 0.05f
 private const val TENTHS = 10.0
 private const val PREVIEW_LINE_HEIGHT = 1.5f

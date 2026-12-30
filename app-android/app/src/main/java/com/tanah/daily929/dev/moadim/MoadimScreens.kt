@@ -5,9 +5,11 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,9 +23,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,15 +40,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.content.SqliteAccessException
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
@@ -54,8 +62,18 @@ import com.tanah.daily929.dev.shell.DivisionReaderControls
 import com.tanah.daily929.dev.shell.DivisionReaderLabels
 import com.tanah.daily929.dev.shell.DivisionStep
 import com.tanah.daily929.dev.shell.DivisionVerseActions
+import com.tanah.daily929.dev.shell.FluentGlyph
+import com.tanah.daily929.dev.shell.FluentIcons
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.shell.divisionReaderSwipe
+import com.tanah.daily929.dev.shell.theme.MauiAccentOnDark
+import com.tanah.daily929.dev.shell.theme.MauiGray100
+import com.tanah.daily929.dev.shell.theme.MauiGray275
+import com.tanah.daily929.dev.shell.theme.MauiGray400
+import com.tanah.daily929.dev.shell.theme.MauiGray500
+import com.tanah.daily929.dev.shell.theme.MauiGray900
+import com.tanah.daily929.dev.shell.theme.MauiPrimary
+import com.tanah.daily929.dev.shell.theme.MauiSurfaceDark
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -80,26 +98,20 @@ internal fun MoadimListScreen(
     }
     val groups = remember(state.content) { state.content?.months().orEmpty() }
     val listState = if (state.loading && state.content == null) rememberLazyListState() else catalogueScrollState
-    MoadimPage(capsuleVisible, listState = listState) {
+    MoadimPage(capsuleVisible, listState = listState, horizontalPaddingDp = 8, itemSpacingDp = 6) {
         item {
-            Heading("מועדים על הפרק")
             RefreshControls(state, "לא הצלחנו לעדכן את רשימת המועדים", online) { revision++ }
             if (groups.isEmpty() && !state.loading) {
-                Text("אין מועדים להצגה", Modifier.automationResourceId("MoadimEmptyLabel"))
+                Text(
+                    "הקטלוג אינו זמין - בדקו את החיבור ונסו שוב",
+                    Modifier.automationResourceId("MoadimEmptyLabel"),
+                )
             }
         }
         groups.forEach { (month, occasions) ->
-            item { Heading(month) }
+            item { MoedMonthHeader(month) }
             items(occasions) { moed ->
-                OutlinedCard(
-                    onClick = { openMoed(moed.slug) },
-                    modifier = Modifier.fillMaxWidth().automationResourceId("MoedName"),
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(moed.name, style = MaterialTheme.typography.titleMedium)
-                        moed.dateLabel?.let { Text(it) }
-                    }
-                }
+                MoedListRow(moed) { openMoed(moed.slug) }
             }
         }
     }
@@ -221,19 +233,21 @@ private fun MoadimPage(
     capsuleVisible: Boolean,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    horizontalPaddingDp: Int = 20,
+    itemSpacingDp: Int = 12,
     content: LazyListScope.() -> Unit,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Box(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = if (capsuleVisible) 56.dp else 20.dp)
+                .padding(top = if (capsuleVisible) 80.dp else 20.dp)
                 .semantics { testTagsAsResourceId = true },
             contentAlignment = Alignment.TopCenter,
         ) {
             LazyColumn(
-                modifier.widthIn(max = 720.dp).fillMaxSize().padding(horizontal = 20.dp),
+                modifier.widthIn(max = 720.dp).fillMaxSize().padding(horizontal = horizontalPaddingDp.dp),
                 state = listState,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(itemSpacingDp.dp),
                 content = content,
             )
         }

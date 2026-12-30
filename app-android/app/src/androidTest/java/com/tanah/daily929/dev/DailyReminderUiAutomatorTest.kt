@@ -10,6 +10,8 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.UiScrollable
+import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.reminders.DailyReminderPreferences
@@ -101,11 +103,18 @@ private class ReminderDevice {
     fun openReminderSettings(): UiObject2 {
         relaunch()
         await(By.res(AUTOMATION_PACKAGE, "HomePreferences")).click()
-        await(By.res(AUTOMATION_PACKAGE, "SettingsDailyReminderRow")).click()
+        await(By.res(AUTOMATION_PACKAGE, "SettingsPerekRow")).click()
         return reminderSwitch()
     }
 
-    fun reminderSwitch(): UiObject2 = await(By.res(AUTOMATION_PACKAGE, "DailyPerekPushSwitch"))
+    fun reminderSwitch(): UiObject2 {
+        // The MAUI section order places notifications below the fold, so the
+        // preferences page scrolls the switch into view before reading it.
+        UiScrollable(UiSelector().scrollable(true)).scrollIntoView(
+            UiSelector().resourceId("$AUTOMATION_PACKAGE:id/DailyPerekPushSwitch"),
+        )
+        return await(By.res(AUTOMATION_PACKAGE, "DailyPerekPushSwitch"))
+    }
 
     fun awaitDisplayedPerek(): Int {
         val surface = instrumentation.awaitReaderSurface(WAIT_MS)

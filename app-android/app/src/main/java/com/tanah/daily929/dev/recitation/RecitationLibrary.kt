@@ -40,9 +40,11 @@ class RecitationLibrary(
 ) {
     private val directory = File(dataDirectory, LegacyDownloadedContentReferences.RECITATION_DIRECTORY)
 
-    @Volatile private var catalog: RecitationCatalog? = null
+    @Volatile internal var catalog: RecitationCatalog? = null
+        private set
 
-    @Volatile private var installed: Set<String> = emptySet()
+    @Volatile internal var installed: Set<String> = emptySet()
+        private set
 
     private var verified = false
 
@@ -64,11 +66,11 @@ class RecitationLibrary(
             else -> RecitationInstallState.PARTIAL
         }
 
+    /** Catalogued sefer packs in catalog order. */
+    val books: List<RecitationBookPack> get() = catalog?.books.orEmpty()
+
     /** The catalogued track of [perekId]. */
     fun track(perekId: Int): RecitationTrack? = catalog?.content?.tracks?.firstOrNull { it.perekId == perekId }
-
-    /** Whether the verified audio of [perekId] is on disk. */
-    fun isInstalled(perekId: Int): Boolean = track(perekId)?.playbackFileName in installed
 
     /** The installed playback file of [track]. */
     fun audioFile(track: RecitationTrack): File = File(directory, track.playbackFileName)
@@ -104,6 +106,18 @@ class RecitationLibrary(
         extract(loaded, book, cancelled)
     }
 
+    /** Extracts one sefer pack by id, completing only recordings not already verified. */
+    @Synchronized
+    fun downloadBook(
+        seferId: Int,
+        cancelled: () -> Boolean = { false },
+        progress: (Int, Int) -> Unit = { _, _ -> },
+    ) {
+        val loaded = requireCatalog()
+        val book = checkNotNull(loaded.books.firstOrNull { it.seferId == seferId }) { "No pack for sefer $seferId." }
+        extract(loaded, book, cancelled, progress)
+    }
+
     /** Extracts every sefer pack, reporting completed and total counts. */
     @Synchronized
     fun downloadAll(cancelled: () -> Boolean, progress: (Int, Int) -> Unit) {
@@ -115,6 +129,19 @@ class RecitationLibrary(
         progress(loaded.books.size, loaded.books.size)
     }
 
+    /** Deletes the installed audio carried by one sefer pack. */
+    @Synchronized
+    fun removeBook(seferId: Int) {
+        val loaded = requireCatalog()
+        val book = checkNotNull(loaded.books.firstOrNull { it.seferId == seferId }) { "No pack for sefer $seferId." }
+        val fileNames = loaded.content.tracks
+            .filter { it.perekId in book.perekIds }
+            .map { it.playbackFileName }
+            .toSet()
+        fileNames.forEach { File(directory, it).delete() }
+        installed -= fileNames
+    }
+
     /** Deletes all installed audio. */
     @Synchronized
     fun removeAll() {
@@ -124,7 +151,12 @@ class RecitationLibrary(
 
     private fun requireCatalog(): RecitationCatalog = checkNotNull(catalog) { "No recitation catalog." }
 
-    private fun extract(loaded: RecitationCatalog, book: RecitationBookPack, cancelled: () -> Boolean) {
+    private fun extract(
+        loaded: RecitationCatalog,
+        book: RecitationBookPack,
+        cancelled: () -> Boolean,
+        progress: (Int, Int) -> Unit = { _, _ -> },
+    ) {
         val wanted = loaded.content.tracks
             .filter { it.perekId in book.perekIds && it.playbackFileName !in installed }
             .associateBy { it.playbackFileName }
@@ -132,6 +164,8 @@ class RecitationLibrary(
         if (wanted.isEmpty()) {
             return
         }
+        val total = wanted.size
+        progress(0, total)
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create the recitation directory." }
         val source = checkNotNull(packs.open(book.fileName)) { "Recitation pack ${book.fileName} is unavailable." }
         val digest = MessageDigest.getInstance(DIGEST_ALGORITHM)
@@ -139,7 +173,10 @@ class RecitationLibrary(
             val zip = ZipInputStream(stream)
             generateSequence { zip.nextEntry }.forEach { entry ->
                 checkCancelled(cancelled)
-                wanted.remove(entry.name)?.let { install(zip, it, cancelled) }
+                wanted.remove(entry.name)?.let {
+                    install(zip, it, cancelled)
+                    progress(total - wanted.size, total)
+                }
             }
             // The central directory trails the last entry and is part of the pack digest.
             val rest = ByteArray(BUFFER_BYTES)

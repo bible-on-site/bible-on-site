@@ -180,6 +180,20 @@ internal class ParashaUiState(
         }
     }
 
+    /** Pulls edits made in the preferences screen from the shared store into this live reader. */
+    fun refreshCustomsFromStore() {
+        val storedAliyah = customPreferences.aliyahCustom
+        val storedHaftara = customPreferences.haftaraCustom
+        if (storedAliyah == aliyahCustom && storedHaftara == haftaraCustom) {
+            return
+        }
+        aliyahCustom = storedAliyah
+        haftaraCustom = storedHaftara
+        if (selectedUnitId != null) {
+            reloadSelectedUnitRows()
+        }
+    }
+
     /** Releases the background loader thread. */
     fun dispose() {
         disposed = true

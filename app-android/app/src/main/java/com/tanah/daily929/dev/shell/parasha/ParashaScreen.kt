@@ -53,6 +53,7 @@ internal fun ParashaScreen(
     }
 
     LaunchedEffect(uiState) { uiState.loadCatalog() }
+    LaunchedEffect(uiState, state.preferenceVersion) { uiState.refreshCustomsFromStore() }
     LaunchedEffect(uiState, selectedUnitId, uiState.catalog) {
         if (selectedUnitId != null) uiState.openParasha(selectedUnitId) else uiState.closeParasha()
     }
@@ -92,7 +93,6 @@ internal fun ParashaScreen(
             else -> ParashaListContent(
                 catalog = loadedCatalog,
                 listState = scroll.catalog,
-                perekCatalog = perekCatalog,
                 layout = layout,
                 onSelectParasha = navigation.onSelectParasha,
             )

@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.tanah.daily929.dev.parasha.MinhagPreferences
+import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.preferences.AppPreferences
 import kotlin.math.roundToInt
 
@@ -74,7 +76,10 @@ internal enum class MaskedName(
  * clamps to the contractual range before writing, because the percent and
  * spacing stores normalize out-of-range values back to their defaults.
  */
-internal class ReadingPreferencesState(private val preferences: AppPreferences) {
+internal class ReadingPreferencesState(
+    private val preferences: AppPreferences,
+    private val customPreferences: ParashaCustomPreferences? = null,
+) {
     private var masterState by mutableIntStateOf(masterPercentOf(preferences.fontFactor))
     private var pasukState by mutableIntStateOf(preferences.pasukFontPercent.roundToInt())
     private var perushState by mutableIntStateOf(preferences.perushFontPercent.roundToInt())
@@ -87,6 +92,13 @@ internal class ReadingPreferencesState(private val preferences: AppPreferences) 
     private var backButtonState by mutableIntStateOf(preferences.inAppBackButton)
     private var perekToLoadState by mutableIntStateOf(preferences.perekToLoad)
     private var masoraState by mutableStateOf(preferences.masoraMenuEnabled)
+    private var qriynotState by mutableStateOf(preferences.qriynotEnabled)
+    private var inlineLimitState by mutableIntStateOf(preferences.inlineCommentaryLimit)
+    private var aliyahCustomState by mutableStateOf(customPreferences?.aliyahCustom ?: MinhagPreferences.ALL_CUSTOMS)
+    private var haftaraCustomState by mutableStateOf(customPreferences?.haftaraCustom ?: MinhagPreferences.ALL_CUSTOMS)
+
+    /** Whether the מנהגי קריאה card can edit the shared parasha custom store. */
+    val minhagEditable: Boolean get() = customPreferences != null
 
     var masterPercent: Int
         get() = masterState
@@ -184,6 +196,45 @@ internal class ReadingPreferencesState(private val preferences: AppPreferences) 
         set(value) {
             masoraState = value
             preferences.masoraMenuEnabled = value
+        }
+
+    var qriynotEnabled: Boolean
+        get() = qriynotState
+        set(value) {
+            qriynotState = value
+            preferences.qriynotEnabled = value
+        }
+
+    var inlineCommentaryLimit: Int
+        get() = inlineLimitState
+        set(value) {
+            inlineLimitState = value.coerceIn(
+                AppPreferences.INLINE_COMMENTARY_LIMIT_MIN,
+                AppPreferences.INLINE_COMMENTARY_LIMIT_MAX,
+            )
+            preferences.inlineCommentaryLimit = inlineLimitState
+        }
+
+    /** Persisted aliyah custom shared with the parasha reader and cloud sync. */
+    var aliyahCustom: String
+        get() = aliyahCustomState
+        set(value) {
+            val normalized = MinhagPreferences.normalizeAliyahCustom(value)
+            if (normalized == aliyahCustomState) return
+            aliyahCustomState = normalized
+            customPreferences?.aliyahCustom = normalized
+            preferences.notifyExternalWrite()
+        }
+
+    /** Persisted Haftarah custom shared with the parasha reader and cloud sync. */
+    var haftaraCustom: String
+        get() = haftaraCustomState
+        set(value) {
+            val normalized = MinhagPreferences.normalizeHaftaraCustom(value)
+            if (normalized == haftaraCustomState) return
+            haftaraCustomState = normalized
+            customPreferences?.haftaraCustom = normalized
+            preferences.notifyExternalWrite()
         }
 
     private fun storedChoice(name: MaskedName): MaskChoice {

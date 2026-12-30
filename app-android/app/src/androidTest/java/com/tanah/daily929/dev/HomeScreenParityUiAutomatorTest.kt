@@ -18,6 +18,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import com.tanah.daily929.dev.parasha.MinhagPreferences
+import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.search.ui.SearchAutomation
 import com.tanah.daily929.dev.shell.FeaturedCardBinder
@@ -65,9 +67,43 @@ class HomeScreenParityUiAutomatorTest {
         robot.resource("TopBarHomeButton").click()
 
         label("הפרק האחרון שלמדתי")
-        label("המשך לימוד ←")
+        label("המשך לימוד")
         assertFalse(device.hasObject(By.text("פותחים היום")))
         assertFalse(device.hasObject(By.text("הפרק היומי")))
+    }
+
+    /** The על הפרק page exposes the MAUI startup cards, title pill and shared minhag pickers. */
+    @Test
+    fun perekPreferencesExposeStartupAndMinhagParityControls() {
+        val customStore = AndroidPreferenceKeyValueStore(instrumentation.targetContext)
+        val customs = ParashaCustomPreferences(customStore)
+        val originalAliyah = customs.aliyahCustom
+        val originalHaftara = customs.haftaraCustom
+        try {
+            robot.resource("HomePreferences").click()
+            robot.resource("PreferencesTitle")
+            label("העדפות")
+            robot.resource("SettingsPerekRow").click()
+
+            robot.resource("PreferencesTitle")
+            label("על הפרק")
+            assertTrue(robot.resource("PerekTodaysOption").isChecked)
+            assertFalse(robot.resource("PerekLastLearntOption").isChecked)
+            label("הפרק המשויך לתאריך של היום")
+            label("ממשיכים מאיפה שעצרתם")
+
+            robot.resource("AliyahMinhagPicker").click()
+            label(MinhagPreferences.ALIYAH_CHABAD).click()
+            assertEquals(MinhagPreferences.ALIYAH_CHABAD, customs.aliyahCustom)
+
+            robot.resource("HaftaraMinhagPicker").click()
+            label("תימנים").click()
+            assertEquals(MinhagPreferences.HAFTARA_TEMANI, customs.haftaraCustom)
+            label("אם לא פורסמה הפטרה נפרדת למנהג הנבחר, מוצגות ההפטרות הכלליות של הפרשה.")
+        } finally {
+            customs.aliyahCustom = originalAliyah
+            customs.haftaraCustom = originalHaftara
+        }
     }
 
     /** The masora tile exists only while enabled; otherwise Tanahpedia spans its row. */
@@ -128,7 +164,7 @@ class HomeScreenParityUiAutomatorTest {
             storage.broken = false
             label("ניסיון נוסף").click()
 
-            label("לפרק של היום ←")
+            label("לפרק של היום")
             assertFalse(device.hasObject(By.text("ניסיון נוסף")))
         } finally {
             instrumentation.runOnMainSync { binder.close() }

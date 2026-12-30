@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.reader.ui
 
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.ui.perushim.FocusedPlayState
+import com.tanah.daily929.dev.recitation.isInstalled
 import com.tanah.daily929.dev.recitation.RecitationControlInputs
 import com.tanah.daily929.dev.recitation.RecitationEngine
 import com.tanah.daily929.dev.recitation.RecitationLibrary

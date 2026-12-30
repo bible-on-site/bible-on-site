@@ -1,56 +1,96 @@
 package com.tanah.daily929.dev.shell.preferences
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.shell.automationResourceId
+import com.tanah.daily929.dev.shell.theme.MauiAccentOnDark
+import com.tanah.daily929.dev.shell.theme.MauiGray100
+import com.tanah.daily929.dev.shell.theme.MauiGray200
+import com.tanah.daily929.dev.shell.theme.MauiGray350
+import com.tanah.daily929.dev.shell.theme.MauiGray500
+import com.tanah.daily929.dev.shell.theme.MauiGray700
+import com.tanah.daily929.dev.shell.theme.MauiGray900
+import com.tanah.daily929.dev.shell.theme.MauiPrimary
 
-/** A titled settings card — the shared surface of the preference sections. */
+/** A colored settings-section heading followed by one or more outlined cards. */
 @Composable
-internal fun PreferenceCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        tonalElevation = 1.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 16.dp),
+internal fun PreferenceSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = preferenceSectionColor(),
+            modifier = Modifier
+                .padding(start = 4.dp, bottom = 8.dp)
+                .semantics { heading() },
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
+/** One bordered settings card with the reference padding, radius and control rhythm. */
+@Composable
+internal fun PreferenceCardContainer(
+    contentSpacingDp: Int = 12,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    OutlinedCard(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = preferenceCardColor()),
+        border = BorderStroke(1.dp, preferenceBorderColor()),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            content()
-        }
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(contentSpacingDp.dp),
+            content = content,
+        )
+    }
+}
+
+/** A colored section heading above one outlined settings card, matching the reference hierarchy. */
+@Composable
+internal fun PreferenceCard(
+    title: String,
+    contentSpacingDp: Int = 12,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    PreferenceSection(title) {
+        PreferenceCardContainer(contentSpacingDp, content)
     }
 }
 
@@ -60,7 +100,7 @@ internal fun PreferenceHint(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = preferenceSecondaryInk(),
         modifier = modifier,
     )
 }
@@ -73,6 +113,7 @@ internal fun PreferenceRadioRow(
     selected: Boolean,
     onSelect: () -> Unit,
     hint: String? = null,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -84,10 +125,14 @@ internal fun PreferenceRadioRow(
     ) {
         RadioButton(selected = selected, onClick = null)
         Column(modifier = Modifier.padding(start = 8.dp)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = preferenceInk())
             if (hint != null) {
                 PreferenceHint(hint)
             }
+        }
+        trailingContent?.let { content ->
+            Spacer(modifier = Modifier.width(8.dp))
+            content()
         }
     }
 }
@@ -99,6 +144,7 @@ internal fun PreferenceSwitchRow(
     label: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
+    hint: String? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -108,12 +154,16 @@ internal fun PreferenceSwitchRow(
             .automationResourceId(automationId)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = preferenceInk(),
+            )
+            if (hint != null) {
+                PreferenceHint(hint)
+            }
+        }
         Switch(checked = checked, onCheckedChange = null)
     }
 }
@@ -126,6 +176,7 @@ internal data class NumericSetting(
     val resetId: String?,
     val range: ClosedFloatingPointRange<Float>,
     val step: Float,
+    val description: String = label,
 )
 
 /** Label, −/+ stepper, slider and reset for one numeric setting. */
@@ -136,27 +187,44 @@ internal fun NumericPreference(
     valueText: String,
     onChange: (Float) -> Unit,
     onReset: () -> Unit,
+    middleContent: (@Composable () -> Unit)? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            text = setting.label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        StepButton("-", "${setting.label}: הקטנה") { onChange(value - setting.step) }
+        if (setting.label.isNotEmpty()) {
+            Text(
+                text = setting.label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = preferenceInk(),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        StepButton("-", ": הקטנה") { onChange(value - setting.step) }
         Text(
             text = valueText,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = preferenceInk(),
             modifier = Modifier.automationResourceId(setting.valueId),
         )
-        StepButton("+", "${setting.label}: הגדלה") { onChange(value + setting.step) }
+        StepButton("+", ": הגדלה") { onChange(value + setting.step) }
+        if (setting.label.isEmpty()) {
+            Spacer(modifier = Modifier.weight(1f))
+        }
+        if (setting.resetId != null) {
+            OutlinedButton(
+                onClick = onReset,
+                modifier = Modifier
+                    .heightIn(min = TOUCH_TARGET_DP.dp)
+                    .automationResourceId(setting.resetId),
+            ) {
+                Text("איפוס")
+            }
+        }
     }
+    middleContent?.invoke()
     val sliderState = rememberSliderState(value = value, trackRange = setting.range)
     SideEffect { sliderState.value = value }
     Slider(
@@ -164,13 +232,8 @@ internal fun NumericPreference(
         onValueChange = onChange,
         modifier = Modifier
             .automationResourceId(setting.sliderId)
-            .semantics { contentDescription = setting.label },
+            .semantics { contentDescription = setting.description },
     )
-    if (setting.resetId != null) {
-        TextButton(onClick = onReset, modifier = Modifier.automationResourceId(setting.resetId)) {
-            Text("איפוס")
-        }
-    }
 }
 
 @Composable
