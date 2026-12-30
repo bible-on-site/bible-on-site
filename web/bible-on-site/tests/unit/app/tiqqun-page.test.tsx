@@ -367,7 +367,10 @@ describe("תיקון קוראים special days", () => {
 	it("takes out a scroll for each place read", async () => {
 		await renderUnit("שמחת-תורה");
 		expect(
-			screen.getByRole("heading", { level: 1, name: "תיקון קוראים - שמחת תורה" }),
+			screen.getByRole("heading", {
+				level: 1,
+				name: "תיקון קוראים - שמחת תורה",
+			}),
 		).toBeInTheDocument();
 		expect(scrollTitles()).toEqual(["ספר ראשון", "ספר שני", "ספר שלישי"]);
 		expect(
