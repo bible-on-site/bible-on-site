@@ -910,7 +910,7 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
       if (payload.ref_type !== "branch" || !queueRef(payload.ref)) {
         report.complete = true; report.ignored = "unrelated-ref"; return report;
       }
-    } else {
+    } else if (!["schedule", "workflow_dispatch"].includes(eventName)) {
       throw new ReaperError("UNSUPPORTED_EVENT");
     }
     const repo = await client.getRepository();
@@ -1249,8 +1249,13 @@ async function main() {
     const watchdog = ["schedule", "workflow_dispatch"].includes(process.env.GITHUB_EVENT_NAME);
     const client = new GitHubApi(process.env.GITHUB_TOKEN);
     const journal = durableJournal(".artifacts/obsolete-merge-groups/actions.jsonl");
-    const operation = watchdog ? watchQueuedXcodeAcquisition({ payload, api: client, journal })
-      : recovery ? recoverAcquisitionCancellations({ payload,
+    const forced = process.env.REAPER_OPERATION;
+    requireValue(forced === undefined || ["reap", "watch", "recover"].includes(forced),
+      "OPERATION_OVERRIDE");
+    const sweep = forced === "watch" || (!forced && watchdog);
+    const recoverOp = forced === "recover" || (!forced && !watchdog && recovery);
+    const operation = sweep ? watchQueuedXcodeAcquisition({ payload, api: client, journal })
+      : recoverOp ? recoverAcquisitionCancellations({ payload,
         api: client, dryRun: args[0] === "--dry-run", journal })
       : reap({ eventName: process.env.GITHUB_EVENT_NAME, payload,
         api: client, dryRun: args[0] === "--dry-run", journal });
