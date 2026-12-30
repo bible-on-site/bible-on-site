@@ -21,6 +21,9 @@ type TurnLimits = Readonly<Record<keyof typeof TURN_LIMITS, number>>;
 
 export interface TurnInput {
 	at: number;
+	/** Passive diagnostics only. Response is always measured from at. */
+	receivedAt?: number;
+	firstMove?: { at: number; receivedAt: number };
 	trusted: boolean;
 	chapter: number;
 	firstMotion: number | null;
