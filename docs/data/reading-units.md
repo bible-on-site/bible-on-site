@@ -139,9 +139,11 @@ consumers resolve identical units:
   "ספרדים, אשכנזים ותימנים"). Customs are **never flattened** into one
   reading; each variant keeps its own ordered ranges — including
   multi-range readings, perek/sefer jumps, and intentional repeats.
-- `occasions` and `joinedReadings` in the JSON are reference data for
-  the landing page, not reading units — they are not exported to the
-  reading-unit tables.
+- `occasions` and `joinedReadings` in the JSON are not reading units and
+  are not exported to the reading-unit tables. `occasions` back the
+  landing page and the special-day pages of `/תיקון-קוראים`, with their
+  Torah readings in `parasha-aliyot.json`
+  ([aliyah-sources.md](aliyah-sources.md)).
 
 ## Aliyah boundary layer (#2519)
 

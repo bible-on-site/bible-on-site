@@ -9,7 +9,8 @@
 		"notes": [
 			"Full-kriyah Shabbat boundaries and weekday splits for all 54 parashiot and 7 joined pairs.",
 			"Cross-validated against Sefaria /api/sheets/{parasha}/get_aliyot: identical on every parasha Sefaria serves (its endpoint lacks Achrei Mot-Kedoshim, Nitzavim-Vayeilech and several standalone parashot).",
-			"Maftir is the plain repeated-tail reading; seasonal maftir overrides (e.g. HaChodesh) are a calendar concern, not stored here.",
+			"Maftir is the plain repeated-tail reading; the maftir of a special Shabbat (e.g. HaChodesh) is stored under `occasions`.",
+			"`occasions` holds the Torah readings of special days as read in Eretz Yisrael, from src/holiday-readings.json at the same commit, with the divisions OpenTorah's SpecialReadings add.",
 			"Alternative divisions are structured per-aliyah `alternatives` ranges: hebcal's inline 'some sources use' notes plus the per-minhag <day custom=…> and weekday <aliyah> divisions of OpenTorah (Apache-2.0, commit 7308989643)."
 		]
 	},
@@ -9576,6 +9577,5473 @@
 					}
 				]
 			}
+		}
+	],
+	"occasions": [
+		{
+			"slug": "ראש-השנה-יום-א",
+			"divisions": [
+				{
+					"id": "weekday",
+					"label": "חול",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 4
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 5
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 12
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 13
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 21
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 22
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 27
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 28
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 34
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 6
+							}
+						}
+					]
+				},
+				{
+					"id": "shabbat",
+					"label": "שבת",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 4
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 5
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 8
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 12
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 13
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 17
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 21
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "שישי",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 22
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 27
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 21,
+								"pasuk": 28
+							},
+							"end": {
+								"perek": 21,
+								"pasuk": 34
+							}
+						},
+						{
+							"ordinal": 8,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 6
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "ראש-השנה-יום-ב",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 22,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 22,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 22,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 22,
+								"pasuk": 8
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 22,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 22,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 22,
+								"pasuk": 15
+							},
+							"end": {
+								"perek": 22,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 22,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 22,
+								"pasuk": 24
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 6
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "יום-כיפור-שחרית",
+			"divisions": [
+				{
+					"id": "weekday",
+					"label": "חול",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 6
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 7
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 11
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 12
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 17
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 24
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 25
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 30
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "שישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 31
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 34
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 7
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 11
+							}
+						}
+					]
+				},
+				{
+					"id": "shabbat",
+					"label": "שבת",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 6
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 7
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 11
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 12
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 17
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 24
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "שישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 25
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 30
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 16,
+								"pasuk": 31
+							},
+							"end": {
+								"perek": 16,
+								"pasuk": 34
+							}
+						},
+						{
+							"ordinal": 8,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 7
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 11
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "יום-כיפור-מנחה",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 18,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 18,
+								"pasuk": 5
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 18,
+								"pasuk": 6
+							},
+							"end": {
+								"perek": 18,
+								"pasuk": 21
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 18,
+								"pasuk": 22
+							},
+							"end": {
+								"perek": 18,
+								"pasuk": 30
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "סוכות-יום-א",
+			"divisions": [
+				{
+					"id": "weekday",
+					"label": "חול",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 22,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 15
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 22
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 23
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 32
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 33
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 44
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 12
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 16
+							}
+						}
+					]
+				},
+				{
+					"id": "shabbat",
+					"label": "שבת",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 22,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 22,
+								"pasuk": 33
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 8
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 15
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 22
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "שישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 23
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 32
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 33
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 44
+							}
+						},
+						{
+							"ordinal": 8,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 12
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 16
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חול-המועד-סוכות-יום-א",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 19
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 22
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 23
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 25
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 19
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חול-המועד-סוכות-יום-ב",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 22
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 22
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 22
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 22
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 22
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 23
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 25
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 28
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 22
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חול-המועד-סוכות-יום-ג",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 23
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 25
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 23
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 25
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 23
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 25
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 23
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 25
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 23
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 25
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 28
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 31
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 23
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 25
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חול-המועד-סוכות-יום-ד",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 28
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 28
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 28
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 28
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 28
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 31
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 32
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 34
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 28
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חול-המועד-סוכות-יום-ה",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 31
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 31
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 31
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 31
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 28
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 31
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 32
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 34
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 31
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "הושענא-רבה",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 32
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 34
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 32
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 34
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 32
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 34
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 32
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 34
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 28
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 31
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 32
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 34
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 32
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 34
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שבת-חול-המועד-סוכות",
+			"divisions": [
+				{
+					"id": "day-2",
+					"label": "י\"ז בתשרי",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 12
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 16
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 23
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 10
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "שישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 17
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 8,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 22
+							}
+						}
+					]
+				},
+				{
+					"id": "day-4",
+					"label": "י\"ט בתשרי",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 12
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 16
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 23
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 10
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "שישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 17
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 8,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 28
+							}
+						}
+					]
+				},
+				{
+					"id": "day-5",
+					"label": "כ' בתשרי",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 12
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 16
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 23
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 10
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "שישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 17
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 8,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 29,
+								"pasuk": 31
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שמחת-תורה",
+			"divisions": [
+				{
+					"id": "weekday",
+					"label": "חול",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 7
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 8
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 12
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 13
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 17
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 21
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 22
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "חתן תורה",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 27
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 12
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "aliyah",
+							"label": "חתן בראשית",
+							"scroll": 2,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 1,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 2,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 8,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 3,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 35
+							},
+							"end": {
+								"perek": 30,
+								"pasuk": 1
+							}
+						}
+					]
+				},
+				{
+					"id": "shabbat",
+					"label": "שבת",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 7
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 8
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 12
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 13
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 17
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 21
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 22
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "שישי",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 33,
+								"pasuk": 27
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 29
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "aliyah",
+							"label": "חתן תורה",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 34,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 12
+							}
+						},
+						{
+							"ordinal": 8,
+							"role": "aliyah",
+							"label": "חתן בראשית",
+							"scroll": 2,
+							"sefer": "בראשית",
+							"start": {
+								"perek": 1,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 2,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 9,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 3,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 29,
+								"pasuk": 35
+							},
+							"end": {
+								"perek": 30,
+								"pasuk": 1
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חנוכה-יום-א",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 6,
+								"pasuk": 22
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 11
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 12
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 15
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 17
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 11
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 12
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 15
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 17
+							}
+						}
+					]
+				},
+				{
+					"id": "alt-hebcal",
+					"label": "חלוקה אחרת",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 11
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 12
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 17
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חנוכה-יום-ב",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 20
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 21
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 23
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 23
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 20
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 21
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 23
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 24
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 29
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חנוכה-יום-ג",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 24
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 27
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 29
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 24
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 29
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 24
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 27
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 29
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 30
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 35
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חנוכה-יום-ד",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 30
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 32
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 33
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 35
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 30
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 35
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 30
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 32
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 33
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 35
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 36
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 41
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חנוכה-יום-ה",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 36
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 38
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 39
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 41
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 36
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 41
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 36
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 38
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 39
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 41
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 42
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 47
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חנוכה-יום-ו",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 5
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 6
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 10
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 15
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 42
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 47
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חנוכה-יום-ז",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 48
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 50
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 51
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 53
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 48
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 53
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 48
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 50
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 51
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 53
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 54
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 59
+							}
+						}
+					]
+				},
+				{
+					"id": "rosh-chodesh",
+					"label": "כשחל בראש חודש",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 5
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 6
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 10
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 15
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 48
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 53
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חנוכה-יום-ח",
+			"divisions": [
+				{
+					"id": "edot-hamizrah",
+					"label": "עדות המזרח",
+					"customs": [
+						"עדות המזרח"
+					],
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 54
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 56
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 57
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 59
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 54
+							},
+							"end": {
+								"perek": 8,
+								"pasuk": 4
+							}
+						}
+					]
+				},
+				{
+					"id": "ashkenaz",
+					"label": "אשכנז וחב\"ד",
+					"customs": [
+						"אשכנז",
+						"חב\"ד"
+					],
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 54
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 56
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 57
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 59
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 60
+							},
+							"end": {
+								"perek": 8,
+								"pasuk": 4
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שבת-חנוכה-א",
+			"divisions": [
+				{
+					"id": "day-1",
+					"label": "יום א'",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 17
+							}
+						}
+					]
+				},
+				{
+					"id": "day-2",
+					"label": "יום ב'",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 23
+							}
+						}
+					]
+				},
+				{
+					"id": "day-3",
+					"label": "יום ג'",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 24
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 29
+							}
+						}
+					]
+				},
+				{
+					"id": "day-4",
+					"label": "יום ד'",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 30
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 35
+							}
+						}
+					]
+				},
+				{
+					"id": "day-6",
+					"label": "יום ו' (ראש חודש)",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 15
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 42
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 47
+							}
+						}
+					]
+				},
+				{
+					"id": "day-7",
+					"label": "יום ז'",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 48
+							},
+							"end": {
+								"perek": 7,
+								"pasuk": 53
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שבת-חנוכה-ב",
+			"divisions": [
+				{
+					"id": "shabbat",
+					"label": "מפטיר",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 7,
+								"pasuk": 54
+							},
+							"end": {
+								"perek": 8,
+								"pasuk": 4
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שבת-שקלים",
+			"divisions": [
+				{
+					"id": "shabbat",
+					"label": "מפטיר",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 30,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 30,
+								"pasuk": 16
+							}
+						}
+					]
+				},
+				{
+					"id": "rosh-chodesh",
+					"label": "כשחל בראש חודש",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 15
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "שמות",
+							"start": {
+								"perek": 30,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 30,
+								"pasuk": 16
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שבת-זכור",
+			"divisions": [
+				{
+					"id": "shabbat",
+					"label": "מפטיר",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 25,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 25,
+								"pasuk": 19
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "פורים",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 17,
+								"pasuk": 8
+							},
+							"end": {
+								"perek": 17,
+								"pasuk": 10
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 17,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 17,
+								"pasuk": 13
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 17,
+								"pasuk": 14
+							},
+							"end": {
+								"perek": 17,
+								"pasuk": 16
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שבת-פרה",
+			"divisions": [
+				{
+					"id": "shabbat",
+					"label": "מפטיר",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 19,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 19,
+								"pasuk": 22
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שבת-החודש",
+			"divisions": [
+				{
+					"id": "shabbat",
+					"label": "מפטיר",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 20
+							}
+						}
+					]
+				},
+				{
+					"id": "rosh-chodesh",
+					"label": "כשחל בראש חודש",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 15
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 20
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "פסח-יום-א",
+			"divisions": [
+				{
+					"id": "weekday",
+					"label": "חול",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 21
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 24
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 25
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 28
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 36
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 37
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 42
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 43
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 51
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 16
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				},
+				{
+					"id": "shabbat",
+					"label": "שבת",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 21
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 24
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 25
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 28
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 29
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 32
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 33
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 36
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 37
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 42
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "שישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 43
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 47
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 12,
+								"pasuk": 48
+							},
+							"end": {
+								"perek": 12,
+								"pasuk": 51
+							}
+						},
+						{
+							"ordinal": 8,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 16
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חול-המועד-פסח-שור-או-כשב",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 22,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 8
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 15
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 44
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 19
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				},
+				{
+					"id": "alt-opentorah",
+					"label": "חלוקה אחרת",
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 22,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "ויקרא",
+							"start": {
+								"perek": 23,
+								"pasuk": 15
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 44
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 19
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חול-המועד-פסח-קדש-לי-כל-בכור",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 13,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 13,
+								"pasuk": 4
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 13,
+								"pasuk": 5
+							},
+							"end": {
+								"perek": 13,
+								"pasuk": 10
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 13,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 13,
+								"pasuk": 16
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 19
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חול-המועד-פסח-אם-כסף-תלוה",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 22,
+								"pasuk": 24
+							},
+							"end": {
+								"perek": 22,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 22,
+								"pasuk": 27
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 5
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 23,
+								"pasuk": 6
+							},
+							"end": {
+								"perek": 23,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 19
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חול-המועד-פסח-פסל-לך",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 10
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 17
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 19
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				},
+				{
+					"id": "alt-opentorah",
+					"label": "חלוקה אחרת",
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 17
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 19
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "חול-המועד-פסח-במדבר-סיני",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 9,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 9,
+								"pasuk": 5
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 9,
+								"pasuk": 6
+							},
+							"end": {
+								"perek": 9,
+								"pasuk": 8
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 9,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 9,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 19
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				},
+				{
+					"id": "alt-opentorah",
+					"label": "חלוקה אחרת",
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 9,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 9,
+								"pasuk": 6
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 9,
+								"pasuk": 7
+							},
+							"end": {
+								"perek": 9,
+								"pasuk": 8
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 9,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 9,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 19
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שבת-חול-המועד-פסח",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 12
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 16
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 33,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 33,
+								"pasuk": 23
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 10
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "שישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 17
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 18
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 8,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 19
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שביעי-של-פסח",
+			"divisions": [
+				{
+					"id": "weekday",
+					"label": "חול",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 13,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 13,
+								"pasuk": 22
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 14,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 14,
+								"pasuk": 8
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 14,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 14,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 14,
+								"pasuk": 15
+							},
+							"end": {
+								"perek": 14,
+								"pasuk": 25
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 14,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 15,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 19
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				},
+				{
+					"id": "shabbat",
+					"label": "שבת",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 13,
+								"pasuk": 17
+							},
+							"end": {
+								"perek": 13,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 13,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 13,
+								"pasuk": 22
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 14,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 14,
+								"pasuk": 4
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 14,
+								"pasuk": 5
+							},
+							"end": {
+								"perek": 14,
+								"pasuk": 8
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 14,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 14,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "aliyah",
+							"label": "שישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 14,
+								"pasuk": 15
+							},
+							"end": {
+								"perek": 14,
+								"pasuk": 25
+							}
+						},
+						{
+							"ordinal": 7,
+							"role": "aliyah",
+							"label": "שביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 14,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 15,
+								"pasuk": 26
+							}
+						},
+						{
+							"ordinal": 8,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 19
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 25
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שבועות",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 19,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 19,
+								"pasuk": 6
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 19,
+								"pasuk": 7
+							},
+							"end": {
+								"perek": 19,
+								"pasuk": 13
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 19,
+								"pasuk": 14
+							},
+							"end": {
+								"perek": 19,
+								"pasuk": 19
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 19,
+								"pasuk": 20
+							},
+							"end": {
+								"perek": 20,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 5,
+							"role": "aliyah",
+							"label": "חמישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 20,
+								"pasuk": 15
+							},
+							"end": {
+								"perek": 20,
+								"pasuk": 23
+							}
+						},
+						{
+							"ordinal": 6,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 2,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 26
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 31
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "תענית-ציבור-שחרית",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 32,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 32,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 10
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "תענית-ציבור-מנחה",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 32,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 32,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 10
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "תשעה-באב-שחרית",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 4,
+								"pasuk": 25
+							},
+							"end": {
+								"perek": 4,
+								"pasuk": 29
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 4,
+								"pasuk": 30
+							},
+							"end": {
+								"perek": 4,
+								"pasuk": 35
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "דברים",
+							"start": {
+								"perek": 4,
+								"pasuk": 36
+							},
+							"end": {
+								"perek": 4,
+								"pasuk": 40
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "תשעה-באב-מנחה",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 32,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 32,
+								"pasuk": 14
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "שמות",
+							"start": {
+								"perek": 34,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 34,
+								"pasuk": 10
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "ראש-חודש",
+			"divisions": [
+				{
+					"id": "reading",
+					"label": "קריאת היום",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 3
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 5
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 6
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 10
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 15
+							}
+						}
+					]
+				},
+				{
+					"id": "hagra",
+					"label": "הגר\"א",
+					"source": "opentorah",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "aliyah",
+							"label": "ראשון",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 1
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 3
+							}
+						},
+						{
+							"ordinal": 2,
+							"role": "aliyah",
+							"label": "שני",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 4
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 8
+							}
+						},
+						{
+							"ordinal": 3,
+							"role": "aliyah",
+							"label": "שלישי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 6
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 10
+							}
+						},
+						{
+							"ordinal": 4,
+							"role": "aliyah",
+							"label": "רביעי",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 11
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 15
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"slug": "שבת-ראש-חודש",
+			"divisions": [
+				{
+					"id": "shabbat",
+					"label": "מפטיר",
+					"source": "hebcal",
+					"aliyot": [
+						{
+							"ordinal": 1,
+							"role": "maftir",
+							"label": "מפטיר",
+							"scroll": 1,
+							"sefer": "במדבר",
+							"start": {
+								"perek": 28,
+								"pasuk": 9
+							},
+							"end": {
+								"perek": 28,
+								"pasuk": 15
+							}
+						}
+					]
+				}
+			]
 		}
 	]
 }

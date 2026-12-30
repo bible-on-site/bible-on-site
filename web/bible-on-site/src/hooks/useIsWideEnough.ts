@@ -19,10 +19,20 @@ export function useIsWideEnough(minWidth: number): boolean | undefined {
 	useEffect(() => {
 		if (typeof window.matchMedia === "function") {
 			const query = window.matchMedia(`(min-width: ${minWidth}px)`);
-			const applyMatch = () => setIsWideEnough(query.matches);
-			applyMatch();
-			query.addEventListener("change", applyMatch);
-			return () => query.removeEventListener("change", applyMatch);
+			// Android Chrome can freeze the media-query object across a foldable
+			// display migration even after innerWidth reflects the new display.
+			// Treat media-query changes as triggers and measure the live viewport.
+			const applyViewportWidth = () =>
+				setIsWideEnough(window.innerWidth >= minWidth);
+			applyViewportWidth();
+			query.addEventListener("change", applyViewportWidth);
+			// The same migration can also omit every media-query, resize,
+			// visibility, focus and observer event, so reconcile at a low frequency.
+			const reconciliation = window.setInterval(applyViewportWidth, 500);
+			return () => {
+				query.removeEventListener("change", applyViewportWidth);
+				window.clearInterval(reconciliation);
+			};
 		}
 
 		const checkViewport = () => {

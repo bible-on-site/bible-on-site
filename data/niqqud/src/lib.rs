@@ -1,6 +1,8 @@
 //! Offline, reviewable Hebrew pointing. Text and display projections never
 //! write back to the source corpus or change its segment coordinates.
 pub mod corpus;
+mod geayot;
+pub mod letteris;
 pub mod mam;
 mod rules;
 mod word;

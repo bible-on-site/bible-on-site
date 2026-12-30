@@ -153,13 +153,14 @@ test.describe("sitemap.xml", () => {
 		const moedEntries = (decoded.match(/\/מועדים\/[^<]+<\/loc>/g) || [])
 			.length;
 
-		// Root, sections, 929 index, 55 Parasha URLs, 55 תיקון קוראים URLs,
-		// chapters, content and pedia, the מועדים landing + one URL per published moed.
+		// Root, sections, 929 index, 55 Parasha URLs, 101 תיקון קוראים URLs (the hub,
+		// 54 weekly readings and 46 special days), chapters, content and pedia, the מועדים landing
+		// + one URL per published moed.
 		const expectedCount =
 			1 +
 			SITEMAP_SECTIONS.length +
 			55 +
-			55 +
+			101 +
 			1 +
 			TOTAL_PERAKIM +
 			articleEntries +

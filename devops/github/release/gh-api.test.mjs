@@ -110,3 +110,8 @@ test("the retry attempts parameter is validated", () => {
 	assert.throws(() => withApiRetries(() => "x", 0, 1), /positive integer/);
 	assert.throws(() => withApiRetries(() => "x", 1.5, 1), /positive integer/);
 });
+
+test("an empty mutation response parses as null instead of a transport failure", () => {
+	const result = ghApi("repos/test/repo/actions/runs/1/rerun-failed-jobs", {}, () => "", 1);
+	assert.equal(result, null);
+});

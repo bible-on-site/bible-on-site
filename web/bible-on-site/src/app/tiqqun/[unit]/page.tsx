@@ -4,6 +4,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ReaderSettings from "@/app/929/[number]/components/ReaderSettings";
 import { hebrewSerif, taameyD } from "@/app/929/[number]/hebrew-font";
+import {
+	HaftaraSection,
+	HaftaraVariants,
+} from "@/app/parasha/[unit]/components/HaftaraSection";
 import { resolveParashaSegment } from "@/data/parasha/parasha-slugs";
 import {
 	getAdjacentParashaUnits,
@@ -13,34 +17,47 @@ import {
 	parashaRefSpan,
 } from "@/data/parasha/parasha-units";
 import {
+	getOccasionReadings,
+	getParashaDivisions,
+	type OccasionReading,
+} from "@/data/parasha/tiqqun-readings";
+import type { ReadingUnit } from "@/lib/reading/contract";
+import {
+	getScrollColumns,
 	getScrollColumnsForUnit,
-	SCROLL_COLUMN_COUNT,
 } from "@/data/parasha/torah-scroll";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
 import { TIQQUN_LABEL, TIQQUN_ROOT, tiqqunHref } from "@/lib/tiqqun";
-import { ScrollColumn } from "./components/ScrollColumn";
+import { ScrollStage } from "./components/ScrollColumn";
 import { TiqqunReader } from "./components/TiqqunReader";
 import styles from "./tiqqun.module.css";
 
-// Parashot are a closed list of 54 units — no fallback rendering.
+// Parashot and special days are a closed list — no fallback rendering.
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-	return getAllParashaUnits().map((unit) => ({ unit: unit.slug }));
+	return [
+		...getAllParashaUnits().map((unit) => ({ unit: unit.slug })),
+		...[...getOccasionReadings().keys()].map((unit) => ({ unit })),
+	];
 }
 
 /** Canonical slugs only; the proxy redirects aliases and numeric ids. */
-function resolveUnit(param: string) {
+function resolveReading(
+	param: string,
+): { unit: ReadingUnit } | { special: OccasionReading } {
 	let segment = param;
 	try {
 		segment = decodeURIComponent(param);
 	} catch {
 		notFound();
 	}
+	const special = getOccasionReadings().get(segment);
+	if (special) return { special };
 	const resolved = resolveParashaSegment(segment);
 	if (resolved?.kind !== "canonical") notFound();
-	return getParashaUnitById(resolved.unitId);
+	return { unit: getParashaUnitById(resolved.unitId) };
 }
 
 export async function generateMetadata({
@@ -48,27 +65,32 @@ export async function generateMetadata({
 }: {
 	params: Promise<{ unit: string }>;
 }): Promise<Metadata> {
-	const unit = resolveUnit((await params).unit);
+	const reading = resolveReading((await params).unit);
+	if ("special" in reading) {
+		const { occasion, scrolls } = reading.special;
+		const parts = [
+			...(scrolls.length > 0 ? ["קריאת התורה לפי שורות ספר התורה"] : []),
+			...(occasion.haftarot.length > 0 ? ["ההפטרה לפי מנהגי העדות"] : []),
+		];
+		return pageMetadata({
+			title: `${TIQQUN_LABEL} - ${occasion.name} | ${SITE_NAME}`,
+			description: `${TIQQUN_LABEL}, ${occasion.name}: ${parts.join(", ")}.`,
+			canonical: tiqqunHref(occasion.slug),
+		});
+	}
+	const { unit } = reading;
 	return pageMetadata({
 		title: `${TIQQUN_LABEL} - פרשת ${unit.heading} | ${SITE_NAME}`,
-		description: `תיקון קוראים לפרשת ${unit.heading} (${parashaRefSpan(unit)}): כתיב ספר התורה מול ניקוד וטעמים, לפי העמודים והשורות של ספר תורה.`,
+		description: `תיקון קוראים לפרשת ${unit.heading} (${parashaRefSpan(unit)}): כתיב ספר התורה מול ניקוד וטעמים, לפי העמודים והשורות של ספר תורה, עם ההפטרה.`,
 		canonical: tiqqunHref(unit.slug),
 	});
 }
 
-export default async function TiqqunUnitPage({
-	params,
-}: {
-	params: Promise<{ unit: string }>;
-}) {
-	const unit = resolveUnit((await params).unit);
+function ParashaReading({ unit }: { unit: ReadingUnit }) {
 	const { prev, next } = getAdjacentParashaUnits(unit.unitId);
 	const columns = getScrollColumnsForUnit(unit);
-	const fonts = [hebrewSerif, taameyD].map((font) => font.variable).join(" ");
-
 	return (
-		<main className={`${styles.page} ${fonts}`}>
-			<ReaderSettings />
+		<>
 			<nav className={styles.breadcrumb} aria-label="מיקום באתר">
 				<Link href={TIQQUN_ROOT}>{TIQQUN_LABEL}</Link>
 				<span aria-hidden="true">›</span>
@@ -84,15 +106,12 @@ export default async function TiqqunUnitPage({
 				</span>
 			</h1>
 			<TiqqunReader
-				rolledBefore={(columns[0].number - 1) / SCROLL_COLUMN_COUNT}
-				rolledAfter={
-					1 - columns[columns.length - 1].number / SCROLL_COLUMN_COUNT
-				}
+				divisions={getParashaDivisions(unit)}
+				startLabel="לתחילת הפרשה"
 			>
-				{columns.map((column) => (
-					<ScrollColumn key={column.number} column={column} />
-				))}
+				<ScrollStage columns={columns} />
 			</TiqqunReader>
+			<HaftaraSection unit={unit} entityRefsByPerek={{}} />
 			<nav className={styles.unitNav} aria-label="ניווט בין פרשיות">
 				{prev && (
 					<Link href={tiqqunHref(prev.slug)} rel="prev">
@@ -109,6 +128,73 @@ export default async function TiqqunUnitPage({
 					</Link>
 				)}
 			</nav>
+		</>
+	);
+}
+
+function SpecialReading({ reading }: { reading: OccasionReading }) {
+	const { occasion, scrolls, divisions } = reading;
+	const { withWeeklyParasha, haftarot, notes } = occasion;
+	return (
+		<>
+			<nav className={styles.breadcrumb} aria-label="מיקום באתר">
+				<Link href={TIQQUN_ROOT}>{TIQQUN_LABEL}</Link>
+			</nav>
+			<h1 className={styles.heading}>{occasion.name}</h1>
+			<ul className={styles.notes}>
+				{withWeeklyParasha && (
+					<li>
+						{scrolls.length > 0
+							? "בספר הראשון קוראים את פרשת השבוע."
+							: "קוראים בתורה את פרשת השבוע."}{" "}
+						<Link href={TIQQUN_ROOT}>לרשימת הפרשות</Link>
+					</li>
+				)}
+				{notes.map((note) => (
+					<li key={note}>{note}</li>
+				))}
+			</ul>
+			{scrolls.length > 0 && (
+				<TiqqunReader divisions={divisions} startLabel="לתחילת הקריאה">
+					{scrolls.map((ranges, index) => (
+						<ScrollStage
+							// biome-ignore lint/suspicious/noArrayIndexKey: scrolls are positional
+							key={index}
+							columns={getScrollColumns(ranges)}
+							index={index}
+							titleOffset={
+								withWeeklyParasha ? 1 : scrolls.length > 1 ? 0 : undefined
+							}
+						/>
+					))}
+				</TiqqunReader>
+			)}
+			{haftarot.length > 0 && (
+				<HaftaraVariants
+					haftarot={haftarot}
+					notes={[]}
+					entityRefsByPerek={{}}
+				/>
+			)}
+		</>
+	);
+}
+
+export default async function TiqqunUnitPage({
+	params,
+}: {
+	params: Promise<{ unit: string }>;
+}) {
+	const reading = resolveReading((await params).unit);
+	const fonts = [hebrewSerif, taameyD].map((font) => font.variable).join(" ");
+	return (
+		<main className={`${styles.page} ${fonts}`}>
+			<ReaderSettings />
+			{"special" in reading ? (
+				<SpecialReading reading={reading.special} />
+			) : (
+				<ParashaReading unit={reading.unit} />
+			)}
 		</main>
 	);
 }

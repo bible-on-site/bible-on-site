@@ -75,11 +75,13 @@ class PerushimCompatibilityAndLinksTest {
         assertEquals(AppLink.Target(42, pasukNumber = 3), unicodeTarget?.target)
     }
 
-    /** Site-relative links resolve against the verified site origin and pedia stays browser-bound. */
+    /** Site-relative links resolve against the verified site origin and keep native targets exact. */
     @Test
     fun `site relative and pedia links classify conservatively`() {
         val perek = ContentLinkClassifier.classify("/929/42?pasuk=2")
         assertTrue(perek is ContentLinkTarget.Perek)
+        val article = ContentLinkClassifier.classify("/929/200/45") as? ContentLinkTarget.Perek
+        assertEquals(AppLink.Target(200, articleId = 45), article?.target)
         val pedia = ContentLinkClassifier.classify("/pedia/example-entry")
         assertTrue(pedia is ContentLinkTarget.PediaEntry)
         val about = ContentLinkClassifier.classify("/about") as? ContentLinkTarget.SitePage

@@ -238,7 +238,11 @@ test.describe("Recitation in the book reader", () => {
 
 declare global {
 	interface Window {
-		recitationPlayback?: { starts: number; position: () => number };
+		recitationPlayback?: {
+			starts: number;
+			position: () => number;
+			reset?: () => void;
+		};
 	}
 }
 
