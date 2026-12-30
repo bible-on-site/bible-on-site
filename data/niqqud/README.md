@@ -36,6 +36,28 @@ a word. Maqaf separates words for indexing.
   signs and use the reference vowels, consonant points and unambiguous
   pashta or qadma corrections. Equal sets of points keep the input order.
   Input spaces, maqaf and punctuation stay in place.
+- A lone qadma on a sheva is flagged as `qadma_unresolved` unless an aligned
+  reading gives a clear vowel for the same accent. In דברי הימים ב ו טז
+  the [MAM note](https://he.wikisource.org/wiki/ויקיטקסט:מבוא_למקרא_על_פי_המסורה/פרק_ה#ספר_דברי_הימים)
+  records a sign above the dalet. The reading לְעַבְדְּךָ֨ carries stress
+  on the final kaf. The input stays available in `original`.
+- U+05A8 before zaqef qatan in the same word or maqaf compound is
+  [מתיגה](https://he.wikisource.org/wiki/ויקיטקסט:מבוא_למקרא_על_פי_המסורה/פרק_ד).
+  The engine preserves its position and labels it as `metiga`.
+- The reader keeps hataf qamats (U+05B3) and hataf patah (U+05B2) on
+  א ה ח ע. On other letters it uses qamats qatan (U+05C7) for the short
+  o vowel in שִׁבׇּלִים and מׇרְדׇּכַי, and evaluates hataf patah as sheva
+  in context. These conventions apply to `analyze`, `verse` and `audit`.
+  Each word retains its input in `original`. The audit also reports the
+  unmodified reference text.
+- Render non-guttural hataf segol as mobile sheva in וּבְצֶלְצְלִים
+  and the six Aramaic occurrences in Daniel and Ezra. The finding
+  `non_guttural_hataf_segol` distinguishes the source of גְּלִי in
+  [דניאל ב ל](https://he.wikisource.org/wiki/דניאל_ב/הערות_נוסח#ל)
+  from the ordinary sheva in דניאל ב יט. This is a reader convention.
+  Keep the divine name's qere sign on yod even with a prefix. In
+  [תהלים קמד טו](https://he.wikisource.org/wiki/תהלים_קמד/הערות_נוסח#טו)
+  the preceding shin takes segol as in סימנים.
 - `audit` aligns the site's qri by verse and exact consonants in every word.
   A spelling or segmentation mismatch blocks reference transfer for the
   entire verse. Missing and mismatched verses still get rule analysis on
@@ -55,6 +77,17 @@ inform the rules. Stress, vowel length and cross-word gemination can require
 interpretation. The engine withholds the Hebrew long-vowel rule in Aramaic
 passages and treats ordinary qamats without a distinguishing edition cautiously.
 
+For הַֽמְלֵאָה in עמוס ב יג, the [MAM note](https://he.wikisource.org/wiki/עמוס_ב/הערות_נוסח#יג)
+records hataf patah on the mem. [Answer 13919](https://ykr.org.il/question/13919/)
+applies the short-vowel rule and reads silent sheva. The same analysis of
+הַֽמְנַשֶּׁה and וְהַֽמְאַסֵּף is an inference from that pattern.
+
+In [בראשית כז לא](https://he.wikisource.org/wiki/בראשית_כז/הערות_נוסח#לא)
+and [נחמיה ט ה](https://he.wikisource.org/wiki/נחמיה_ט/הערות_נוסח#ה)
+MAM explicitly marks mobile sheva on resh. If verse alignment fails,
+the local hataf patah in תְּבָרֲכַנִּי or בָּרֲכוּ still supports this
+reading at those coordinates. No other points transfer from the reference.
+
 When readings conflict, prefer a verified ruling of הרב מאיר מאזוז.
 Keep exceptions in `rules.rs` with their narrowest applicable scope and a test.
 [Answer 11713](https://ykr.org.il/question/11713/) specifies short qamats
@@ -73,8 +106,11 @@ display projections only with a verified font and shaping engine.
 | --- | --- | --- |
 | שווא נע | U+05C8 | U+05B0 with ss04 |
 | דגש חזק | U+05C9 | U+05BC with ss05 |
+| קמץ קטן | U+05C7 | Same |
+| חטף קמץ | U+05B3 | Same |
 | שווא נח, דגש קל, שורוק, מפיק | Original | Original |
 | קדמא | U+05A8 | Same |
+| מתיגה | U+05A8 | Same |
 | פשטא מלרע | Final U+0599 | Final U+0599 |
 | פשטא מלעיל | Medial U+05A8 and final U+0599 | Same |
 
