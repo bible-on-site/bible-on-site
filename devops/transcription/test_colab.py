@@ -185,7 +185,7 @@ class ColabTranscriberTests(unittest.TestCase):
         return payload
 
     @staticmethod
-    def _usage_output(balance: float = 200.0, rate: float = 1.96, assignments: int = 0) -> str:
+    def _usage_output(balance: float = 200.0, rate: float = 1.96, assignments: int = 1) -> str:
         return (
             f"Current balance: {balance:.2f} compute units\n"
             f"Usage rate: {rate:.2f}/hr\n"
@@ -212,8 +212,9 @@ class ColabTranscriberTests(unittest.TestCase):
 
         def streaming_popen(command, **kwargs):
             class CapturingStdin(StringIO):
-                def close(inner_self):
-                    script = inner_self.getvalue()
+                def close(self):
+                    script = self.getvalue()
+                    super().close()
                     compile(script, "<colab-exec-stream>", "exec")
                     marker = '"expected_result_tag": "'
                     tag = script.split(marker, 1)[1].split('"', 1)[0]
@@ -276,8 +277,9 @@ class ColabTranscriberTests(unittest.TestCase):
             proc = FakePopen([])
 
             class CapturingStdin(StringIO):
-                def close(inner_self):
-                    tag = inner_self.getvalue().split('"expected_result_tag": "', 1)[1].split('"', 1)[0]
+                def close(self):
+                    tag = self.getvalue().split('"expected_result_tag": "', 1)[1].split('"', 1)[0]
+                    super().close()
                     proc.stdout = iter([
                         f'{_EVENT_PREFIX}{json.dumps({"event": "done", "ok": True, "result_sha256": tag})}\n',
                     ])
@@ -313,7 +315,7 @@ class ColabTranscriberTests(unittest.TestCase):
             if "usage" in command:
                 return subprocess.CompletedProcess(command, 0, self._usage_output(), "")
             if "status" in command:
-                return subprocess.CompletedProcess(command, 1, "", "not found")
+                return subprocess.CompletedProcess(command, 1, "", "[colab] Session 'kept-session' not found.")
             return subprocess.CompletedProcess(command, 0, "", "")
 
         colab_cfg = ColabConfig(
@@ -331,6 +333,17 @@ class ColabTranscriberTests(unittest.TestCase):
         self.assertTrue(any(cmd[:5] == ["new", "-s", "kept-session", "--gpu", "L4"] and "--high-mem" in cmd for cmd in commands))
         self.assertFalse(any(cmd[0] == "stop" for cmd in commands))
 
+    def test_failed_session_probe_never_allocates_a_duplicate(self):
+        config = ColabConfig(command=str(self.binary), session="busy")
+        with patch("devops.transcription.colab.subprocess.run", side_effect=[
+            subprocess.CompletedProcess(["usage"], 0, self._usage_output(), ""),
+            subprocess.CompletedProcess(["status"], 1, "", "connection reset"),
+        ]) as cli:
+            with ColabTranscriber(ModelConfig(), config) as runner:
+                with self.assertRaisesRegex(RuntimeError, "duplicate allocation"):
+                    runner.transcribe(self.media)
+            self.assertEqual([call.args[0][1] for call in cli.call_args_list], ["usage", "status"])
+
     def test_close_handles_unstarted_and_stop_failures_honestly(self):
         transcriber = ColabTranscriber(ModelConfig(), ColabConfig(command=str(self.binary)))
         self.assertIsNone(transcriber.close())
@@ -347,6 +360,12 @@ class ColabTranscriberTests(unittest.TestCase):
             manual._ensure_session()
             with self.assertRaisesRegex(RuntimeError, "Failed to stop Google Colab session"):
                 manual.close()
+            name = manual._session_name
+            self.assertIsNotNone(name)
+            with patch("devops.transcription.colab.subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as cli:
+                manual.close()
+                self.assertIsNone(manual._session_name)
+                self.assertEqual(cli.call_args.args[0][1:], ["stop", "-s", name])
 
             with self.assertRaisesRegex(ValueError, "boom"):
                 with ColabTranscriber(ModelConfig(), ColabConfig(command=str(self.binary))) as active:
@@ -383,12 +402,17 @@ class ColabTranscriberTests(unittest.TestCase):
 
         empty = self.root / "empty.wav"
         empty.write_bytes(b"")
-        with patch(
-            "devops.transcription.colab.subprocess.run",
-            return_value=subprocess.CompletedProcess(["colab"], 0, self._usage_output(), ""),
-        ):
+        with patch("devops.transcription.colab.subprocess.run") as cli:
             with self.assertRaisesRegex(ValueError, "empty"):
                 transcriber.transcribe(empty)
+            with self.assertRaisesRegex(ValueError, "empty"):
+                transcriber._upload_media("session", empty, "/content/job")
+            cli.assert_not_called()
+
+        def fake_run(command, **kwargs):
+            if "shutil.rmtree(" in (kwargs.get("input") or ""):
+                return subprocess.CompletedProcess(command, 1, "", "cleanup unavailable")
+            return subprocess.CompletedProcess(command, 0, self._usage_output(), "")
 
         for event_payload, expected_message in [
             ({"event": "done", "ok": False, "error": "CUDA out of memory"}, "CUDA out of memory"),
@@ -396,18 +420,19 @@ class ColabTranscriberTests(unittest.TestCase):
         ]:
             with self.subTest(expected_message=expected_message):
                 with (
-                    patch(
-                        "devops.transcription.colab.subprocess.run",
-                        return_value=subprocess.CompletedProcess(["colab"], 0, self._usage_output(), ""),
-                    ),
+                    patch("devops.transcription.colab.subprocess.run", side_effect=fake_run),
+                    self.assertLogs("devops.transcription.colab", level="WARNING") as logs,
                     patch(
                         "devops.transcription.colab.subprocess.Popen",
                         return_value=FakePopen([f"{_EVENT_PREFIX}{json.dumps(event_payload)}\n"]),
                     ),
                 ):
-                    runner = ColabTranscriber(ModelConfig(), ColabConfig(command=str(self.binary)))
-                    with self.assertRaisesRegex(RuntimeError, expected_message):
+                    with (
+                        self.assertRaisesRegex(RuntimeError, expected_message),
+                        ColabTranscriber(ModelConfig(), ColabConfig(command=str(self.binary))) as runner,
+                    ):
                         runner.transcribe(self.media)
+                self.assertIn("Could not verify cleanup", logs.output[-1])
 
     def test_quota_guard_blocks_unparseable_low_balance_and_budget_overrun(self):
         with patch(
@@ -429,7 +454,11 @@ class ColabTranscriberTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "below the required reserve"):
                 runner._ensure_session()
 
-        balances = iter([self._usage_output(balance=50.0), self._usage_output(balance=39.0)])
+        balances = iter([
+            self._usage_output(balance=50.0, rate=0, assignments=0),
+            self._usage_output(balance=50.0),
+            self._usage_output(balance=39.0),
+        ])
         stopped: list[list[str]] = []
 
         def spend_run(command, **kwargs):
@@ -448,6 +477,95 @@ class ColabTranscriberTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "reached the per-run cap"):
                 runner._enforce_quota_budget()
         self.assertEqual(len(stopped), 1)
+
+    def test_quota_at_exact_reserve_or_out_of_range_never_allocates(self):
+        for usage, reason in [
+            (self._usage_output(balance=5.0), "at or below"),
+            (self._usage_output().replace("200.00", "9" * 400), "Invalid Colab balance"),
+        ]:
+            with self.subTest(reason=reason), patch(
+                "devops.transcription.colab.subprocess.run",
+                return_value=subprocess.CompletedProcess(["usage"], 0, usage, ""),
+            ) as cli:
+                runner = ColabTranscriber(ModelConfig(), ColabConfig(command=str(self.binary)))
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    runner.transcribe(self.media)
+                self.assertEqual([call.args[0][1] for call in cli.call_args_list], ["usage"])
+
+    def test_post_allocation_quota_failures_stop_even_a_requested_kept_session(self):
+        for usage, reason in [
+            ("unknown", "Unable to parse"),
+            (self._usage_output(rate=0), "consumption rate"),
+            (self._usage_output(assignments=0), "consumption rate"),
+            (self._usage_output(balance=5.01), "safe session teardown"),
+            (subprocess.TimeoutExpired("usage", 30), "Timed out verifying"),
+        ]:
+            with self.subTest(reason=reason), patch("devops.transcription.colab.subprocess.run", side_effect=[
+                subprocess.CompletedProcess(["usage"], 0, self._usage_output(balance=6, rate=0, assignments=0), ""),
+                subprocess.CompletedProcess(["new"], 0, "READY", ""),
+                usage if isinstance(usage, Exception) else subprocess.CompletedProcess(["usage"], 0, usage, ""),
+                subprocess.CompletedProcess(["stop"], 0, "", ""),
+            ]) as cli:
+                config = ColabConfig(command=str(self.binary), keep_session=True)
+                with ColabTranscriber(ModelConfig(), config) as runner:
+                    with self.assertRaisesRegex(RuntimeError, reason):
+                        runner.transcribe(self.media)
+                    self.assertIsNone(runner._session_name)
+                calls = [call.args[0][1:] for call in cli.call_args_list]
+                self.assertEqual([args[0] for args in calls], ["usage", "new", "usage", "stop"])
+                self.assertEqual(calls[-1], ["stop", "-s", calls[1][2]])
+
+    def test_spending_deadline_stops_owned_session_during_upload_and_rejects_late_results(self):
+        commands = []
+
+        def fake_run(command, **kwargs):
+            action = command[1]
+            commands.append(action)
+            if action == "usage":
+                return subprocess.CompletedProcess(command, 0, self._usage_output(balance=6.0, rate=2.0), "")
+            if action == "upload" and "jobs/" in command[-1]:
+                seconds, expire = timer.call_args.args
+                self.assertGreater(seconds, 1700.0)
+                self.assertLess(seconds, 1800.0)
+                expire(*timer.call_args.kwargs["args"])
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        config = ColabConfig(command=str(self.binary), keep_session=True)
+        with (
+            patch("devops.transcription.colab.Timer") as timer,
+            patch("devops.transcription.colab.subprocess.run", side_effect=fake_run),
+            self.assertLogs("devops.transcription.colab", level="WARNING") as logs,
+            ColabTranscriber(ModelConfig(), config) as runner,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "spending deadline"):
+                runner.transcribe(self.media)
+            with self.assertRaisesRegex(RuntimeError, "spending deadline"):
+                runner._run_cli(["download"])
+        self.assertIn("spending deadline", logs.output[0])
+        self.assertEqual(commands[-2:], ["upload", "stop"])
+        self.assertEqual(commands.count("stop"), 1)
+        self.assertNotIn("download", commands)
+        timer.return_value.start.assert_called_once()
+        timer.return_value.join.assert_called_once()
+
+    def test_deadline_stop_timeout_is_reported_and_retried_on_exit(self):
+        config = ColabConfig(command=str(self.binary), keep_session=True)
+        with (
+            patch("devops.transcription.colab.Timer") as timer,
+            patch("devops.transcription.colab.subprocess.run", side_effect=[
+                subprocess.CompletedProcess(["usage"], 0, self._usage_output(), ""),
+                subprocess.CompletedProcess(["new"], 0, "READY", ""),
+                subprocess.CompletedProcess(["usage"], 0, self._usage_output(), ""),
+                subprocess.TimeoutExpired("stop", 30),
+                subprocess.CompletedProcess(["stop"], 0, "", ""),
+            ]) as cli,
+            self.assertLogs("devops.transcription.colab", level="WARNING") as logs,
+        ):
+            with ColabTranscriber(ModelConfig(), config) as runner:
+                name = runner._ensure_session()
+                timer.call_args.args[1](*timer.call_args.kwargs["args"])
+            self.assertIn(f"colab stop -s {name}", logs.output[-1])
+            self.assertEqual([call.args[0][1:] for call in cli.call_args_list[-2:]], [["stop", "-s", name]] * 2)
 
     def test_stream_cli_without_stdin_and_payload_validation(self):
         with patch("devops.transcription.colab.subprocess.Popen", return_value=FakePopen(["ok\n"])) as popen:

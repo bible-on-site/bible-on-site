@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+from threading import Timer
 import time
 from uuid import uuid4
 
@@ -24,6 +25,7 @@ SUPPORTED_COLAB_AUTH = frozenset({"oauth2", "adc"})
 DEFAULT_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
 DEFAULT_MIN_COMPUTE_UNITS = 5.0
 DEFAULT_MAX_COMPUTE_UNITS_SPEND = 20.0
+_STOP_HEADROOM_SECONDS = 30.0
 _SESSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _BALANCE_PATTERN = re.compile(r"^Current balance:\s*([0-9]+(?:\.[0-9]+)?)\s*compute units$", re.MULTILINE)
 _RATE_PATTERN = re.compile(r"^Usage rate:\s*([0-9]+(?:\.[0-9]+)?)/hr$", re.MULTILINE)
@@ -109,7 +111,6 @@ def main() -> int:
             if transcriber is None:
                 transcriber = LocalTranscriber(config)
             else:
-                transcriber._model = transcriber._model
                 transcriber.config = config
             capture_diagnostics = bool(request.get("capture_diagnostics"))
             original_transcribe = None
@@ -314,6 +315,8 @@ class ColabTranscriber:
         self._bootstrapped = False
         self._initial_balance: float | None = None
         self._allocated_at: float | None = None
+        self._budget_timer: Timer | None = None
+        self._budget_expired = False
 
     def __enter__(self) -> "ColabTranscriber":
         """Support deterministic VM teardown across single and batch runs."""
@@ -334,6 +337,11 @@ class ColabTranscriber:
             prefix.extend(["--config", self.colab.cli_config])
         return prefix
 
+    def _require_budget(self, action: str) -> None:
+        """Never start or accept results from jobs that crossed the stop deadline."""
+        if self._budget_expired and action != "stop":
+            raise RuntimeError("Colab compute-unit guard stopped execution at the spending deadline.")
+
     def _run_cli(
         self,
         arguments: list[str],
@@ -343,6 +351,7 @@ class ColabTranscriber:
         on_stdout_line: Callable[[str], None] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """Invoke google-colab-cli with UTF-8 mode and non-interactive stdin."""
+        self._require_budget(arguments[0])
         command = [*self._cli_prefix(), *arguments]
         environment = {
             **os.environ,
@@ -360,10 +369,12 @@ class ColabTranscriber:
                 errors="replace",
                 env=environment,
                 check=False,
+                timeout=_STOP_HEADROOM_SECONDS if arguments[0] in {"usage", "stop"} else None,
             )
         else:
             completed = self._stream_cli(command, stdin_text=stdin_text, environment=environment,
                                          on_stdout_line=on_stdout_line)
+        self._require_budget(arguments[0])
         if check and completed.returncode != 0:
             combined = f"{completed.stderr}\n{completed.stdout}".strip()
             if (
@@ -392,7 +403,9 @@ class ColabTranscriber:
             command,
             stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            # The CLI can write enough progress diagnostics to fill a separate
+            # stderr pipe before the next stdout event arrives.
+            stderr=subprocess.STDOUT,
             text=True,
             encoding="utf-8",
             errors="replace",
@@ -406,12 +419,11 @@ class ColabTranscriber:
                 for line in process.stdout:
                     stdout_lines.append(line)
                     on_stdout_line(line.rstrip("\r\n"))
-            stderr_text = process.stderr.read() if process.stderr is not None else ""
             returncode = process.wait()
-        return subprocess.CompletedProcess(command, returncode, "".join(stdout_lines), stderr_text)
+        return subprocess.CompletedProcess(command, returncode, "".join(stdout_lines), "")
 
     def _check_usage(self) -> tuple[float, float, int]:
-        """Query included Colab compute-unit balance and active burn rate (fail-closed)."""
+        """Query the account's total Colab balance and active usage rate."""
         completed = self._run_cli(["usage"])
         text = completed.stdout
         balance_match = _BALANCE_PATTERN.search(text)
@@ -420,13 +432,41 @@ class ColabTranscriber:
         if balance_match is None or rate_match is None or assignments_match is None:
             raise RuntimeError(
                 "Unable to parse Google Colab compute-unit balance from 'colab usage'; "
-                "refusing to allocate or continue without verified included quota."
+                "refusing to allocate or continue without a verified balance."
             )
-        return float(balance_match.group(1)), float(rate_match.group(1)), int(assignments_match.group(1))
+        balance = float(balance_match.group(1))
+        rate = float(rate_match.group(1))
+        if not math.isfinite(balance) or not math.isfinite(rate):
+            raise RuntimeError("Invalid Colab balance or usage rate.")
+        return balance, rate, int(assignments_match.group(1))
+
+    def _cancel_budget_timer(self) -> None:
+        """Wait for any in-progress stop before resetting or releasing a session."""
+        if self._budget_timer is not None:
+            self._budget_timer.cancel()
+            self._budget_timer.join()
+            self._budget_timer = None
+
+    def _expire_budget(self, session_name: str) -> None:
+        """Stop an owned VM even during a long recording or stalled upload."""
+        self._budget_expired = True
+        _LOGGER.warning("Colab compute-unit spending deadline reached for '%s'", session_name)
+        if self._stop_session(session_name, suppress_errors=True):
+            self._created_session = False
 
     def _enforce_quota_budget(self) -> tuple[float, float]:
         """Block execution before Pro compute units can drop below the reserve or cap."""
-        balance, rate_hourly, _ = self._check_usage()
+        try:
+            return self._check_budget()
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            self.close(suppress_errors=True)
+            if isinstance(error, subprocess.TimeoutExpired):
+                raise RuntimeError("Timed out verifying the Colab compute-unit balance.") from error
+            raise
+
+    def _check_budget(self) -> tuple[float, float]:
+        """Estimate spend from both reported balance and elapsed GPU time."""
+        balance, rate_hourly, assignments = self._check_usage()
         if self._initial_balance is None:
             self._initial_balance = balance
         reported_spent = max(0.0, self._initial_balance - balance)
@@ -443,23 +483,41 @@ class ColabTranscriber:
             rate_hourly,
             estimated_spent,
         )
-        if effective_balance < self.colab.min_compute_units:
-            self.close(suppress_errors=True)
+        if effective_balance <= self.colab.min_compute_units:
             raise RuntimeError(
                 f"Colab compute-unit guard blocked execution: effective balance {effective_balance:.2f} CU "
-                f"is below the required reserve of {self.colab.min_compute_units:.2f} CU."
+                f"is at or below the required reserve of {self.colab.min_compute_units:.2f} CU."
             )
         if estimated_spent >= self.colab.max_compute_units_spend:
-            self.close(suppress_errors=True)
             raise RuntimeError(
                 f"Colab compute-unit guard blocked execution: estimated spend {estimated_spent:.2f} CU "
                 f"reached the per-run cap of {self.colab.max_compute_units_spend:.2f} CU."
             )
+        if self._session_name is not None:
+            if not assignments or not rate_hourly:
+                raise RuntimeError("Unable to verify an active Colab GPU consumption rate.")
+            # The CLI rounds CU balance and hourly rate to two decimal places.
+            # Leave room for rounding and for the stop request itself.
+            remaining = min(
+                effective_balance - self.colab.min_compute_units,
+                self.colab.max_compute_units_spend - estimated_spent,
+            )
+            seconds = (remaining - 0.01) * 3600 / (rate_hourly + 0.005) - _STOP_HEADROOM_SECONDS
+            if seconds <= 0:
+                raise RuntimeError("Insufficient Colab compute units for safe session teardown.")
+            self._cancel_budget_timer()
+            self._require_budget("usage")
+            if self._created_session:
+                timer = Timer(seconds, self._expire_budget, args=(self._session_name,))
+                timer.daemon = True
+                timer.start()
+                self._budget_timer = timer
         return balance, rate_hourly
 
     def _ensure_session(self) -> str:
         """Attach to an existing named session or allocate a new GPU session."""
         if self._session_name is not None:
+            self._enforce_quota_budget()
             return self._session_name
         self._enforce_quota_budget()
         if self.colab.session is not None:
@@ -469,7 +527,10 @@ class ColabTranscriber:
                 self._session_name = self.colab.session
                 self._created_session = False
                 self._allocated_at = time.monotonic()
+                self._enforce_quota_budget()
                 return self._session_name
+            if f"Session '{self.colab.session}' not found." not in probe.stderr:
+                raise RuntimeError("Could not verify the named Colab session. Refusing a duplicate allocation.")
             session_name = self.colab.session
         else:
             session_name = f"transcription-{uuid4().hex[:8]}"
@@ -478,10 +539,11 @@ class ColabTranscriber:
         if self.colab.high_mem:
             new_args.append("--high-mem")
         _LOGGER.info("Allocating Google Colab %s GPU session '%s'", self.colab.gpu, session_name)
+        self._allocated_at = time.monotonic()
         self._run_cli(new_args)
         self._session_name = session_name
         self._created_session = True
-        self._allocated_at = time.monotonic()
+        self._enforce_quota_budget()
         return session_name
 
     def _bootstrap_remote(self, session_name: str) -> None:
@@ -587,7 +649,7 @@ class ColabTranscriber:
         """Validate and convert a downloaded worker payload into a Transcript."""
         try:
             payload = json.loads(gzip.decompress(raw_gzip).decode("utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        except (OSError, EOFError, UnicodeDecodeError, json.JSONDecodeError) as error:
             raise RuntimeError("Downloaded Colab transcription result is corrupt or unreadable.") from error
         if not isinstance(payload, dict):
             raise RuntimeError("Downloaded Colab transcription result has an invalid top-level type.")
@@ -641,10 +703,9 @@ class ColabTranscriber:
         """Upload one local snapshot to Colab, run pinned inference and clean up."""
         if not path.is_file():
             raise ValueError("Recording snapshot must be an existing file.")
-        had_session = self._session_name is not None
+        if not path.stat().st_size:
+            raise ValueError("The source media file is empty.")
         session_name = self._ensure_session()
-        if had_session:
-            self._enforce_quota_budget()
         self._bootstrap_remote(session_name)
 
         job_id = f"job-{uuid4().hex}"
@@ -777,37 +838,47 @@ class ColabTranscriber:
         finally:
             cleanup_script = (
                 "import shutil\n"
-                f"shutil.rmtree({remote_job_dir!r}, ignore_errors=True)\n"
+                f"shutil.rmtree({remote_job_dir!r})\n"
             )
-            self._run_cli(
-                ["exec", "-s", session_name, "--timeout", "30"],
-                stdin_text=cleanup_script,
-                check=False,
-            )
+            if not self._budget_expired:
+                cleanup = self._run_cli(
+                    ["exec", "-s", session_name, "--timeout", "30"],
+                    stdin_text=cleanup_script,
+                    check=False,
+                )
+                if cleanup.returncode != 0:
+                    _LOGGER.warning("Could not verify cleanup of %s on Colab session '%s'", remote_job_dir, session_name)
+
+    def _stop_session(self, session_name: str, *, suppress_errors: bool) -> bool:
+        """Report stop failures explicitly so the session can still be stopped."""
+        _LOGGER.info("Stopping Google Colab session '%s'", session_name)
+        try:
+            completed = self._run_cli(["stop", "-s", session_name], check=False)
+            if completed.returncode == 0:
+                return True
+            detail = (completed.stderr or completed.stdout).strip() or f"exit code {completed.returncode}"
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            detail = str(error)
+        message = (
+            f"Failed to stop Google Colab session '{session_name}': {detail}. "
+            f"Run 'colab stop -s {session_name}' to avoid unused compute units."
+        )
+        if suppress_errors:
+            _LOGGER.warning("%s", message)
+            return False
+        raise RuntimeError(message)
 
     def close(self, *, suppress_errors: bool = False) -> None:
-        """Stop any Colab VM created by this transcriber unless keep_session is set."""
-        session_name = self._session_name
-        created = self._created_session
+        """Keep a newly created VM only after successful, in-budget execution."""
+        self._cancel_budget_timer()
+        if self._session_name is None:
+            return
+        if self._created_session and (not self.colab.keep_session or suppress_errors or self._budget_expired):
+            if not self._stop_session(self._session_name, suppress_errors=suppress_errors):
+                return
+        elif not self._budget_expired:
+            _LOGGER.info("Keeping Google Colab session '%s' active", self._session_name)
         self._session_name = None
         self._created_session = False
         self._bootstrapped = False
         self._allocated_at = None
-        if session_name is None:
-            return None
-        if not created or self.colab.keep_session:
-            _LOGGER.info("Keeping Google Colab session '%s' active", session_name)
-            return None
-        _LOGGER.info("Stopping Google Colab session '%s'", session_name)
-        completed = self._run_cli(["stop", "-s", session_name], check=False)
-        if completed.returncode != 0:
-            detail = (completed.stderr or completed.stdout).strip() or f"exit code {completed.returncode}"
-            message = (
-                f"Failed to stop Google Colab session '{session_name}': {detail}. "
-                f"Run 'colab stop -s {session_name}' to avoid unused compute units."
-            )
-            if suppress_errors:
-                _LOGGER.warning("%s", message)
-                return None
-            raise RuntimeError(message)
-        return None
