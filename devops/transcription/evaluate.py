@@ -12,6 +12,11 @@ from .text import comparison_text
 _COUNTS = ("substitutions", "insertions", "deletions")
 
 
+def _integer(value: object) -> bool:
+    """Reject JSON booleans even though Python considers them integers."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _rows(manifest: dict, section: str, field: str) -> list[dict]:
     """Read speech only, excluding speaker names, article markup and metadata."""
     block = manifest.get(section)
@@ -28,14 +33,14 @@ def _rows(manifest: dict, section: str, field: str) -> list[dict]:
 def _speech(manifest: dict) -> tuple[list[str], list[str]]:
     """Group consecutive speaker fragments by the original ASR segment index."""
     version = manifest.get("schema_version") if isinstance(manifest, dict) else None
-    if type(version) is not int or version != 1:
+    if not _integer(version) or version != 1:
         raise ValueError("Expected a schema_version 1 lesson manifest")
     raw = [row["text"] for row in _rows(manifest, "transcription", "segments")]
     parts: list[list[str]] = [[] for _ in raw]
     previous = 0
     for passage in _rows(manifest, "lesson", "passages"):
         index = passage.get("index")
-        if type(index) is not int or not previous <= index < len(raw):
+        if not _integer(index) or not previous <= index < len(raw):
             raise ValueError("Lesson passage indices must be in range and in segment order")
         parts[index].append(passage["text"])
         previous = index
@@ -51,7 +56,7 @@ def _ranges(reviewed: list, size: int) -> list[tuple[int, int, str]]:
         if not isinstance(row, dict) or not isinstance(row.get("text"), str):
             raise ValueError("Each review must contain start, stop and text")
         start, stop = row.get("start"), row.get("stop")
-        if type(start) is not int or type(stop) is not int or not 0 <= start < stop <= size:
+        if not _integer(start) or not _integer(stop) or not 0 <= start < stop <= size:
             raise ValueError("Expected integer segment indices with 0 <= start < stop <= segment count")
         reference = comparison_text(row["text"])
         if not reference:

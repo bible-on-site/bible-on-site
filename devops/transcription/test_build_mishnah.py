@@ -29,9 +29,9 @@ class BuildMishnahTests(unittest.TestCase):
         self.directory = Path(self.enterContext(TemporaryDirectory())) / "cache"
         self.output = self.directory / "mishnah.tsv"
         self.enterContext(patch("socket.create_connection", side_effect=AssertionError("External network disabled")))
-        self.connection = self.enterContext(patch.object(mishnah, "HTTPSConnection"))
-        self.client = self.connection.return_value
-        self.response = self.client.getresponse.return_value.__enter__.return_value
+        self.connection = self.enterContext(patch.object(mishnah, "HTTPSConnectionPool"))
+        self.client = self.connection.return_value.__enter__.return_value
+        self.response = self.client.request.return_value.__enter__.return_value
         self.response.status = 200
 
     def test_catalog_uses_only_the_pinned_edition_and_handles_unusual_titles(self):
@@ -48,9 +48,10 @@ class BuildMishnahTests(unittest.TestCase):
         self.client.request.assert_called_once_with(
             "GET", f"/Sefaria/Sefaria-Export-Archive/{mishnah.REVISION}/json/Mishnah/Seder%20Moed/"
                    "Mishnah%20Ta%27anit/Hebrew/Mishnah%2C%20ed.%20Romm%2C%20Vilna%201913.json",
+            redirect=False, retries=False, preload_content=False, decode_content=False,
         )
         self.response.read.assert_called_once_with(mishnah._MAX_BYTES + 1)
-        self.client.close.assert_called_once()
+        self.connection.return_value.__exit__.assert_called_once()
 
     def test_ignores_redirects_and_rejects_oversized_bodies(self):
         path = next(mishnah._paths())
@@ -63,7 +64,7 @@ class BuildMishnahTests(unittest.TestCase):
         self.response.read.return_value = b"x" * (mishnah._MAX_BYTES + 1)
         with self.assertRaisesRegex(ValueError, "Oversized"):
             mishnah._fetch(path)
-        self.assertEqual(self.client.close.call_count, 2)
+        self.assertEqual(self.connection.return_value.__exit__.call_count, 2)
 
     def test_sorted_archive_and_utf8_rows_are_reproducible(self):
         books = {

@@ -3,10 +3,8 @@
 import argparse
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 import hashlib
 import html
-from http.client import HTTPException, HTTPSConnection
 import json
 from pathlib import Path
 import re
@@ -14,6 +12,9 @@ import sys
 from tempfile import TemporaryDirectory
 import unicodedata
 from urllib.parse import quote
+
+from urllib3 import HTTPSConnectionPool
+from urllib3.exceptions import HTTPError
 
 from .text import configure_output, strip_direction_controls
 
@@ -49,9 +50,11 @@ def _paths() -> Iterator[str]:
 
 def _fetch(path: str) -> bytes:
     """Fetch only public archive data from the pinned host, without redirects."""
-    with closing(HTTPSConnection("raw.githubusercontent.com", timeout=30)) as client:
-        client.request("GET", f"/Sefaria/Sefaria-Export-Archive/{REVISION}/{quote(path)}")
-        with client.getresponse() as response:
+    with HTTPSConnectionPool("raw.githubusercontent.com", timeout=30) as client:
+        with client.request(
+            "GET", f"/Sefaria/Sefaria-Export-Archive/{REVISION}/{quote(path)}",
+            redirect=False, retries=False, preload_content=False, decode_content=False,
+        ) as response:
             if response.status != 200:
                 raise ValueError(f"Archive returned HTTP {response.status} for {path}")
             data = response.read(_MAX_BYTES + 1)
@@ -103,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         count = build(args.lesson_models)
-    except (OSError, ValueError, HTTPException) as error:
+    except (OSError, ValueError, HTTPError) as error:
         print(f"Could not build Mishnah references: {error}", file=sys.stderr)
         return 1
     print(f"Prepared mishnah.tsv with {count} entries.")
