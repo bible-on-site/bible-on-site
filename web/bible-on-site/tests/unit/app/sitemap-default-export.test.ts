@@ -48,7 +48,7 @@ const BUILD_LOADERS = [
 
 // Root, sections, 929 index/chapters, author index, pedia index/categories,
 // the /מועדים landing, and the Parasha and Tiqqun hubs with all 54 portions
-// each. No Masora URLs.
+// each, and the 46 special days of the latter. No Masora URLs.
 const STATIC_COUNT =
 	1 +
 	SITEMAP_SECTIONS.length +
@@ -59,7 +59,8 @@ const STATIC_COUNT =
 	Object.keys(CATEGORY_SLUGS).length +
 	1 +
 	55 +
-	55;
+	55 +
+	46;
 
 describe("sitemap build-time snapshot", () => {
 	beforeEach(() => {
@@ -98,7 +99,7 @@ describe("sitemap build-time snapshot", () => {
 		expect(urls.every((url) => new URL(url).origin === SITE_ORIGIN)).toBe(true);
 		expect(urls.filter((url) => url.includes("/פרשה"))).toHaveLength(55);
 		expect(urls.filter((url) => url.includes("/תיקון-קוראים"))).toHaveLength(
-			55,
+			55 + 46,
 		);
 		expect(
 			urls.some((url) =>

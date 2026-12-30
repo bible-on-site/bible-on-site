@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import {
+	getParashaOccasions,
 	getParashaUnitById,
 	getParashaUnitCount,
 	PARASHA_DIVISION,
@@ -128,7 +129,7 @@ export function generateParashaUnitEntries(
 	}));
 }
 
-/** The תיקון קוראים hub and its page per parasha. */
+/** The תיקון קוראים hub and its page per parasha and special day. */
 export function generateTiqqunEntries(
 	config: SitemapConfig,
 ): MetadataRoute.Sitemap {
@@ -137,6 +138,7 @@ export function generateTiqqunEntries(
 		...Array.from({ length: getParashaUnitCount() }, (_, index) =>
 			tiqqunHref(getParashaUnitById(index + 1).slug),
 		),
+		...getParashaOccasions().map(({ slug }) => tiqqunHref(slug)),
 	];
 	return paths.map((path) => ({
 		url: `${config.baseUrl}${path}`,

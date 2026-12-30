@@ -25,6 +25,12 @@ async function waitForChromeProcessExit(adb: AndroidAdb) {
 	}
 }
 
+/** Stop the test-owned browser and prove its renderers are gone before reuse. */
+export async function stopAndroidChrome(adb: AndroidAdb) {
+	await adb.shell("am", "force-stop", "com.android.chrome");
+	await waitForChromeProcessExit(adb);
+}
+
 /**
  * Configure Chrome as a debug app and launch its main activity. The launcher
  * returns after Activity Manager accepts the intent; callers that need a
@@ -40,8 +46,12 @@ export async function launchConfiguredAndroidChrome(adb: AndroidAdb) {
 	const alreadyConfigured =
 		configuredCommandLine.trim() === CHROME_COMMAND_LINE &&
 		debugApp.trim() === "com.android.chrome";
+	// A freshly booted emulator can still have its display asleep; dismissing the
+	// keyguard alone does not wake it, and Chrome may never reach interactive
+	// startup or expose its DevTools socket in that state.
+	await adb.shell("input", "keyevent", "KEYCODE_WAKEUP");
 	if (alreadyConfigured) {
-		await adb.shell("wm dismiss-keyguard");
+		await adb.shell("wm", "dismiss-keyguard");
 	} else {
 		// set-debug-app can kill Chrome asynchronously. Force-stop only after the
 		// persistent state is written, then prove the old process is gone before
@@ -49,8 +59,7 @@ export async function launchConfiguredAndroidChrome(adb: AndroidAdb) {
 		await adb.shell(
 			`wm dismiss-keyguard && am set-debug-app --persistent com.android.chrome && echo "${CHROME_COMMAND_LINE}" > ${CHROME_COMMAND_LINE_PATH} && chmod 755 ${CHROME_COMMAND_LINE_PATH}`,
 		);
-		await adb.shell("am", "force-stop", "com.android.chrome");
-		await waitForChromeProcessExit(adb);
+		await stopAndroidChrome(adb);
 	}
 	// A dataless start only brings an existing task forward. Cold launches use
 	// about:blank so Chrome does not first render the thumbnail-heavy NTP.

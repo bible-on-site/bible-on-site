@@ -1,5 +1,4 @@
 import type { Graph, Thing } from "schema-dts";
-import type { ReadingUnit } from "../reading/contract";
 import { TIQQUN_LABEL, TIQQUN_ROOT, tiqqunHref } from "../tiqqun";
 import {
 	absUrl,
@@ -19,18 +18,18 @@ export const TIQQUN_ALTERNATE_NAMES = [
 
 const TIQQUN_WORK_ID = nodeId(TIQQUN_ROOT, "tiqqun");
 
-/** Structured data of the hub, or of one parasha when `unit` is given. */
+/** Structured data of the hub, or of one parasha or special day. */
 export function buildTiqqunGraph(
 	description: string,
-	unit?: ReadingUnit,
+	reading?: { slug: string; name: string },
 ): Graph {
-	const path = unit ? tiqqunHref(unit.slug) : TIQQUN_ROOT;
-	const name = unit ? `${TIQQUN_LABEL} לפרשת ${unit.heading}` : TIQQUN_LABEL;
+	const path = reading ? tiqqunHref(reading.slug) : TIQQUN_ROOT;
+	const name = reading ? `${TIQQUN_LABEL} - ${reading.name}` : TIQQUN_LABEL;
 	const breadcrumb = breadcrumbNode(
 		[
 			{ name: "בית", path: "/" },
 			{ name: TIQQUN_LABEL, path: TIQQUN_ROOT },
-			...(unit ? [{ name: `פרשת ${unit.heading}`, path }] : []),
+			...(reading ? [{ name: reading.name, path }] : []),
 		],
 		path,
 	);
@@ -45,7 +44,7 @@ export function buildTiqqunGraph(
 		publisher: { "@id": ORG_ID },
 	};
 	const page = {
-		"@type": unit ? "WebPage" : "CollectionPage",
+		"@type": reading ? "WebPage" : "CollectionPage",
 		"@id": nodeId(path, "webpage"),
 		url: absUrl(path),
 		name,
