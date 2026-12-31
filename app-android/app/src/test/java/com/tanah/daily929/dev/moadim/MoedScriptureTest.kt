@@ -100,7 +100,7 @@ class MoedScriptureTest {
         )
         assertEquals(
             "א  כתיב (קְרִי: קרי) המשך",
-            MoedReadingRow.Verse(pasuk).displayText(DivineNameMaskingOptions.DISABLED),
+            MoedReadingRow.Verse(pasuk).displayText(DivineNameMaskingOptions.DISABLED).text,
         )
     }
 
@@ -117,10 +117,10 @@ class MoedScriptureTest {
             ),
         )
         val row = MoedReadingRow.Verse(pasuk)
-        assertEquals("א  ד' (קְרִי: א-להים)", row.displayText(preferences.divineNameMaskingOptions()))
+        assertEquals("א  ד' (קְרִי: א-להים)", row.displayText(preferences.divineNameMaskingOptions()).text)
 
         preferences.divineNameMaskingEnabled = false
-        assertEquals("א  יהוה (קְרִי: אלהים)", row.displayText(preferences.divineNameMaskingOptions()))
+        assertEquals("א  יהוה (קְרִי: אלהים)", row.displayText(preferences.divineNameMaskingOptions()).text)
     }
 
     private companion object {

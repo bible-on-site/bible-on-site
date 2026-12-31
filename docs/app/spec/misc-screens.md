@@ -29,10 +29,13 @@ Evidence: `Pages/DonationsPage.xaml`.
 
 Static appeal page. Normative copy themes: development/maintenance cost,
 **no ads**, income is dedicated to the project, and the option to dedicate
-learning for occasions (לעילוי נשמה, רפואה, זיווג…). Actions: `צור קשר`
-(navigates to contact) and `למתן תרומה` (opens the external donation
-target in the browser) + `תודה רבה על תמיכתכם!` closer. The exact donation
-URL is configuration, not a contract — see gaps.
+learning for occasions (לעילוי נשמה, רפואה, זיווג…). The single action is
+`צור קשר`, navigating to contact — `למתן תרומה` is the plain-text
+completion of the same sentence, not a separate target — plus the
+`תודה רבה על תמיכתכם!` closer. Donations are arranged through contact on
+every surface: no external donation target exists anywhere in the product
+ecosystem, and the website's `/donation` route scrolls to contact by the
+same design.
 
 ## 3. Terms of service (תנאי שימוש)
 
@@ -102,8 +105,8 @@ Evidence: `Pages/SupportPreferencesPage.xaml`.
 
 - AC-1: Every contact channel invokes the correct external app or browser
   target.
-- AC-2: The donation appeal renders fully offline; the donate action opens
-  the browser.
+- AC-2: The donation appeal renders fully offline; the donate action
+  navigates to contact inside the app.
 - AC-3: Bulletin join buttons hit the first-party `/bulletin/{channel}/join`
   routes — never a hardcoded invite.
 - AC-4: The privacy copy claims match actual behavior (no ads, no ad-id,
@@ -118,8 +121,6 @@ Evidence: `Pages/SupportPreferencesPage.xaml`.
 
 ## Gaps
 
-- Exact donation URL configuration lives outside the app binary contract
-  (website-side).
 - The full legal text of the terms is content, versioned in the XAML — not
   transcribed here beyond the privacy substance.
 - Log export file format/contents are diagnostic implementation detail.

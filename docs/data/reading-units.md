@@ -12,6 +12,11 @@ replace canonical pesukim.
 | מסורה על הפרק | `/מסורה` | Masoretic parasha (ptuha/stuma)    | Implemented         |
 | פרשה על הפרק  | `/פרשה`  | Synagogue Torah parasha + Haftarah | Implemented (#2108) |
 
+Two Torah-only boundary layers sit on the same coordinates without being
+divisions: the aliyot ([aliyah-sources.md](aliyah-sources.md)) and the rows
+and columns of a Torah scroll, which back the `/תיקון-קוראים` view of each
+parasha ([torah-scroll-layout.md](torah-scroll-layout.md)).
+
 ## Contract types
 
 Canonical website source: `web/bible-on-site/src/lib/reading/contract.ts`
@@ -134,9 +139,11 @@ consumers resolve identical units:
   "ספרדים, אשכנזים ותימנים"). Customs are **never flattened** into one
   reading; each variant keeps its own ordered ranges — including
   multi-range readings, perek/sefer jumps, and intentional repeats.
-- `occasions` and `joinedReadings` in the JSON are reference data for
-  the landing page, not reading units — they are not exported to the
-  reading-unit tables.
+- `occasions` and `joinedReadings` in the JSON are not reading units and
+  are not exported to the reading-unit tables. `occasions` back the
+  landing page and the special-day pages of `/תיקון-קוראים`, with their
+  Torah readings in `parasha-aliyot.json`
+  ([aliyah-sources.md](aliyah-sources.md)).
 
 ## Aliyah boundary layer (#2519)
 

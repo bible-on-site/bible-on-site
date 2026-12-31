@@ -135,7 +135,7 @@ it("keeps name preferences reactive without subscribing ordinary citation words"
 		),
 	);
 	expect(container.querySelector(".citation")).toBe(citation);
-	expect(citation).toHaveTextContent("בָּא־אָב שם שד-י (שד-י)");
+	expect(citation).toHaveTextContent("בָּא־אָב שם שד-י (שַׁדַּ-י)");
 	expect(container.querySelector("strong")).toHaveTextContent("אָב שם");
 	expect(subscribe).toHaveBeenCalledTimes(3);
 });

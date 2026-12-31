@@ -30,6 +30,7 @@ public class TikkunFlowViewTests
         public TikkunFlowView View { get; }
         public Mock<ICanvas> Canvas { get; } = new();
         public List<(string Text, float Size)> Shapes { get; } = [];
+        public List<(string Text, string Mask)> FeatureMasks { get; } = [];
         public Dictionary<(string, float), TikkunGlyphRun> Runs { get; } = [];
         private readonly List<Paint> _paint = [];
 
@@ -41,10 +42,11 @@ public class TikkunFlowViewTests
             var provider = new Mock<IDispatcherProvider>();
             provider.Setup(p => p.GetForCurrentThread()).Returns(dispatcher.Object);
             DispatcherProvider.SetCurrent(provider.Object);
-            View = new TikkunFlowView((word, size, spacing) =>
+            View = new TikkunFlowView((word, size, spacing, mask) =>
             {
                 Shapes.Add((word, size));
-                var run = TikkunFont.Shape(word, size, spacing);
+                FeatureMasks.Add((word, mask));
+                var run = TikkunFont.Shape(word, size, spacing, mask);
                 Runs[(word, size)] = run;
                 return run;
             });
@@ -77,6 +79,23 @@ public class TikkunFlowViewTests
         }
 
         public void Dispose() => DispatcherProvider.SetCurrent(null);
+    }
+
+    [Fact]
+    public void identical_unicode_with_different_reading_features_is_reshaped_and_reused_on_repaint()
+    {
+        const string word = "הַשְּׁבִיעִ֗ת";
+        using var rig = new Rig(word);
+        rig.Draw();
+        var pasuk = PasukOf(4, word);
+        pasuk.PerekId = 115;
+        pasuk.SegmentIndexOffset = 1;
+        rig.View.Pasukim = [pasuk];
+        rig.Draw().Should().Contain(p => p.Text == word && p.IsMark);
+        rig.View.HideMarks = true;
+        rig.Draw().Should().NotContain(p => p.IsMark);
+        rig.FeatureMasks.Where(f => f.Text == word).Select(f => f.Mask)
+            .Should().Equal(string.Empty, "003333".PadRight(word.Length, '0'));
     }
 
     [Fact]

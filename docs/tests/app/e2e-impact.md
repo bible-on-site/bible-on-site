@@ -206,11 +206,12 @@ shard artifact, then:
    assignment. Detailed file-to-test reasons stay in the full selection
    manifest; shard assignments carry only case ids and shard provenance so the
    size-constrained matrix control plane stays compact. The iOS planner passes
-   `--fleet-width 1` pending the fleet-width experiment, with the measured incident
-   acquisition latency/failure and runtime-inflation inputs; Android keeps the
-   uncosted capacity rule. The xcode27-fleet execution-serialization gate was
-   retired after the 2026-12-29 canary showed three concurrent acquisitions
-   succeeding inside ten minutes.
+   `--fleet-width 3` with post-ungate acquisition inputs (8-minute latency,
+   10% runnerless-failure pad): the 2026-12-29 canary ran three concurrent
+   xcode-27 acquisitions to success inside ten minutes with zero runnerless
+   deaths, replacing the incident-window pricing that serialized at width 1.
+   Android keeps the uncosted capacity rule. The xcode27-fleet
+   execution-serialization gate was retired after that same canary.
 2. **baseline-download** — fetches the newest
    `app-mobile-e2e-coverage.master.<platform>` artifact through the REST API
    (`actions: read`). Absent baselines are reported, not fatal — the iOS

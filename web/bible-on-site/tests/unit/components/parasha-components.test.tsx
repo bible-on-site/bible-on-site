@@ -229,7 +229,7 @@ describe("ParashaLanding", () => {
 			).toBeInTheDocument();
 		}
 		expect(screen.queryByRole("heading", { name: /נביאים/ })).toBeNull();
-		expect(screen.getAllByRole("link")).toHaveLength(54);
+		expect(screen.getAllByRole("link")).toHaveLength(54 + 24);
 		expect(screen.getByRole("link", { name: /פרשת בראשית/ })).toHaveAttribute(
 			"href",
 			"/פרשה/בראשית",
@@ -251,7 +251,11 @@ describe("ParashaLanding", () => {
 			}),
 		).toBeInTheDocument();
 		expect(screen.getByText("שבת ראש חודש")).toBeInTheDocument();
-		expect(screen.getByText("שבועות")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "שבועות" })).toHaveAttribute(
+			"href",
+			"/תיקון-קוראים/שבועות",
+		);
+		expect(screen.queryByRole("link", { name: "פורים" })).toBeNull();
 	});
 });
 

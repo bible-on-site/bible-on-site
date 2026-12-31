@@ -6,6 +6,14 @@ const BENCHMARK_OUTPUT_DIR = resolve(
 	".playwright-report/perf/bencher",
 );
 const BENCHMARK_OUTPUT_FILE = resolve(BENCHMARK_OUTPUT_DIR, "benchmark.json");
+const PERUSH_READS = "api/tanah/perush-reads";
+// Exercise the reader's read-only commentary handler. GET returns 405.
+const PERUSH_REQUEST = {
+	method: "POST",
+	redirect: "error",
+	headers: { "Content-Type": "application/json" },
+	body: JSON.stringify({ read: "notes", perekId: 1, perushIds: [1] }),
+};
 
 // Routes to warm up before exercising a dev server. Every dynamic route
 // pattern gets one sequential hit so its static-paths resolution finishes
@@ -22,8 +30,7 @@ const WARMUP_ROUTES = [
 	// Search results are loaded by a separate route handler after the page's
 	// first interaction. Compile that handler before the search tests submit.
 	`api/search?q=${encodeURIComponent("בראשית")}&limit=10&type=perek`,
-	// The reader's commentary panel reads from its own route handler.
-	"api/tanah/perush-reads",
+	PERUSH_READS,
 	"929",
 	"929/1",
 	"929/188",
@@ -40,6 +47,8 @@ const WARMUP_ROUTES = [
 	"search?type=perek",
 	`${encodeURIComponent("מסורה")}/1`,
 	`${encodeURIComponent("פרשה")}/${encodeURIComponent("בראשית")}`,
+	encodeURIComponent("תיקון-קוראים"),
+	`${encodeURIComponent("תיקון-קוראים")}/${encodeURIComponent("נח")}`,
 	// The moadim detail's first dev-server hit resolves generateStaticParams
 	// and reads the catalogue before rendering. Resolve both before parallel
 	// workers instead of letting that first hit queue behind their work.
@@ -56,20 +65,27 @@ const WARMUP_ROUTES = [
  * Warm up the server by making requests to key routes.
  * This keeps dev-server compilation and dynamic-route resolution out of the
  * unchanged per-test interaction budget.
- * @param {string | undefined} baseURL configured server URL (per-worktree port)
- * @param {string | undefined} webServerCommand resolved server command
+ * @param {import('@playwright/test').FullConfig} config
  */
-async function warmUpServer(baseURL, webServerCommand) {
+async function warmUpServer(config) {
 	// Production standalone suites warm or measure their routes deliberately.
 	// Only dev-server runs pay Next's per-route cold compilation in tests.
-	if (webServerCommand?.includes("--standalone")) {
+	if (config.webServer?.command?.includes("--standalone")) {
 		return;
 	}
+	const baseURL = config.projects?.[0]?.use?.baseURL;
 	if (!baseURL) {
 		console.warn("[global-setup] No baseURL configured, skipping warmup");
 		return;
 	}
 
+	// webServerUrl fixes the host. Only the isolated checkout port varies.
+	const configured = new URL(baseURL);
+	const server = new URL("http://127.0.0.1/");
+	server.port = configured.port;
+	if (configured.origin !== server.origin) {
+		throw new Error("Expected the local Playwright dev server");
+	}
 	console.log("[global-setup] Warming up dev-server routes...");
 
 	// Wait for server to be ready
@@ -78,7 +94,7 @@ async function warmUpServer(baseURL, webServerCommand) {
 
 	for (let i = 0; i < maxRetries; i++) {
 		try {
-			const response = await fetch(`${baseURL}/`);
+			const response = await fetch(server, { redirect: "manual" });
 			if (response.ok) {
 				break;
 			}
@@ -97,7 +113,11 @@ async function warmUpServer(baseURL, webServerCommand) {
 	// Warm up each route sequentially to avoid overwhelming the dev server
 	for (const route of WARMUP_ROUTES) {
 		try {
-			const response = await fetch(`${baseURL}/${route}`);
+			// The /929 GET intentionally redirects to today's chapter.
+			const response = await fetch(
+				new URL(route, server),
+				route === PERUSH_READS ? PERUSH_REQUEST : undefined,
+			);
 			if (response.ok) {
 				// Consume the response body to ensure full page generation
 				await response.text();
@@ -125,8 +145,5 @@ module.exports = async function globalSetup(config) {
 	writeFileSync(BENCHMARK_OUTPUT_FILE, "{}", "utf8");
 
 	// Warm dev-server routes outside the measured interaction budget
-	await warmUpServer(
-		config.projects?.[0]?.use?.baseURL,
-		config.webServer?.command,
-	);
+	await warmUpServer(config);
 };

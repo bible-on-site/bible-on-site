@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Windows.UI.ViewManagement;
 using Point = Windows.Foundation.Point;
+using NativeSpan = Microsoft.UI.Xaml.Documents.Span;
 
 namespace BibleOnSite.Handlers;
 
@@ -63,14 +64,56 @@ public sealed class PasukTextLabelHandler : LabelHandler
         var scale = Settings.TextScaleFactor;
         block.CharacterSpacing = TextSpacing.ToWindows(label.CharacterSpacing,
             block.FontSize * (block.IsTextScaleFactorEnabled ? scale : 1));
-        if (label.FormattedText is not null)
+        if (label.FormattedText is { } formatted)
         {
-            foreach (var inline in block.Inlines)
+            for (var i = 0; i < block.Inlines.Count; i++)
             {
+                var inline = block.Inlines[i];
                 inline.CharacterSpacing = TextSpacing.ToWindows(label.CharacterSpacing,
                     inline.FontSize * (inline.IsTextScaleFactorEnabled ? scale : 1));
+                if (inline is Run run && i < formatted.Spans.Count &&
+                    formatted.Spans[i] is NiqqudSpan { Ranges: { } ranges } span && run.Text == span.Text)
+                {
+                    block.Inlines[i] = WithFeatures(run, ranges);
+                }
             }
         }
+    }
+
+    // Keep a single top-level inline per MAUI span for hit testing. Each
+    // native child inherits its containing word's typeface, ink and spacing.
+    private static NativeSpan WithFeatures(Run run, IReadOnlyList<NiqqudRange> ranges)
+    {
+        var group = new NativeSpan
+        {
+            FontFamily = run.FontFamily,
+            FontSize = run.FontSize,
+            FontWeight = run.FontWeight,
+            FontStyle = run.FontStyle,
+            Foreground = run.Foreground,
+            IsTextScaleFactorEnabled = run.IsTextScaleFactorEnabled,
+            CharacterSpacing = run.CharacterSpacing,
+            TextDecorations = run.TextDecorations
+        };
+        var offset = 0;
+        foreach (var range in ranges)
+        {
+            if (offset < range.Start)
+            {
+                group.Inlines.Add(new Run { Text = run.Text[offset..range.Start] });
+            }
+            var letter = new Run { Text = run.Text.Substring(range.Start, range.Length) };
+            Typography.SetStylisticSet4(letter, range.Features.HasFlag(NiqqudFeatures.ShevaNa));
+            Typography.SetStylisticSet5(letter, range.Features.HasFlag(NiqqudFeatures.DageshHazak));
+            Typography.SetStylisticSet6(letter, range.Features.HasFlag(NiqqudFeatures.PashtaPair));
+            group.Inlines.Add(letter);
+            offset = range.Start + range.Length;
+        }
+        if (offset < run.Text.Length)
+        {
+            group.Inlines.Add(new Run { Text = run.Text[offset..] });
+        }
+        return group;
     }
 
     private void ApplyJustification()
@@ -138,7 +181,7 @@ public sealed class PasukTextLabelHandler : LabelHandler
         for (var index = 0; index < Math.Min(formatted.Spans.Count, textBlock.Inlines.Count); index++)
         {
             if (PasukTextLabel.GetWordTap(formatted.Spans[index]) is { } tap &&
-                textBlock.Inlines[index] is Run run && IsOverRun(run, position))
+                IsOverWord(textBlock.Inlines[index], position))
             {
                 e.Handled = true;
                 tap.SendTapped(label);
@@ -146,6 +189,13 @@ public sealed class PasukTextLabelHandler : LabelHandler
             }
         }
     }
+
+    private static bool IsOverWord(Inline inline, Point position) => inline switch
+    {
+        Run run => IsOverRun(run, position),
+        NativeSpan group => group.Inlines.OfType<Run>().Any(child => IsOverRun(child, position)),
+        _ => false
+    };
 
     private static bool IsOverRun(Run run, Point position)
     {

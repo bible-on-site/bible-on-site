@@ -14,6 +14,7 @@ import {
 } from "@/data/parasha/parasha-units";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
+import { tiqqunHref } from "@/lib/tiqqun";
 import styles from "./page.module.css";
 
 const TORAH_SEFER_NAMES = ["בראשית", "שמות", "ויקרא", "במדבר", "דברים"];
@@ -41,7 +42,9 @@ export default function ParashaLanding() {
 	const torahSefarim = sefarim.filter((sefer) =>
 		TORAH_SEFER_NAMES.includes(sefer.name),
 	);
-	const occasions = getParashaOccasions();
+	const occasions = getParashaOccasions().filter(
+		({ haftarot }) => haftarot.length > 0,
+	);
 
 	return (
 		<main className={styles.container}>
@@ -101,7 +104,9 @@ export default function ParashaLanding() {
 				<ul className={styles.occasionList}>
 					{occasions.map((occasion) => (
 						<li key={occasion.name} className={styles.occasionItem}>
-							<h3 className={styles.occasionName}>{occasion.name}</h3>
+							<h3 className={styles.occasionName}>
+								<Link href={tiqqunHref(occasion.slug)}>{occasion.name}</Link>
+							</h3>
 							{occasion.haftarot.map((haftara) => (
 								<p key={haftara.id} className={styles.occasionRef}>
 									<span className={styles.occasionCustom}>

@@ -188,7 +188,10 @@ private fun ParashaReaderBody(
     } else {
         LazyColumn(
             state = listState,
-            modifier = modifier.fillMaxWidth().divisionReaderSwipe(callbacks.unitActions),
+            modifier = modifier
+                .fillMaxWidth()
+                .automationResourceId("ParashaReaderRowsList")
+                .divisionReaderSwipe(callbacks.unitActions),
             contentPadding = PaddingValues(
                 horizontal = CONTENT_PADDING_DP.dp,
                 vertical = 12.dp,
@@ -374,7 +377,7 @@ private const val COPY_PREV_PARASHA = "הקודמת"
 private const val COPY_NEXT_PARASHA = "הבאה"
 private const val COPY_ALIYAH_ROW_LABEL = "עליות"
 private const val COPY_HAFTARA_ROW_LABEL = "הפטרה"
-private const val CAPSULE_CLEARANCE_DP = 68
+private const val CAPSULE_CLEARANCE_DP = 84
 private const val HEADER_PADDING_DP = 12
 private const val CONTENT_PADDING_DP = 16
 private const val BASE_PASUK_SP = 20.0

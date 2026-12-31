@@ -16,14 +16,16 @@ detekt = "2.0.0-alpha.8"
 # closure per docs/app/android-firebase-continuity.md section 4. firebase-auth
 # must never move to 23.2.1+ inside this slice — the plaintext persistence
 # contract is the continuity mechanism.
+firebase-analytics = "22.0.2"
 firebase-auth = "23.0.0"
+firebase-common = "21.0.0"
 firebase-firestore = "25.0.0"
 firebase-installations = "18.0.0"
-flip-book = "0.1.2"
+flip-book = "0.1.7"
 guava = "33.8.0-jre"
-# Security floors for the debug lane's Firebase transitive closure: the pins
-# gRPC/Firestore declare predate their CVE patches, so the catalog carries the
-# reviewed floors explicitly. These are transport-support libraries — the
+# Security floors for Firebase transitive closures: the pins Analytics,
+# gRPC and Firestore declare predate their CVE patches, so the catalog carries
+# the reviewed floors explicitly. These are transport-support libraries — the
 # continuity pins themselves are the firebase-* entries above.
 guava-android = "33.8.0-android"
 httpclient = "4.5.14"
@@ -60,7 +62,9 @@ buildtool-jose4j = { module = "org.bitbucket.b_c:jose4j", version.ref = "jose4j"
 buildtool-lz4-java = { module = "at.yawk.lz4:lz4-java", version.ref = "lz4" }
 buildtool-opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api", version.ref = "opentelemetry" }
 buildtool-opentelemetry-context = { module = "io.opentelemetry:opentelemetry-context", version.ref = "opentelemetry" }
+firebase-analytics = { module = "com.google.firebase:firebase-analytics", version.ref = "firebase-analytics" }
 firebase-auth = { module = "com.google.firebase:firebase-auth", version.ref = "firebase-auth" }
+firebase-common = { module = "com.google.firebase:firebase-common", version.ref = "firebase-common" }
 firebase-firestore = { module = "com.google.firebase:firebase-firestore", version.ref = "firebase-firestore" }
 firebase-installations = { module = "com.google.firebase:firebase-installations", version.ref = "firebase-installations" }
 flip-book = { module = "io.github.doradsoft:flip-book", version.ref = "flip-book" }

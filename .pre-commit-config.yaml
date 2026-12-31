@@ -33,7 +33,12 @@ repos:
         priority: 10
       - id: check-added-large-files
         priority: 10
-        exclude: ^(data/mysql/.*_data\.sql|app/BibleOnSite/Resources/Raw/.*\.sqlite|app/BibleOnSite/Resources/Fonts/.*\.ttf|app/BibleOnSite/Platforms/Android/AssetPacks/.*\.sqlite\.gz|web/bulletin/data/.*\.json|web/shared/branding/fonts/.*\.ttf)$
+        exclude: ^(data/mysql/.*_data\.sql|app/BibleOnSite/Resources/Raw/.*\.sqlite|app/BibleOnSite/Resources/Fonts/.*\.ttf|app/BibleOnSite/Platforms/Android/AssetPacks/.*\.sqlite\.gz|web/bulletin/data/.*\.json|web/shared/branding/fonts/.*\.ttf|web/shared/niqqud/reading\.json)$
+      - id: check-added-large-files
+        name: Check generated niqqud data size
+        files: ^web/shared/niqqud/reading\.json$
+        args: [--maxkb=1600, --enforce-all]
+        priority: 10
       - id: check-xml
         priority: 10
         # The migration malformed fixture is deliberately unclosed XML: it pins
@@ -251,17 +256,18 @@ repos:
         entry: node devops/precommit-rust.mjs
         language: node
         additional_dependencies: ["@types/node@26.6.12"]
-        files: ^(web/(api|bulletin|qa-service)|data)/
+        files: ^(web/(api|bulletin|qa-service|shared/reading-metrics-rs)|data)/
         pass_filenames: false
         priority: 10
-      # Rust unit tests (#1229): `cargo make test-unit` on the modules that
-      # define it — data/ has no test-unit task and stays lint-only.
+      # Rust unit tests (#1229): `cargo make test-unit` on the workspace modules
+      # that define it — data/ stays lint-only in this hook because workspace
+      # tests include database/integration setup.
       - id: rust-unit-tests
         name: rust unit tests (per-module)
         entry: node devops/precommit-rust.mjs --tests
         language: node
         additional_dependencies: ["@types/node@26.6.12"]
-        files: ^web/(api|bulletin|qa-service)/
+        files: ^web/(api|bulletin|qa-service|shared/reading-metrics-rs)/
         pass_filenames: false
         priority: 10
       # Local gate for recurring Codacy findings with no analyzer equivalent
@@ -296,7 +302,17 @@ repos:
         entry: node devops/import-parasha-aliyot.mjs --check
         language: node
         additional_dependencies: ["@types/node@26.6.12"]
-        files: ^(devops/import-parasha-aliyot\.mjs|devops/data-sources/(hebcal-leyning-aliyot|opentorah-tanach-aliyot)|web/bible-on-site/src/data/parasha/parasha-aliyot\.json)$
+        files: ^(devops/import-parasha-aliyot\.mjs|devops/data-sources/(hebcal-leyning-aliyot|hebcal-leyning-holiday-readings|opentorah-tanach-aliyot)|web/bible-on-site/src/data/parasha/parasha-(aliyot|division)\.json)$
+        pass_filenames: false
+        priority: 10
+      # The Torah scroll layout is checked against the canonical corpus:
+      # every word in one row, the section counts, and 304,805 letters.
+      - id: torah-scroll-layout
+        name: torah-scroll-layout.json consistency check
+        entry: node devops/import-torah-scroll-layout.mjs --check
+        language: node
+        additional_dependencies: ["@types/node@26.6.12"]
+        files: ^(devops/import-torah-scroll-layout\.mjs|web/bible-on-site/src/data/parasha/torah-scroll-layout\.json|web/bible-on-site/src/data/db/sefaria-dump-.*\.tanah_view\.json)$
         pass_filenames: false
         priority: 10
       # cargo-make ZIP ingestion gate (#2826): the installed CLI embeds an

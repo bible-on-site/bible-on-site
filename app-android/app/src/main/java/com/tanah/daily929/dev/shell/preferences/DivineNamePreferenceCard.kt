@@ -1,23 +1,32 @@
 package com.tanah.daily929.dev.shell.preferences
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tanah.daily929.dev.shell.automationResourceId
 
 /** The הסתרת שם השם card: the master toggle and the per-name replacements. */
 @Composable
 internal fun DivineNameCard(state: ReadingPreferencesState) {
     PreferenceCard("הסתרת שם השם") {
-        PreferenceSwitchRow("DivineNameMaskingSwitch", "הסתר שם השם", state.maskingEnabled) {
-            state.maskingEnabled = it
-        }
+        PreferenceSwitchRow(
+            "DivineNameMaskingSwitch",
+            "הסתר שם השם",
+            state.maskingEnabled,
+            { state.maskingEnabled = it },
+        )
         if (state.maskingEnabled) {
-            Column(modifier = Modifier.automationResourceId("DivineNameMaskingOptions")) {
+            Column(
+                modifier = Modifier.automationResourceId("DivineNameMaskingOptions"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 MaskedName.entries.forEach { MaskedNameOptions(state, it) }
             }
         }
@@ -33,17 +42,25 @@ private fun MaskedNameOptions(state: ReadingPreferencesState, name: MaskedName) 
             label = name.label(choice),
             selected = state.choice(name) == choice,
             onSelect = { state.select(name, choice) },
-        )
-    }
-    if (state.choice(name) == MaskChoice.CUSTOM) {
-        OutlinedTextField(
-            value = state.custom(name),
-            onValueChange = { state.updateCustom(name, it) },
-            singleLine = true,
-            label = { Text("כינוי חלופי ל${name.title}") },
-            modifier = Modifier
-                .fillMaxWidth()
-                .automationResourceId("${name.idPrefix}CustomEntry"),
+            trailingContent = if (choice == MaskChoice.CUSTOM) {
+                {
+                    OutlinedTextField(
+                        value = state.custom(name),
+                        onValueChange = { state.updateCustom(name, it) },
+                        enabled = state.choice(name) == MaskChoice.CUSTOM,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
+                        modifier = Modifier
+                            .width(160.dp)
+                            .automationResourceId(
+                                "${name.idPrefix}CustomEntry",
+                                "כתיב מותאם אישית: ${name.title}",
+                            ),
+                    )
+                }
+            } else {
+                null
+            },
         )
     }
 }

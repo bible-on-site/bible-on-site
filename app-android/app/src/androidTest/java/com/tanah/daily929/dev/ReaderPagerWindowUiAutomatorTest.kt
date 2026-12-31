@@ -36,6 +36,7 @@ class ReaderPagerWindowUiAutomatorTest {
         try {
             assertEquals(1..929, surface.carousel.pageRange)
             instrumentation.awaitPagerPage(surface, START_PEREK)
+            awaitRenderedPerek(surface, START_PEREK)
             assertAccessibleScripture(surface)
             val viewport = harness.requireBounds("PasukimCollection")
             val margin = viewport.width() / 5
@@ -47,12 +48,20 @@ class ReaderPagerWindowUiAutomatorTest {
                 )
                 instrumentation.awaitPagerPage(surface, expected)
             }
+            awaitRenderedPerek(surface, START_PEREK + TURN_COUNT)
             assertAccessibleScripture(surface)
         } finally {
             instrumentation.runOnMainSync { surface.viewTreeObserver.removeOnPreDrawListener(probe) }
         }
         assertTrue("Realized page count peaked at ${probe.peakPages}", probe.peakPages in 1..MAX_PAGES)
         assertNull("A parked perek was exposed during a frame", probe.exposedParkedPerek)
+    }
+
+    private fun awaitRenderedPerek(surface: PerekReaderSurface, perekId: Int) {
+        instrumentation.await("perek $perekId row render") {
+            val page = surface.carousel.pageAt(perekId) as? PerekPageContentView
+            page?.readingRenderComplete == true
+        }
     }
 
     private fun assertAccessibleScripture(surface: PerekReaderSurface) {
@@ -99,11 +108,16 @@ private class PagerWindowProbe(private val surface: PerekReaderSurface) : ViewTr
 private fun Instrumentation.awaitPagerPage(surface: PerekReaderSurface, expected: Int) {
     val settled = CountDownLatch(1)
     val pager = surface.carousel
+    val frameState = arrayOf("no frame sampled")
     val listener = ViewTreeObserver.OnPreDrawListener {
         val active = pager.currentPage() as? PerekPageContentView
         val expectedCommitted = pager.position == expected && surface.displayedPerekId == expected
-        val activePlaced = active?.perekId == expected && active.left == 0
-        if (!pager.isLayoutRequested && expectedCommitted && activePlaced) {
+        val activePlaced = active?.perekId == expected && active.left == 0 && active.translationX == 0f
+        frameState[0] = "position=${pager.position} displayed=${surface.displayedPerekId} " +
+            "active=${active?.perekId} left=${active?.left} translationX=${active?.translationX} children=${pager.childCount}"
+        // Incremental rows keep requesting content layout after the pager itself has settled;
+        // the committed position plus exact zero page offset is the pager-settle signal here.
+        if (expectedCommitted && activePlaced) {
             settled.countDown()
         }
         true
@@ -115,7 +129,7 @@ private fun Instrumentation.awaitPagerPage(surface: PerekReaderSurface, expected
     }
     try {
         assertTrue(
-            "Perek $expected did not settle",
+            "Perek $expected did not settle: ${frameState[0]}",
             settled.await(ADAPTIVE_INTERACTION_TIMEOUT_MS, TimeUnit.MILLISECONDS),
         )
     } finally {

@@ -31,6 +31,10 @@ describe("proxy", () => {
 			["/פרשה/54", "/פרשה/וזאת-הברכה"],
 			// The ASCII route dir consolidates to the public Hebrew root.
 			["/parasha", "/פרשה"],
+			// The scroll-layout pages share the contract.
+			["/tiqqun", "/תיקון-קוראים"],
+			["/tiqqun/3", "/תיקון-קוראים/לך-לך"],
+			["/תיקון-קוראים/שלח לך", "/תיקון-קוראים/שלח"],
 			["/parasha/1", "/פרשה/בראשית"],
 			["/parasha/לך-לך", "/פרשה/לך-לך"],
 			// Researched aliases and shared 'פרשת {name}' forms.
@@ -86,6 +90,8 @@ describe("proxy", () => {
 			// Unknown and out-of-range segments fall through to the router's
 			// 404 - the proxy never redirects to a dead end.
 			"/פרשה/55",
+			"/תיקון-קוראים",
+			"/תיקון-קוראים/נח",
 			"/פרשה/not-a-unit",
 			"/פרשה/1garbage",
 			// Three-segment paths skip unit canonicalization entirely

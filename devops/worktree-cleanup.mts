@@ -54,8 +54,10 @@ import {
 	readSync,
 	rmSync,
 	statSync,
+	writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 export interface WorktreeInfo {
@@ -86,6 +88,11 @@ interface ClassifyInput {
 	 *  the current tip, or the branch had a configured upstream). Never-pushed
 	 *  local branches and re-pushed branch names are NOT remote-done. */
 	remoteDone: boolean;
+	/** HEAD is reachable from the default branch. This is decisive only for
+	 *  detached checkouts: a named branch at the default tip is trivially
+	 *  contained even when it is a fresh zero-commit validation checkout, while
+	 *  this repository's squash-merged branch commits never become default-branch
+	 *  ancestors after landing. */
 	mergedIntoDefault: boolean;
 	idleBeyondThreshold: boolean;
 	statusLines: string[];
@@ -229,11 +236,12 @@ export function classify(input: ClassifyInput): Disposition {
 		return "detached-unmerged";
 	}
 	if (!clean && !benign) return "real-dirty";
-	// Stale = remote says the work is done (closed PR / deleted upstream), tip
-	// already in the default branch, or the checkout simply sat idle past the
-	// threshold. A fresh clean worktree on a live un-PR'd branch is left alone.
-	if (input.remoteDone || input.mergedIntoDefault || input.idleBeyondThreshold)
-		return "remove";
+	// Stale = remote says the work is done (closed PR / deleted upstream), or
+	// the checkout simply sat idle past the threshold. Default-branch containment
+	// is deliberately not evidence for a named branch: it cannot distinguish a
+	// finished branch from a zero-commit validation checkout, and squash merging
+	// means genuinely finished branch commits never become ancestors anyway.
+	if (input.remoteDone || input.idleBeyondThreshold) return "remove";
 	return "stale-fresh";
 }
 
@@ -361,12 +369,12 @@ const HEAVY_DIRS = new Set([
 ]);
 
 /** Build output is producer-owned only at configured project output roots:
- *  the Android Gradle project and the iOS downloader extension's explicit
- *  xcodebuild derived-data path. The bare name `build` is not evidence
- *  anywhere else — the website has its own ignored /build directory that can
- *  hold local files. */
+ *  the Android Gradle project's root, app-module and buildSrc outputs, and
+ *  the iOS downloader extension's explicit xcodebuild derived-data path.
+ *  The bare name `build` is not evidence anywhere else — the website has
+ *  its own ignored /build directory that can hold local files. */
 const PRODUCER_BUILD_PATH_RE =
-	/^(?:app-android\/(?:build|app\/build)|app\/extensions\/AssetPackDownloader\/build)(?:\/|$)/;
+	/^(?:app-android\/(?:build|app\/build|buildSrc\/build)|app\/extensions\/AssetPackDownloader\/build)(?:\/|$)/;
 
 function isRegenerableDirAtPath(name: string, path: string): boolean {
 	return REGENERABLE_NAMES.has(name) || PRODUCER_BUILD_PATH_RE.test(path);
@@ -1934,6 +1942,18 @@ export function processRepo(
 	for (const wt of worktrees.slice(1)) {
 		const wpath = resolve(wt.path);
 		if (!existsSync(wpath)) continue; // pruned below
+		// A locked checkout can never leave the protected disposition — git
+		// itself refuses its removal — and the heavy-prune pass only scans
+		// dispositions protected never carries, so every piece of scan work
+		// here (the ignored-file enumeration most of all) is pure cost.
+		// Parallel sessions lock the biggest worktrees on the machine, which
+		// made their status walks dominate every scan. This also closes a
+		// hole where a fetch outage classified a locked worktree
+		// remote-unknown — a heavy-prunable disposition.
+		if (wt.locked) {
+			report.kept.push([wpath, "protected"]);
+			continue;
+		}
 		const { changes, ignored } = splitStatus(
 			tryGit(wpath, [
 				"status",
@@ -1957,8 +1977,14 @@ export function processRepo(
 		} else {
 			// defaultRef is a commit id resolved once in the repository, so
 			// this check means the same thing in every worktree it runs in.
-			// Without one, merged is unknown — and unknown is not merged.
+			// Without one, merged is unknown — and unknown is not merged. The
+			// result is decisive only for detached HEADs: a named branch sitting
+			// at the default tip is trivially contained even when it is a fresh
+			// zero-commit validation checkout, while squash-merged branch work
+			// lands as new default-branch commits rather than as its original
+			// ancestors.
 			const merged =
+				wt.branch === null &&
 				defaultRef !== null &&
 				tryGit(wpath, ["merge-base", "--is-ancestor", "HEAD", defaultRef]) !==
 					null;
@@ -2190,6 +2216,64 @@ export function processRepo(
 	return report;
 }
 
+/**
+ * Cross-process scan mutex. The fixed-schedule task and the merge watcher
+ * are independent Task Scheduler entries, so their scans overlap whenever
+ * one outlives the next trigger — two concurrent scans multiply the
+ * already-heavy status enumeration against the same disk. Locking is a
+ * directory create (atomic on Windows and POSIX) holding the owner pid and
+ * start time; a contender skips quietly because the next fire is minutes
+ * away. A lock is stolen only when the owner process is gone or the lock
+ * outlived the worst-case scan duration, so a crash never deadlocks the
+ * automation. Returns the release callback, or null when another live
+ * scan holds the mutex.
+ */
+export function acquireScanMutex(
+	dir: string,
+	maxAgeMs = 3 * 3600_000,
+	alive: (pid: number) => boolean = isProcessAlive,
+): (() => void) | null {
+	const pidFile = join(dir, "pid");
+	for (let attempt = 0; attempt < 2; attempt++) {
+		try {
+			mkdirSync(dir);
+			writeFileSync(pidFile, `${process.pid} ${Date.now()}`);
+			return () => {
+				try {
+					rmSync(dir, { recursive: true, force: true });
+				} catch {
+					// release failure leaves a lock the age gate eventually reclaims
+				}
+			};
+		} catch {
+			try {
+				const [pid, at] = readFileSync(pidFile, "utf8")
+					.trim()
+					.split(/\s+/)
+					.map(Number);
+				if (pid > 0 && alive(pid) && Date.now() - at < maxAgeMs) return null;
+			} catch {
+				// unreadable owner data — fall through and try to steal
+			}
+			try {
+				rmSync(dir, { recursive: true, force: true });
+			} catch {
+				return null; // a live owner still writing — contend no further
+			}
+		}
+	}
+	return null;
+}
+
+function isProcessAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (e) {
+		return (e as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
 const isMain =
 	process.argv[1] &&
 	fileURLToPath(import.meta.url) === resolve(process.argv[1]);
@@ -2205,6 +2289,12 @@ if (isMain) {
 	log(
 		`worktree-cleanup ${cli.yes ? "APPLY" : "DRY-RUN"} — ${new Date().toISOString()}`,
 	);
+	const releaseMutex = acquireScanMutex(join(tmpdir(), "worktree-cleanup-scan.lock"));
+	if (releaseMutex === null) {
+		log("another scan is in progress — skipping this fire");
+		process.exit(0);
+	}
+	process.on("exit", releaseMutex);
 	for (const repo of cli.repos) {
 		try {
 			const r = processRepo(repo, cli, log);

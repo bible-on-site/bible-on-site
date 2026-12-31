@@ -5,6 +5,7 @@ import {
 } from "../../../util/playwright/recitation-fixture";
 import { test } from "../../../util/playwright/test-fixture";
 import { setViewportHinge } from "../../../util/playwright/viewport-hinge";
+import { waitForInitialTurnInputReady } from "../../../util/turn-probe";
 
 async function chapterReader(page: Page, perekId: number, chapter: string) {
 	await page.goto(`/929/${perekId}?book`);
@@ -63,6 +64,9 @@ test.describe("Recitation in the book reader", () => {
 				perekId,
 				chapter,
 			);
+			// FlipBook briefly transforms the visible leaves during renderer
+			// warmup, even after the fonts and recitation control are ready.
+			await waitForInitialTurnInputReady(page);
 			const original = await characterPositions(text);
 			expect(original.length).toBeGreaterThan(100);
 			await toggle.click();
@@ -238,7 +242,11 @@ test.describe("Recitation in the book reader", () => {
 
 declare global {
 	interface Window {
-		recitationPlayback?: { starts: number; position: () => number };
+		recitationPlayback?: {
+			starts: number;
+			position: () => number;
+			reset?: () => void;
+		};
 	}
 }
 

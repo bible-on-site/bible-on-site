@@ -63,6 +63,39 @@ class ShellPreferenceSyncTest {
         assertEquals(1, fixture.homeRebinds)
     }
 
+    /** Startup returns while cloud I/O is pending; a failed fetch leaves the local value intact. */
+    @Test
+    fun startupDoesNotBlockOnCloudAndFailureKeepsLocalSettings() = runBlocking {
+        val fixture = Fixture(this).apply { uid = AUTHENTICATED_UID }
+        fixture.store.setWithoutSyncStamp { putInt(KEY_LAST_LEARNT_PEREK, 44) }
+        val releaseFetch = Channel<Unit>(Channel.UNLIMITED)
+        var gateFetch = true
+        fixture.cloud.beforeFetch = {
+            if (gateFetch) {
+                gateFetch = false
+                releaseFetch.receive()
+            }
+        }
+
+        fixture.sync.onStartupComplete()
+        yield()
+
+        assertEquals(1, fixture.cloud.reads)
+        assertEquals(44, fixture.preferences.lastLearntPerek)
+        assertTrue(fixture.failures.isEmpty())
+
+        releaseFetch.send(Unit)
+        yield()
+        assertEquals(1, fixture.cloud.writes)
+        assertTrue(fixture.failures.isEmpty())
+
+        fixture.cloud.failFetch = true
+        fixture.sync.onReconnect()
+        yield()
+        assertEquals(44, fixture.preferences.lastLearntPerek)
+        assertTrue(fixture.failures.single() is IOException)
+    }
+
     /** A burst of changes syncs the final value once, without treating remote applies as edits. */
     @Test
     fun debouncesLocalEdits() = runBlocking {
@@ -166,7 +199,7 @@ class ShellPreferenceSyncTest {
         val preferences = AppPreferences(store)
         val sync = ShellPreferenceSync(
             scope,
-            ReconnectSyncCoordinator(store, cloud, preferences::notifyRemoteChanged) { uid },
+            ReconnectSyncCoordinator(store, cloud, preferences::notifyExternalWrite) { uid },
             onFailure = { failures.add(it) },
             workerContext = EmptyCoroutineContext,
             waitForEditQuiet = { editQuiet.receive() },

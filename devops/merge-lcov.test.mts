@@ -63,13 +63,23 @@ describe("mergeLcovTexts", () => {
 		assert.ok(serverBlock.includes("LF:4\nLH:4\n"), serverBlock);
 		assert.ok(serverBlock.includes("BRF:2\nBRH:2\n"), serverBlock);
 		assert.ok(serverBlock.includes("FNDA:3,handler"), serverBlock);
-		assert.ok(serverBlock.includes("BRDA:5,0,0,2\nBRDA:5,0,1,4\n"), serverBlock);
+		assert.ok(
+			serverBlock.includes("BRDA:5,0,0,2\nBRDA:5,0,1,4\n"),
+			serverBlock,
+		);
 	});
 
 	it("prefixes bare SF:src/ paths and normalizes backslashes", () => {
 		const win = "TN:\nSF:src\\lib\\a.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n";
 		const out = mergeLcovTexts([win], "web/admin/");
 		assert.match(out, /^SF:web\/admin\/src\/lib\/a\.ts$/m);
+	});
+
+	it("canonicalizes shared-source paths relative to the module root", () => {
+		const shared =
+			"TN:\nSF:..\\shared\\reading-metrics\\text.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n";
+		const out = mergeLcovTexts([shared], "web/admin/");
+		assert.match(out, /^SF:web\/shared\/reading-metrics\/text\.ts$/m);
 	});
 
 	it("trims absolute paths down to the prefix when it appears mid-path", () => {
@@ -127,8 +137,7 @@ describe("mergeLcovTexts", () => {
 		const canonical = mergeLcovTexts([UNIT], "web/admin/");
 		const merged = mergeLcovTexts([UNIT, E2E], "web/admin/", [], new Set([1]));
 		assert.deepEqual(merged.match(/^SF:.+$/gm), canonical.match(/^SF:.+$/gm));
-		const denominators = (s: string) =>
-			s.match(/^(?:LF|BRF|FNF):\d+$/gm) ?? [];
+		const denominators = (s: string) => s.match(/^(?:LF|BRF|FNF):\d+$/gm) ?? [];
 		assert.deepEqual(denominators(merged), denominators(canonical));
 	});
 
@@ -145,7 +154,9 @@ describe("mergeLcovTexts", () => {
 			["app/BibleOnSite/"],
 			new Set([1]),
 		);
-		assert.deepEqual(out.match(/^SF:.+$/gm), ["SF:app/BibleOnSite/Services/Hot.cs"]);
+		assert.deepEqual(out.match(/^SF:.+$/gm), [
+			"SF:app/BibleOnSite/Services/Hot.cs",
+		]);
 	});
 
 	it("never merges untrusted branch arms — equal tuples can name different arms", () => {
@@ -156,7 +167,12 @@ describe("mergeLcovTexts", () => {
 			"TN:\nSF:app/BibleOnSite/Pages/PerekPage.xaml.cs\nDA:20,1\nBRDA:20,0,0,0\nBRDA:20,0,1,0\nLF:1\nLH:1\nBRF:2\nBRH:0\nend_of_record\n";
 		const e2e =
 			"TN:\nSF:app/BibleOnSite/Pages/PerekPage.xaml.cs\nDA:20,1\nDA:21,0\nBRDA:20,0,0,1\nBRDA:20,0,1,0\nBRDA:30,0,0,9\nLF:2\nLH:1\nBRF:3\nBRH:2\nend_of_record\n";
-		const out = mergeLcovTexts([canonical, e2e], undefined, ["app/BibleOnSite/"], new Set([1]));
+		const out = mergeLcovTexts(
+			[canonical, e2e],
+			undefined,
+			["app/BibleOnSite/"],
+			new Set([1]),
+		);
 		assert.ok(out.includes("BRDA:20,0,0,0\nBRDA:20,0,1,0\n"), out);
 		assert.ok(!out.includes("BRDA:30"), out);
 		assert.ok(!out.includes("DA:21"), out);
@@ -204,26 +220,14 @@ describe("mergeLcovTexts", () => {
 		// surfaces them so an unexpected shape (new virtual chunk, a source
 		// the canonical layers stopped measuring) stays visible (#2707).
 		const dropped = new Set<string>();
-		mergeLcovTexts(
-			[UNIT, E2E],
-			"web/admin/",
-			[],
-			new Set([1]),
-			dropped,
-		);
+		mergeLcovTexts([UNIT, E2E], "web/admin/", [], new Set([1]), dropped);
 		// server.tsx is canonical; other.ts exists only in the untrusted input.
 		assert.deepEqual([...dropped], ["web/admin/src/other.ts"]);
 	});
 
 	it("reports no foreign files when the untrusted input stays inside the universe", () => {
 		const dropped = new Set<string>();
-		mergeLcovTexts(
-			[UNIT, UNIT],
-			"web/admin/",
-			[],
-			new Set([1]),
-			dropped,
-		);
+		mergeLcovTexts([UNIT, UNIT], "web/admin/", [], new Set([1]), dropped);
 		assert.equal(dropped.size, 0);
 	});
 

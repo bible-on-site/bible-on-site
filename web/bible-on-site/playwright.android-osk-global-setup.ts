@@ -1,10 +1,8 @@
-import type { FullConfig } from "@playwright/test";
+import { expect, type FullConfig } from "@playwright/test";
 import baseGlobalSetup from "./playwright-global-setup.js";
 import { createAndroidAdb } from "./tests/util/playwright/android-adb";
-import {
-	closeAndroidChromePages,
-	prepareAndroidChromeHarness,
-} from "./tests/util/playwright/android-osk-harness";
+import { stopAndroidChrome } from "./tests/util/playwright/android-chrome";
+import { prepareAndroidChromeHarness } from "./tests/util/playwright/android-osk-harness";
 import {
 	type StartedRecitationFixtureProxy,
 	startRecitationFixtureProxy,
@@ -35,20 +33,34 @@ export default async function androidOskGlobalSetup(config: FullConfig) {
 		serial,
 		executable: process.env.ANDROID_ADB ?? "adb",
 	});
+	// Chrome 124 acknowledges CDP tab-close commands without closing its tabs.
+	// Restart the test-owned browser so a prior run cannot leave duplicate tabs or
+	// a renderer still associated with the foldable cover display.
+	await stopAndroidChrome(adb);
+	// A failed foldable run can leave the emulator on its narrow cover display.
+	// The harness reader must first mount on the wide inner display; non-foldable
+	// images simply do not expose an OPENED posture. Clear any legacy device-state
+	// override, then move the real emulator hinge rather than overriding the state.
+	await adb.shell("cmd", "device_state", "state", "reset");
+	const openedPosture = (await adb.deviceStates()).find(
+		(state) => state.name === "OPENED" || state.name === "OPEN",
+	);
+	if (openedPosture) {
+		await adb.run("emu", "unfold");
+		await expect
+			.poll(async () => (await adb.deviceState()).id)
+			.toBe(openedPosture.id);
+	}
 	const targetPort = webServerPort(TestType.ANDROID_OSK);
 	let fixtureProxy: StartedRecitationFixtureProxy | undefined;
 	let reverseArg: string | undefined;
 	let forwardArg: string | undefined;
-	let cdpPort: number | undefined;
 	let reverseInstalled = false;
 	let forwardInstalled = false;
 
 	const cleanupHarness = async () => {
 		try {
-			if (cdpPort !== undefined) {
-				await closeAndroidChromePages(cdpPort);
-				cdpPort = undefined;
-			}
+			await stopAndroidChrome(adb);
 		} finally {
 			try {
 				if (forwardInstalled && forwardArg) {
@@ -97,12 +109,11 @@ export default async function androidOskGlobalSetup(config: FullConfig) {
 			fixtureProxy.origin,
 			PEREK_ID,
 		);
-		cdpPort = chrome.cdpPort;
 		forwardArg = chrome.forwardArg;
 		forwardInstalled = true;
 		const device = await adb.deviceDescription();
 		process.env.ANDROID_OSK_FIXTURE_ORIGIN = fixtureProxy.origin;
-		process.env.ANDROID_OSK_CDP_PORT = String(cdpPort);
+		process.env.ANDROID_OSK_CDP_PORT = String(chrome.cdpPort);
 		process.env.ANDROID_OSK_DEVICE_JSON = JSON.stringify(device);
 	} catch (error) {
 		await cleanupHarness();

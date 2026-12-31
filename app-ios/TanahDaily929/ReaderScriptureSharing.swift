@@ -105,3 +105,34 @@ struct ScriptureShareSheet: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
+
+extension ReaderFlipBookPageView {
+    func toggleSelection(_ pasuk: PerekPasuk) {
+        guard isVisible else { return }
+        if recitationSelection.pesukim == nil {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
+        var selection = recitationSelection.pesukim ?? []
+        if selection.remove(pasuk.number) == nil { selection.insert(pasuk.number) }
+        // Without the recitation bar, an empty selection has no control that could end it.
+        let keepsEmptySelection = viewModel.preferencesSnapshot.qriynotEnabled
+        recitationSelection.pesukim = selection.isEmpty && !keepsEmptySelection ? nil : selection
+    }
+
+    @ViewBuilder
+    var selectionBar: some View {
+        if pane == .primary, isVisible, let selected = recitationSelection.pesukim, !selected.isEmpty {
+            ReaderSelectionBar(
+                selected: selected,
+                content: shareContent,
+                share: { sharePayload = $0 },
+                clear: { recitationSelection.toggle(recitation: recitation) }
+            )
+        }
+    }
+
+    var shareContent: ReaderScriptureContent {
+        ReaderScriptureContent(
+            source: source, perekID: perekID, pesukim: pesukim ?? [], preferences: viewModel.preferencesSnapshot)
+    }
+}

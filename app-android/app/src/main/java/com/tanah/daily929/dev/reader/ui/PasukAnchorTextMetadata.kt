@@ -10,13 +10,11 @@ import com.tanah.daily929.dev.reader.text.PasukDisplaySpans
 
 /** Attaches canonical spoken-segment ranges to rendered pasuk rows for anchor geometry. */
 internal object PasukAnchorTextMetadata {
-    /** Computes and stores the ranges of [pasuk] inside the row's current rendered text. */
+    /** Stores the inputs needed to compute ranges lazily when a visible row is measured. */
     fun attach(scripture: TextView, pasuk: Pasuk, inputs: PasukDisplayInputs, showMarker: Boolean) {
-        val rendered = scripture.text.toString()
-        val markerLength = if (showMarker) Gematria.toLetters(pasuk.pasukNum).length + 1 else 0
-        attachRanges(
-            scripture,
-            PasukDisplaySpans.canonicalSegmentRanges(pasuk, inputs, rendered, from = markerLength),
+        scripture.setTag(
+            R.id.PasukCanonicalSegmentRanges,
+            PendingRanges(pasuk, inputs, if (showMarker) Gematria.toLetters(pasuk.pasukNum).length + 1 else 0),
         )
     }
 
@@ -25,9 +23,22 @@ internal object PasukAnchorTextMetadata {
         scripture.setTag(R.id.PasukCanonicalSegmentRanges, ranges)
     }
 
-    /** Returns the canonical ranges attached to [scripture], or an empty list for a foreign/fixture row. */
-    fun ranges(scripture: TextView): List<PasukCanonicalSegmentRange> {
-        val stored = scripture.getTag(R.id.PasukCanonicalSegmentRanges) as? List<*>
-        return stored?.filterIsInstance<PasukCanonicalSegmentRange>().orEmpty()
-    }
+    /** Returns the canonical ranges attached to [scripture], computing one row's ranges on first use. */
+    fun ranges(scripture: TextView): List<PasukCanonicalSegmentRange> =
+        when (val stored = scripture.getTag(R.id.PasukCanonicalSegmentRanges)) {
+            is PendingRanges -> PasukDisplaySpans.canonicalSegmentRanges(
+                stored.pasuk,
+                stored.inputs,
+                scripture.text.toString(),
+                from = stored.markerLength,
+            ).also { computed -> attachRanges(scripture, computed) }
+            is List<*> -> stored.filterIsInstance<PasukCanonicalSegmentRange>()
+            else -> emptyList()
+        }
+
+    private data class PendingRanges(
+        val pasuk: Pasuk,
+        val inputs: PasukDisplayInputs,
+        val markerLength: Int,
+    )
 }

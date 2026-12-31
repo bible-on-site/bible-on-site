@@ -73,6 +73,7 @@ internal class FeaturedCardBinder(
             todayMode = todayMode,
         )
         return FeaturedCardResolvedModel(
+            perekId = perek.perekId,
             copy = copy,
             source = catalog.perekSource(perek.perekId).orEmpty(),
             perekNumber = perek.perekNumber,

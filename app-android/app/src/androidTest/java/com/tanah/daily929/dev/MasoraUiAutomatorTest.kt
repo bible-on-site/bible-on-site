@@ -12,8 +12,14 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
+import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
+import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
+import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
+import com.tanah.daily929.dev.masora.MasoraUnitLoader
+import com.tanah.daily929.dev.masora.MasoraUnitText
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.data.PesukimLoader
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.reader.perushim.PerushNoteBlobCodec
 import com.tanah.daily929.dev.reader.perushim.PerushNoteRecord
@@ -53,7 +59,7 @@ class MasoraUiAutomatorTest {
             assertHeading("בראשית פרשה א")
 
             resource("MasoraUnitPickerButton").click()
-            resource("MasoraUnitPickerDialog")
+            resource(MASORA_PICKER_DIALOG)
             text("שמות").click()
             text("שמות פרשה ב").click()
             assertHeading("שמות פרשה ב")
@@ -90,7 +96,7 @@ class MasoraUiAutomatorTest {
                 resource(PREVIOUS_UNIT).click()
                 assertHeading("בראשית פרשה עא")
 
-                text(CLIPPED_PASUK).click()
+                resource("MasoraRowsList").children.first().click()
                 text(COMMENTARY_ACTION).click()
                 text("תרגום אונקלוס")
                 val note = text(BOUNDARY_COMMENTARY)
@@ -126,6 +132,38 @@ class MasoraUiAutomatorTest {
             preferences.lastLearntPerek = originalPerek
             preferences.fontFactor = originalFontFactor
             preferences.perushFontPercent = originalPerushFontPercent
+        }
+    }
+
+    /** The opt-in reader clips a mid-pasuk unit to its exact canonical segment window. */
+    @Test
+    fun readerOpensWithSegmentAccurateRanges() {
+        val preferences = AppPreferences(AndroidPreferenceKeyValueStore(context))
+        val original = preferences.masoraMenuEnabled
+        try {
+            val expectations = loadBoundaryExpectations(context)
+            preferences.masoraMenuEnabled = true
+            launchMasoraFromHome()
+            resource("MasoraHeading").click()
+            resource(MASORA_PICKER_DIALOG)
+            text(PICKER_SEFER).click()
+            scrollPickerTo(device, MID_PASUK_UNIT_HEADING).click()
+            assertHeading(MID_PASUK_UNIT_HEADING)
+
+            assertTrue(
+                "the unit did not render its exact mid-pasuk segment window: ${expectations.rowText}",
+                device.wait(Until.hasObject(By.textContains(expectations.rowText)), CONTENT_TIMEOUT_MS) == true,
+            )
+            assertFalse(
+                "omitted pre-range words leaked into the reader: ${expectations.omittedOpening}",
+                device.hasObject(By.textContains(expectations.omittedOpening)),
+            )
+            assertFalse(
+                "omitted post-range words leaked into the reader: ${expectations.omittedEnding}",
+                device.hasObject(By.textContains(expectations.omittedEnding)),
+            )
+        } finally {
+            preferences.masoraMenuEnabled = original
         }
     }
 
@@ -167,7 +205,115 @@ class MasoraUiAutomatorTest {
     }
 }
 
-private const val CLIPPED_PASUK = "וַיִּֽהְי֥וּ בְנֵֽי־יַעֲקֹ֖ב שְׁנֵ֥ים עָשָֽׂר׃"
+/** Derives the clipped rendering of the mid-pasuk unit exactly as the reader renders it. */
+private fun loadBoundaryExpectations(context: Context): MasoraBoundaryExpectations {
+    val sourceVersion = "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"
+    val bundled = AndroidContentDatabaseFactory.create(
+        context,
+        BundledContentDatabaseContracts.TANAH_VIEW,
+        sourceVersion,
+    )
+    val opened = bundled.open()
+    check(opened is ContentDatabaseOpenResult.Ready) { "packaged database unavailable" }
+    return opened.database.use { database ->
+        val catalog = MasoraUnitLoader.load(database)
+        val unit = checkNotNull(catalog.unitById[MID_PASUK_UNIT_ID]) { "unit $MID_PASUK_UNIT_ID missing" }
+        val payload = MasoraUnitText.buildPayload(unit) { PesukimLoader.load(database, it, context.assets) }
+        boundaryExpectations(unit, payload)
+    }
+}
+
+/** Scrolls the unit picker forward until [heading] is visible, then returns it. */
+private fun scrollPickerTo(device: UiDevice, heading: String): UiObject2 {
+    val dialog = checkNotNull(
+        device.wait(Until.findObject(By.res("com.tanah.daily929:id/" + MASORA_PICKER_DIALOG)), PICKER_WAIT_MS),
+    ) { "missing picker dialog" }
+    val bounds = dialog.visibleBounds
+    val centerX = bounds.centerX()
+    val startY = (bounds.bottom - (bounds.height() * PICKER_SWIPE_EDGE_RATIO)).toInt()
+    val endY = (bounds.top + (bounds.height() * PICKER_SWIPE_EDGE_RATIO)).toInt()
+    repeat(MAX_PICKER_SWIPES) {
+        val found = device.wait(Until.findObject(By.text(heading)), PICKER_SETTLE_MS)
+        if (found != null) {
+            return found
+        }
+        device.swipe(centerX, startY, centerX, endY, PICKER_SWIPE_STEPS)
+    }
+    error("unit heading $heading never appeared in the picker")
+}
+
+private const val MASORA_PICKER_DIALOG = "MasoraUnitPickerDialog"
+private const val MID_PASUK_UNIT_ID = 155
+private const val MID_PASUK_UNIT_HEADING = "שמות פרשה סב"
+private const val PICKER_SEFER = "שמות"
+private const val MAX_PICKER_SWIPES = 30
+private const val PICKER_SWIPE_STEPS = 40
+private const val PICKER_SETTLE_MS = 400L
+private const val PICKER_WAIT_MS = 5_000L
+private const val PICKER_SWIPE_EDGE_RATIO = 0.2f
+
+/** The clipped boundary rendering one segment-bounded unit must show, plus the words it must omit. */
+private class MasoraBoundaryExpectations(
+    val rowText: String,
+    val omittedOpening: String,
+    val omittedEnding: String,
+)
+
+/**
+ * Compares the clipped boundary rows against their unclipped canonical pesukim: the rendering
+ * must differ at both edges, and the omitted words must be distinctive inside the unit so their
+ * absence is meaningful evidence rather than coincidence.
+ */
+private fun boundaryExpectations(
+    unit: com.tanah.daily929.dev.masora.MasoraUnit,
+    payload: com.tanah.daily929.dev.masora.MasoraUnitPayload,
+): MasoraBoundaryExpectations {
+    val range = unit.ranges.single()
+    val startSegment = checkNotNull(range.startSegmentIndex) { "test data precondition: start is segment-clipped" }
+    val endSegment = checkNotNull(range.endSegmentIndex) { "test data precondition: end is segment-clipped" }
+
+    val rows = payload.rows.map { it.pasuk }
+    check(rows.size == 1) { "test data precondition: the mid-pasuk unit is a single row" }
+    val rowText = MasoraUnitText.buildText(rows.single().segments)
+    val startRowText = rowText
+    val endRowText = rowText
+
+    val fullStart = checkNotNull(payload.pasukim[range.startPerekId]).first { it.pasukNum == range.startPasuk }
+    val fullEnd = checkNotNull(payload.pasukim[range.endPerekId]).first { it.pasukNum == range.endPasuk }
+    val omittedOpeningText = MasoraUnitText.buildText(fullStart.segments.subList(0, startSegment))
+    val omittedEndingText = MasoraUnitText.buildText(fullEnd.segments.subList(endSegment + 1, fullEnd.segments.size))
+    check(omittedOpeningText.isNotBlank()) { "test data precondition: the start omits real words" }
+    check(omittedEndingText.isNotBlank()) { "test data precondition: the end omits real words" }
+    check(!startRowText.contains(omittedOpeningText)) { "test data precondition: clipped start drops the opening" }
+    check(!endRowText.contains(omittedEndingText)) { "test data precondition: clipped end drops the ending" }
+
+    val corpus = rows.map { MasoraUnitText.buildText(it.segments) }
+    return MasoraBoundaryExpectations(
+        rowText = rowText,
+        omittedOpening = distinctiveOmittedWords(omittedOpeningText, corpus, leading = false),
+        omittedEnding = distinctiveOmittedWords(omittedEndingText, corpus, leading = true),
+    )
+}
+
+/**
+ * The shortest distinctive word sequence of [omitted] adjacent to the rendered window: any leak
+ * of the omitted edge into the rendering must contain the words nearest the window boundary.
+ */
+private fun distinctiveOmittedWords(omitted: String, corpus: List<String>, leading: Boolean): String {
+    val words = omitted.split(' ').filter { it.any { char -> char in 'א'..'ת' } }
+    check(words.isNotEmpty()) { "test data precondition: the omitted edge carries words" }
+    for (length in 1..words.size) {
+        val candidate = when {
+            leading -> words.take(length).joinToString(" ")
+            else -> words.takeLast(length).joinToString(" ")
+        }
+        if (corpus.none { candidate in it }) {
+            return candidate
+        }
+    }
+    error("test data precondition: no distinctive omitted sequence inside the unit")
+}
+
 private const val BOUNDARY_COMMENTARY = "פירוש לפסוק כב"
 private const val COMMENTARY_ACTION = "פירושים"
 private const val CLOSE_COMMENTARY = "סגירה"

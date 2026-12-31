@@ -39,6 +39,7 @@ import {
 const changed = (files: string[], ...keys: ModuleKey[]) =>
 	keys.map((key) => detectChanges(files)[key]);
 
+const niqqudReading = "web/shared/niqqud/reading.json";
 const taamimMapping = "web/shared/taamim/aseret-hadibrot.json";
 
 describe("detectFlowChanges", () => {
@@ -91,6 +92,7 @@ describe("detectFlowChanges", () => {
 		[["data/recitation/recitation.sqlite"], sharedApp],
 		[["web/shared/branding/icon.svg"], sharedApp],
 		[[taamimMapping], sharedApp],
+		[[niqqudReading], sharedApp],
 		[["global.json"], sharedApp],
 		[[".github/workflows/app-package.yml"], sharedApp],
 		[[".github/workflows/app-mobile-e2e.yml"], sharedApp],
@@ -720,6 +722,7 @@ describe("detectChanges", () => {
 			"web/shared/revalidate/index.ts",
 			"web/shared/bulletin-join/index.ts",
 			"web/shared/tanahpedia/index.ts",
+			"web/shared/tanahpedia/geojson.ts",
 			// Directory-level entries: every runtime file under these contracts counts.
 			"web/shared/mysql/loopback-auth.ts",
 			"web/shared/mysql/rds-ca.ts",
@@ -743,7 +746,10 @@ describe("detectChanges", () => {
 			);
 			assert.deepEqual(
 				changes.app,
-				{ module_changed: false, ci_changed: false },
+				{
+					module_changed: false,
+					ci_changed: file.startsWith("web/shared/reading-metrics/"),
+				},
 				`${file} -> app`,
 			);
 		}
@@ -766,9 +772,10 @@ describe("detectChanges", () => {
 	});
 
 	test("shared test-only fixtures run checks without a release", () => {
-		// Revalidation examples are fixtures imported by both test suites;
-		// tests-util serves the Playwright harnesses. Neither ships.
+		// A test beside the GeoJSON parser must stay out of both releases,
+		// just like the revalidation examples and Playwright helpers.
 		for (const file of [
+			"web/shared/tanahpedia/geojson.test.ts",
 			"web/shared/revalidate/examples.ts",
 			"web/shared/tests-util/e2e-impact.ts",
 		]) {
@@ -897,6 +904,7 @@ describe("detectChanges", () => {
 			"web/bible-on-site/src/data/recitation/opus-playback.json",
 			"web/shared/branding",
 			taamimMapping,
+			niqqudReading,
 		]);
 	});
 
@@ -928,6 +936,9 @@ describe("detectChanges", () => {
 				.map(([key]) => key);
 		assert.deepEqual(releases(taamimMapping), ["website", "app"]);
 		assert.equal(isAppAndroidCiChange([taamimMapping]), true);
+		assert.deepEqual(releases(niqqudReading), ["website", "app"]);
+		assert.equal(isAppAndroidCiChange([niqqudReading]), true);
+		assert.equal(detectChanges([niqqudReading]).app_ios_swift.ci_changed, true);
 		for (const path of [`${taamimMapping}.bak`, "web/shared/taamim/fixture.json"]) {
 			assert.deepEqual(releases(path), [], path);
 			assert.equal(isAppAndroidCiChange([path]), false, path);
@@ -1350,17 +1361,39 @@ describe("detectChanges", () => {
 
 	test("shared Rust reading-metrics changes regenerate perushim data artifacts", () => {
 		for (const file of [
-			"data/reading-metrics/src/lib.rs",
-			"data/reading-metrics/Cargo.toml",
+			"web/shared/reading-metrics-rs/src/lib.rs",
+			"web/shared/reading-metrics-rs/Cargo.toml",
 		]) {
 			const changes = detectChanges([file]);
 			assert.equal(changes.perushim_pipeline.module_changed, true, file);
-			assert.equal(changes.data.module_changed, true, file);
+			assert.equal(changes.api.module_changed, true, file);
+			assert.equal(
+				changes.website.module_changed,
+				false,
+				`${file} is not part of the TypeScript website contract`,
+			);
+			assert.equal(
+				changes.admin.module_changed,
+				false,
+				`${file} is not compiled into the admin`,
+			);
+			assert.equal(
+				changes.data.module_changed,
+				false,
+				`${file} is shared input, not data-owned payload`,
+			);
+			assert.equal(changes.data.ci_changed, true, file);
+			assert.equal(
+				changes.app.ci_changed,
+				true,
+				`${file} revalidates the native scanner port without releasing the app`,
+			);
+			assert.equal(changes.app.module_changed, false, file);
 		}
 		// A selective migration must never swallow a perushim input: the
 		// regenerated artifacts would otherwise have no production delivery.
 		for (const input of [
-			"data/reading-metrics/src/lib.rs",
+			"web/shared/reading-metrics-rs/src/lib.rs",
 			"data/sefaria/pipelines/tanah-view/src/commands/sqlite.rs",
 			"web/bible-on-site/src/data/parasha/parasha-division.json",
 		]) {
@@ -1378,13 +1411,13 @@ describe("detectChanges", () => {
 	test("the reading-metrics directory entry matches nested sources as a prefix", () => {
 		// extraModulePaths entries share the `directory` matching contract —
 		// exact path or path prefix — so every contract source nested under
-		// data/reading-metrics selects the pipeline, at any depth. Exact-match
+		// web/shared/reading-metrics-rs selects the pipeline, at any depth. Exact-match
 		// lookup would silently drop all of them because git diffs never list
 		// the directory itself.
 		for (const file of [
-			"data/reading-metrics/src/count.rs",
-			"data/reading-metrics/src/nested/deep/word_split.rs",
-			"data/reading-metrics/tests/integration.rs",
+			"web/shared/reading-metrics-rs/src/count.rs",
+			"web/shared/reading-metrics-rs/src/nested/deep/word_split.rs",
+			"web/shared/reading-metrics-rs/tests/integration.rs",
 		]) {
 			const changes = detectChanges([file]);
 			assert.equal(changes.perushim_pipeline.module_changed, true, file);
@@ -1400,8 +1433,8 @@ describe("detectChanges", () => {
 		// Sibling names share only a string prefix, not a path segment: they
 		// must not select the pipeline.
 		for (const file of [
-			"data/reading-metrics-extra/src/lib.rs",
-			"data/reading-metrics2/Cargo.toml",
+			"web/shared/reading-metrics-rs-extra/src/lib.rs",
+			"web/shared/reading-metrics-rs2/Cargo.toml",
 		]) {
 			assert.equal(
 				detectChanges([file]).perushim_pipeline.module_changed,
@@ -2821,7 +2854,8 @@ describe("main", () => {
 		for (const [files, expected] of [
 			[["renovate.json"], ["actions"]],
 			[["docs/guide.md"], ["actions"]],
-			[["web/api/src/main.rs"], ["actions"]],
+			[["web/api/src/main.rs"], ["rust"]],
+			[["data/sefaria/Cargo.lock"], ["rust"]],
 			[[".github/workflows/ci.yml"], ["actions"]],
 			[["app/BibleOnSite/AppShell.xaml.cs"], ["csharp"]],
 			[["web/admin/src/page.tsx"], ["javascript-typescript"]],
@@ -2869,6 +2903,45 @@ describe("merge-group workflow contract", () => {
 		const nextStep = steps.indexOf("\n      - ", selection);
 		const routingSteps = steps.slice(0, nextStep < 0 ? steps.length : nextStep);
 		assert.doesNotMatch(routingSteps, /^ {4}if:|^ {8}if:/m);
+	});
+
+	test("the root evidence scan runs before installation and routing code", () => {
+		const steps = job("determine_changes");
+		const scan = steps.indexOf("name: Reject tracked repository-root evidence");
+		const install = steps.indexOf("uses: ./.github/actions/setup-js");
+		const routing = steps.indexOf(
+			"run: node --test devops/github/ci/determine-changes.test.ts",
+		);
+		const setup = steps.indexOf("uses: actions/setup-node@");
+		assert.ok(scan > setup, "the scan needs Node but nothing installed");
+		assert.ok(scan >= 0 && install > scan, "setup-js must never precede the index scan");
+		assert.ok(routing > scan, "in-repo routing code must never precede the index scan");
+		// The scan is only input-pure because it needs no packages: pin the
+		// stdlib-only implementation so adding a dependency forces a redesign
+		// rather than silently reordering it behind setup-js again.
+		const guardSource = readFileSync(
+			new URL("./root-evidence-guard.mjs", import.meta.url),
+			"utf8",
+		);
+		const imports = [...guardSource.matchAll(/^import .* from "([^"]+)";$/gm)].map(
+			(match) => match[1],
+		);
+		assert.ok(
+			imports.every((specifier) => specifier.startsWith("node:")),
+			`root-evidence-guard.mjs must stay dependency-free to scan before install: ${imports}`,
+		);
+	});
+
+	test("the consolidated control plane keeps the pull-request history union", () => {
+		const steps = job("determine_changes");
+		assert.ok(
+			steps.includes("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}"),
+			"check-pr-drift.mjs needs full history on pull requests",
+		);
+		assert.ok(
+			steps.includes("filter: blob:none"),
+			"the full-history checkout must stay blob-filtered",
+		);
 	});
 
 	test("native Android validation is reusable, selected, and gated independently", () => {
@@ -2934,7 +3007,7 @@ describe("merge-group workflow contract", () => {
 
 	test("a missing queue Mongo image is exported and loaded by both consumers without registry publication", () => {
 		assert.ok(
-			job("determine_docker_image_availability").includes(
+			job("setup_env").includes(
 				`can_publish_sefaria_mongo: \${{ github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}`,
 			),
 		);
@@ -2958,13 +3031,13 @@ describe("merge-group workflow contract", () => {
 			assert.ok(consumer.includes("build_sefaria_mongo_docker"), name);
 			assert.ok(
 				consumer.includes(
-					"IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}",
+					"IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.setup_env.outputs.is_sefaria_mongo_available }}",
 				),
 				name,
 			);
 			assert.ok(
 				consumer.includes(
-					"CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}",
+					"CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.setup_env.outputs.can_publish_sefaria_mongo }}",
 				),
 				name,
 			);
@@ -3009,7 +3082,7 @@ describe("merge-group workflow contract", () => {
 	test("iOS package CI gates Linux formatting and tests; scaffold CI gates pinned strict lint before build", () => {
 		const linux = job("app_ios_swift_linux_ci");
 		for (const fragment of [
-			"runs-on: ubuntu-24.04",
+			"runs-on: ubuntu-26.04",
 			"- name: Validate Swift formatting",
 			"swift-format lint --strict --recursive --parallel",
 			"--configuration .swift-format",
@@ -3019,6 +3092,15 @@ describe("merge-group workflow contract", () => {
 		]) {
 			assert.ok(linux.includes(fragment), fragment);
 		}
+		assert.match(
+			linux,
+			/container: swift:\d+\.\d+\.\d+-resolute@sha256:[a-f0-9]{64}/,
+			"the Ubuntu 26.04 Swift toolchain must come from a digest-pinned official resolute image",
+		);
+		assert.ok(
+			!linux.includes("swift-actions/setup-swift"),
+			"setup-swift v2 rejects Ubuntu 26.04 and the v3 beta installs a Swiftly version without Ubuntu 26.04 support",
+		);
 		const scaffold = job("app_ios_swift_ci");
 		assert.ok(!scaffold.includes("- name: Validate Swift formatting"));
 		for (const fragment of [
@@ -3115,16 +3197,15 @@ describe("merge-group workflow contract", () => {
 			apiVersion = "0.1.96",
 			prerequisiteSource = prerequisites,
 			expiredMobileBaseline?: "android" | "ios",
+			pr = { headRepo: "test/repo", authorLogin: "maintainer" },
 		) => {
 			const script = prerequisiteSource.replace(
 				/\$\{\{ ([^}]+) \}\}/g,
 				(_match, expression: string) => {
 					if (expression === "github.event_name") return event;
-					if (
-						expression === "github.repository" ||
-						expression === "github.event.pull_request.head.repo.full_name"
-					)
-						return "test/repo";
+					if (expression === "github.repository") return "test/repo";
+					if (expression === "github.event.pull_request.head.repo.full_name")
+						return pr.headRepo;
 					if (expression.endsWith(".result")) {
 						return expression === `needs.${failedJob}.result`
 							? "skipped"
@@ -3155,6 +3236,9 @@ describe("merge-group workflow contract", () => {
 				succeeds,
 				script: [
 					`GITHUB_REF=${event === "push" || event === "workflow_dispatch" ? "refs/heads/master" : "refs/pull/123/merge"}`,
+					"GITHUB_REPOSITORY=test/repo",
+					`PR_HEAD_REPO=${pr.headRepo}`,
+					`PR_AUTHOR_LOGIN='${pr.authorLogin}'`,
 					`RELEASE_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website" ? "skipped" : "success"}`,
 					`PREVIEW_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website_preview" ? "skipped" : "success"}`,
 					"RELEASE_WEBSITE_PACKAGE_VERSION=0.2.600",
@@ -3213,6 +3297,20 @@ describe("merge-group workflow contract", () => {
 		// The signed iOS distribution gates the pull request, not the queue.
 		evaluate("merge_group", "package_ios_pr", true, true, true);
 		evaluate("pull_request", "package_ios_pr");
+		evaluate("pull_request", "package_windows_pr");
+		for (const pr of [
+			{ headRepo: "fork/repo", authorLogin: "contributor" },
+			{ headRepo: "test/repo", authorLogin: "dependabot[bot]" },
+		]) {
+			evaluate(
+				"pull_request", "package_ios_pr", true, true, true,
+				undefined, undefined, undefined, pr,
+			);
+			evaluate(
+				"pull_request", "package_windows_pr", true, true, false,
+				undefined, undefined, undefined, pr,
+			);
+		}
 		for (const name of [
 			"package_ios_pr",
 			"package_windows_pr",

@@ -4,14 +4,17 @@ This internal Rust library and CLI produce review candidates. They leave the
 Bible, recitation hashes and database unchanged. The first target is a known
 verse. Analysis of other Hebrew requires existing vowel points.
 
-From `data/`, run the following commands. Only `fetch` needs the network and
-`curl`. Give it a new directory under an existing parent.
+From `data/`, run the following commands. Only `fetch` and `fetch-letteris`
+need the network and `curl`. Give each a new path under an existing parent.
 
 ```sh
 cargo run -p niqqud -- analyze "לָאוֹר֙ תֹ֙הוּ֙ בְּרֵאשִׁית"
 cargo run -p niqqud -- fetch target/mam
 cargo run -p niqqud -- verse target/mam Gen.1.1 "בראשית ברא אלהים את השמים ואת הארץ"
 cargo run -p niqqud -- verse target/mam Ps.9.14
+cargo run -p niqqud -- fetch-letteris target/letteris.txt
+cargo run -p niqqud -- verse target/mam Lev.25.2 --letteris target/letteris.txt
+cargo run --release -p niqqud -- read target/mam --letteris target/letteris.txt > target/reader.jsonl
 cargo run --release -p niqqud -- audit target/mam ../web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json
 cargo test -p niqqud
 ```
@@ -36,12 +39,68 @@ a word. Maqaf separates words for indexing.
   signs and use the reference vowels, consonant points and unambiguous
   pashta or qadma corrections. Equal sets of points keep the input order.
   Input spaces, maqaf and punctuation stay in place.
+- A lone qadma on a sheva is flagged as `qadma_unresolved` unless an aligned
+  reading gives a clear vowel for the same accent. In דברי הימים ב ו טז
+  the [MAM note](https://he.wikisource.org/wiki/ויקיטקסט:מבוא_למקרא_על_פי_המסורה/פרק_ה#ספר_דברי_הימים)
+  records a sign above the dalet. The reading לְעַבְדְּךָ֨ carries stress
+  on the final kaf. The input stays available in `original`.
+- U+05A8 before zaqef qatan in the same word or maqaf compound is
+  [מתיגה](https://he.wikisource.org/wiki/ויקיטקסט:מבוא_למקרא_על_פי_המסורה/פרק_ד).
+  The engine preserves its position and labels it as `metiga`.
+- The reader keeps hataf qamats (U+05B3) and hataf patah (U+05B2) on
+  א ה ח ע. On other letters it uses qamats qatan (U+05C7) for the short
+  o vowel in שִׁבׇּלִים and מׇרְדׇּכַי, and evaluates hataf patah as sheva
+  in context. These conventions apply to `analyze`, `verse` and `audit`.
+  Each word retains its input in `original`. The audit also reports the
+  unmodified reference text.
+- Render non-guttural hataf segol as mobile sheva in וּבְצֶלְצְלִים
+  and the six Aramaic occurrences in Daniel and Ezra. The finding
+  `non_guttural_hataf_segol` distinguishes the source of גְּלִי in
+  [דניאל ב ל](https://he.wikisource.org/wiki/דניאל_ב/הערות_נוסח#ל)
+  from the ordinary sheva in דניאל ב יט. This is a reader convention.
+  Keep the divine name's qere sign on yod even with a prefix. In
+  [תהלים קמד טו](https://he.wikisource.org/wiki/תהלים_קמד/הערות_נוסח#טו)
+  the preceding shin takes segol as in סימנים.
 - `audit` aligns the site's qri by verse and exact consonants in every word.
   A spelling or segmentation mismatch blocks reference transfer for the
   entire verse. Missing and mismatched verses still get rule analysis on
   the site's reading. The two placeholders in יהושע כא לו-לז count as
   missing. Alignment and change counts measure agreement between editions.
   Accuracy against Simanim or a reviewed כסא רחמים corpus remains unmeasured.
+
+## Reader geayot
+
+`read` streams all 23,204 MAM readings as JSON lines in OSIS key order,
+followed by a summary and attribution. Use the id to select a passage.
+Add `--letteris <file>` to `verse`, `read` or `audit` to opt into supplemental
+geayot. The library equivalent is `reading.with_geayot(witness)` with a
+complete verse from the same coordinate. An audit enriches only verses
+aligned to MAM. Omitting the option
+keeps the original analysis and all existing marks.
+
+The pass runs after the engine has decided sheva, dagesh and stress. It
+adds U+05BD at specific letters, keeps all existing points and reports
+each addition separately.
+
+- `meteg_letteris` records a stroke supported by the
+  [Letteris edition](https://github.com/benemanuel/letteris/tree/760fa9220b2a98a450da311139be3a7eb94293dd)
+  (GPL-3.0). The CLI verifies the SHA-256 of the separately downloaded file.
+  Its 23,202 mapped readings exclude שמות כ יג and דברים ה יז because of
+  split verses and multiple cantillation systems. No reading is imported
+  from a verse with a different word count or more than one consonantal
+  mismatch. A single differing word is skipped. Each candidate requires
+  matching consonants and a compatible vowel, accounting for holam and
+  shuruq spelling. A silent or unresolved sheva, qamats qatan, an accented
+  letter, the divine name and competing nearby strokes are protected.
+  In the last word the two final U+05BD positions must agree. Only earlier
+  strokes are eligible because silluq uses the same character.
+- In ויקרא כה י-יא the evidence supports הַֽחֲמִשִּׁים with a meteg on he.
+  The he of הַשְּׁבִיעִת stays unmarked in ויקרא כה ד and ויקרא כה כ,
+  as does the he of the plene spelling הַשְּׁבִיעִית in יהושע ו טז.
+
+The [MAM introduction](https://he.wikisource.org/wiki/ויקיטקסט:מבוא_למקרא_על_פי_המסורה/פרק_ג#נוסח_הגעיות_במהדורתנו)
+explains the distinction between the base text and additional reading
+aids. Keep the witness identifiable in review.
 
 ## Decisions and sources
 
@@ -54,6 +113,17 @@ and the כסא רחמים discussions of [long vowels](https://ykr.org.il/questi
 inform the rules. Stress, vowel length and cross-word gemination can require
 interpretation. The engine withholds the Hebrew long-vowel rule in Aramaic
 passages and treats ordinary qamats without a distinguishing edition cautiously.
+
+For הַֽמְלֵאָה in עמוס ב יג, the [MAM note](https://he.wikisource.org/wiki/עמוס_ב/הערות_נוסח#יג)
+records hataf patah on the mem. [Answer 13919](https://ykr.org.il/question/13919/)
+applies the short-vowel rule and reads silent sheva. The same analysis of
+הַֽמְנַשֶּׁה and וְהַֽמְאַסֵּף is an inference from that pattern.
+
+In [בראשית כז לא](https://he.wikisource.org/wiki/בראשית_כז/הערות_נוסח#לא)
+and [נחמיה ט ה](https://he.wikisource.org/wiki/נחמיה_ט/הערות_נוסח#ה)
+MAM explicitly marks mobile sheva on resh. If verse alignment fails,
+the local hataf patah in תְּבָרֲכַנִּי or בָּרֲכוּ still supports this
+reading at those coordinates. No other points transfer from the reference.
 
 When readings conflict, prefer a verified ruling of הרב מאיר מאזוז.
 Keep exceptions in `rules.rs` with their narrowest applicable scope and a test.
@@ -73,8 +143,11 @@ display projections only with a verified font and shaping engine.
 | --- | --- | --- |
 | שווא נע | U+05C8 | U+05B0 with ss04 |
 | דגש חזק | U+05C9 | U+05BC with ss05 |
+| קמץ קטן | U+05C7 | Same |
+| חטף קמץ | U+05B3 | Same |
 | שווא נח, דגש קל, שורוק, מפיק | Original | Original |
 | קדמא | U+05A8 | Same |
+| מתיגה | U+05A8 | Same |
 | פשטא מלרע | Final U+0599 | Final U+0599 |
 | פשטא מלעיל | Medial U+05A8 and final U+0599 | Same |
 

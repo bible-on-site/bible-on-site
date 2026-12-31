@@ -6,6 +6,7 @@ import {
 	getDivineNameMaskingSnapshot,
 	subscribeDivineNameMasking,
 } from "@/lib/divine-name-settings";
+import { niqqudText } from "./niqqud-text";
 
 /**
  * A canonical segment value, displayed with הסתר שם השם masking applied
@@ -16,11 +17,18 @@ import {
  * and after mount the stored preference is applied, and later changes
  * re-render in place.
  */
-export function DivineNameText({ value }: { value: string }) {
+export function DivineNameText({
+	value,
+	flags = "",
+}: {
+	value: string;
+	flags?: string;
+}) {
 	const settings = useSyncExternalStore(
 		subscribeDivineNameMasking,
 		getDivineNameMaskingSnapshot,
 		getDivineNameMaskingServerSnapshot,
 	);
-	return <>{maskDivineNameText(value, settings)}</>;
+	const masked = maskDivineNameText(value, settings);
+	return <>{masked === value ? niqqudText(value, flags) : masked}</>;
 }

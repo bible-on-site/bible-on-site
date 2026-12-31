@@ -88,7 +88,7 @@ public class TikkunFlowView : GraphicsView
 
     public TikkunFlowView() : this(TikkunFont.Shape) { }
 
-    internal TikkunFlowView(Func<string, float, float, TikkunGlyphRun> shapeWord)
+    internal TikkunFlowView(Func<string, float, float, string, TikkunGlyphRun> shapeWord)
     {
         Drawable = _drawable = new TikkunFlowDrawable(this, shapeWord);
         SetDynamicResource(LetterSpacingProperty, TextSpacing.ReadingResourceKey);
@@ -202,11 +202,11 @@ public class TikkunFlowView : GraphicsView
         private TikkunFlowLayout.Result? _readingLayoutSource;
         private TikkunReadingLayout? _readingLayout;
         private float _laidWidth = -1;
-        private readonly Func<string, float, float, TikkunGlyphRun> _shapeWord;
-        private readonly Dictionary<(string Text, float FontSize, float Spacing), TikkunGlyphRun> _runs = new();
+        private readonly Func<string, float, float, string, TikkunGlyphRun> _shapeWord;
+        private readonly Dictionary<(string Text, float FontSize, float Spacing, string FeatureMask), TikkunGlyphRun> _runs = new();
         private const float FauxBoldOffset = 0.5f;
 
-        public TikkunFlowDrawable(TikkunFlowView view, Func<string, float, float, TikkunGlyphRun> shapeWord)
+        public TikkunFlowDrawable(TikkunFlowView view, Func<string, float, float, string, TikkunGlyphRun> shapeWord)
         {
             _view = view;
             _shapeWord = shapeWord;
@@ -235,7 +235,7 @@ public class TikkunFlowView : GraphicsView
             var lineHeight = (float)_view.TextFontSize * (float)LineHeightFactor;
             foreach (var word in layout.Words)
             {
-                var run = GetRun(word.Text, word.FontSize);
+                var run = GetRun(word.Text, word.FontSize, word.FeatureMask);
                 // Reserve the marked font's full ascent/descent in both states.
                 // Native paths have no text box that Android can re-wrap (#2069).
                 // A long maqaf-linked word must stay intact even on a narrow
@@ -280,7 +280,7 @@ public class TikkunFlowView : GraphicsView
             if (_layout == null || Math.Abs(_laidWidth - textWidth) > 0.5f)
             {
                 var baseSize = (float)_view.TextFontSize;
-                _layout = TikkunFlowLayout.Layout(_words, (text, size, _) => GetRun(text, size).Width, baseSize,
+                _layout = TikkunFlowLayout.Layout(_words, (text, size, _, mask) => GetRun(text, size, mask).Width, baseSize,
                     textWidth, (float)LineHeightFactor, (float)_view.LetterSpacing);
                 _laidWidth = textWidth;
             }
@@ -318,9 +318,9 @@ public class TikkunFlowView : GraphicsView
             _words = TikkunKorimTextBuilder.BuildWords(_view.Pasukim, _view.RepeatEachPasuk);
             var fontSize = (float)_view.TextFontSize;
             var spacing = (float)_view.LetterSpacing;
-            var active = _words.Select(w => (w.Text, w.FontSizeScale * fontSize, spacing)).ToHashSet();
-            active.Add((" ", fontSize, spacing));
-            active.Add((TikkunFlowLayout.StumaProbe, fontSize, spacing));
+            var active = _words.Select(w => (w.Text, w.FontSizeScale * fontSize, spacing, w.FeatureMask)).ToHashSet();
+            active.Add((" ", fontSize, spacing, string.Empty));
+            active.Add((TikkunFlowLayout.StumaProbe, fontSize, spacing, string.Empty));
             foreach (var key in _runs.Keys.Where(k => !active.Contains(k)).ToArray())
             {
                 _runs.Remove(key);
@@ -343,13 +343,13 @@ public class TikkunFlowView : GraphicsView
             }
         }
 
-        private TikkunGlyphRun GetRun(string text, float fontSize)
+        private TikkunGlyphRun GetRun(string text, float fontSize, string featureMask)
         {
             var spacing = (float)_view.LetterSpacing;
-            var key = (text, fontSize, spacing);
+            var key = (text, fontSize, spacing, featureMask);
             if (!_runs.TryGetValue(key, out var run))
             {
-                run = _shapeWord(text, fontSize, spacing);
+                run = _shapeWord(text, fontSize, spacing, featureMask);
                 _runs[key] = run;
             }
             return run;

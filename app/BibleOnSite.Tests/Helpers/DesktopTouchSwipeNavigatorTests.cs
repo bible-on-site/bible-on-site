@@ -5,11 +5,11 @@ namespace BibleOnSite.Tests.Helpers;
 public class DesktopTouchSwipeNavigatorTests
 {
     [Theory]
-    [InlineData(false, 48, 0, 1)]
-    [InlineData(true, -80, 12, -1)]
-    [InlineData(false, -48, 0, -1)]
-    [InlineData(true, 80, -12, 1)]
-    public void CompletedHorizontalManipulationStepsInThePhysicalRtlDirection(bool pen, int dx, int dy, int direction)
+    [InlineData(false, 48, 0, -1)]
+    [InlineData(true, -80, 12, 1)]
+    [InlineData(false, -48, 0, 1)]
+    [InlineData(true, 80, -12, -1)]
+    public void CompletedHorizontalManipulationStepsInHebrewReadingDirection(bool pen, int dx, int dy, int direction)
     {
         var device = pen ? DesktopSwipeDevice.Pen : DesktopSwipeDevice.Touch;
         Assert.Equal(direction, DesktopTouchSwipeNavigator.Direction(device, dx, dy));

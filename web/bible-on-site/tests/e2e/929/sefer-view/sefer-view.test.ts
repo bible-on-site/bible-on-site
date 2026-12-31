@@ -222,6 +222,43 @@ test.describe("Sefer view", () => {
 			),
 		).toBe(true);
 	});
+	test("prepared paper keeps its layout but only nearby faces request layers", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto("/929/300?book", { waitUntil: "load" });
+		await waitForInitialTurnInputReady(page);
+		const paper = page.locator(".he-book .page--paper.flipbook-layout-dormant");
+		const prepared = await paper.evaluateAll((pages) =>
+			pages.map((leaf) => {
+				const pane = leaf.querySelector(".flipbook-page-scrollport");
+				if (!pane) throw new Error("Missing prepared scrollport");
+				const style = getComputedStyle(leaf);
+				return {
+					width: leaf.getBoundingClientRect().width,
+					visibility: style.visibility,
+					transformStyle: style.transformStyle,
+					backfaceVisibility: style.backfaceVisibility,
+					willChange: style.willChange,
+					paneWillChange: getComputedStyle(pane).willChange,
+				};
+			}),
+		);
+		expect(prepared.length).toBeGreaterThan(0);
+		for (const face of prepared) {
+			expect(face.width).toBeGreaterThan(0);
+			expect(face.visibility).toBe("hidden");
+			expect(face.transformStyle).toBe("flat");
+			expect(face.backfaceVisibility).toBe("visible");
+			expect(face.willChange).toBe("auto");
+			expect(face.paneWillChange).toBe("auto");
+		}
+		const underlay = page.locator(
+			".he-book .page--paper.even:not(.current-page, .flipbook-layout-dormant) > .flipbook-page-scrollport.flipbook-layout-dormant",
+		);
+		await expect(underlay.first()).toHaveCSS("will-change", "opacity");
+	});
+
 	test("resting spread leaves paint text without a composited layer (#3927)", async ({
 		page,
 	}) => {

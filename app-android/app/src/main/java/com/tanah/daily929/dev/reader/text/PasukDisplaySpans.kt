@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.reader.text
 
+import com.tanah.daily929.dev.reader.data.NiqqudFeature
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
 
@@ -51,6 +52,9 @@ class PasukDisplaySpan(
 
     /** Bold weight — the reciting word on a selected row, parsha markers. */
     val bold: Boolean = false,
+
+    /** OpenType settings over complete letter clusters, relative to this span. */
+    val features: List<NiqqudFeature> = emptyList(),
 )
 
 /** One canonical spoken segment's UTF-16 range inside a rendered pasuk row. */
@@ -209,7 +213,9 @@ object PasukDisplaySpans {
             val canonicalIndex = pasuk.canonicalSegmentIndex(listIndex)
             val occurrence = highlightedSegments?.contains(canonicalIndex - 1) == true
             when (segment.type) {
-                PasukSegment.Type.KTIV -> if (segment.value.isNotEmpty()) appendWord(displayValue, occurrence)
+                PasukSegment.Type.KTIV -> if (segment.value.isNotEmpty()) {
+                    appendWord(DivineNameMasking.maskText(displayValue, inputs.masking), occurrence)
+                }
                 PasukSegment.Type.QRI -> appendQri(segment, displayValue, canonicalIndex, occurrence)
                 PasukSegment.Type.PTUHA -> appendParshaMarker(" {פ} ", occurrence)
                 PasukSegment.Type.STUMA -> appendParshaMarker(" {ס} ", occurrence)
@@ -226,67 +232,37 @@ object PasukDisplaySpans {
         }
 
         private fun appendQri(segment: PasukSegment, displayValue: String, canonicalIndex: Int, occurrence: Boolean) {
-            if (segment.isQriDifferentThanKtiv) {
-                appendDivergentQri(displayValue, canonicalIndex, occurrence)
-            } else {
-                appendOrdinaryQri(segment, displayValue, canonicalIndex, occurrence)
-            }
-        }
-
-        private fun appendDivergentQri(displayValue: String, canonicalIndex: Int, occurrence: Boolean) {
-            // Qri differs from ktiv: "(קְרִי: value)" with bracket furniture.
-            flushPlain()
-            spans.add(
-                PasukDisplaySpan(
-                    text = PasukDisplaySpans.QRI_OPEN,
-                    color = PasukSpanColor.QRI,
-                    fixedSizeSp = PasukDisplaySpans.QRI_FURNITURE_SIZE_SP,
-                ),
-            )
-            val variantReciting = recitingSegment == canonicalIndex
-            spans.add(
-                PasukDisplaySpan(
-                    text = DivineNameMasking.maskText(displayValue, inputs.masking),
-                    color = if (variantReciting) PasukSpanColor.RECITING else PasukSpanColor.QRI,
-                    background = wordBackground(variantReciting, occurrence),
-                    bold = variantReciting && selected,
-                ),
-            )
-            spans.add(
-                PasukDisplaySpan(
-                    text = PasukDisplaySpans.QRI_CLOSE,
-                    color = PasukSpanColor.QRI,
-                    fixedSizeSp = PasukDisplaySpans.QRI_FURNITURE_SIZE_SP,
-                ),
-            )
-        }
-
-        private fun appendOrdinaryQri(
-            segment: PasukSegment,
-            displayValue: String,
-            canonicalIndex: Int,
-            occurrence: Boolean,
-        ) {
-            if (segment.value.isEmpty()) {
-                return
-            }
-            if (recitingSegment == canonicalIndex) {
+            val bracket = segment.isQriDifferentThanKtiv
+            val reciting = recitingSegment == canonicalIndex
+            val text = DivineNameMasking.maskText(displayValue, inputs.masking)
+            val features = segment.featuresFor(text)
+            if (bracket || reciting || features.isNotEmpty()) {
                 flushPlain()
+                if (bracket) appendBracket(QRI_OPEN)
                 spans.add(
                     PasukDisplaySpan(
-                        text = DivineNameMasking.maskText(displayValue, inputs.masking),
-                        color = PasukSpanColor.RECITING,
-                        background = PasukDisplaySpans.recitingBackground(selected),
-                        bold = selected,
+                        text = text,
+                        color = when {
+                            reciting -> PasukSpanColor.RECITING
+                            bracket -> PasukSpanColor.QRI
+                            else -> null
+                        },
+                        background = wordBackground(reciting, occurrence),
+                        bold = reciting && selected,
+                        features = features,
                     ),
                 )
-            } else {
-                appendWord(displayValue, occurrence)
+                if (bracket) appendBracket(QRI_CLOSE)
+            } else if (text.isNotEmpty()) {
+                appendWord(text, occurrence)
             }
         }
 
-        private fun appendWord(displayValue: String, occurrence: Boolean) {
-            val text = DivineNameMasking.maskText(displayValue, inputs.masking)
+        private fun appendBracket(text: String) {
+            spans.add(PasukDisplaySpan(text, PasukSpanColor.QRI, fixedSizeSp = QRI_FURNITURE_SIZE_SP))
+        }
+
+        private fun appendWord(text: String, occurrence: Boolean) {
             if (occurrence) {
                 flushPlain()
                 spans.add(PasukDisplaySpan(text, background = PasukSpanBackground.OCCURRENCE))
@@ -337,8 +313,8 @@ object PasukDisplaySpans {
             return segment.value
         }
         val canonicalIndex = pasuk.canonicalSegmentIndex(listIndex)
-        return taamim?.displayValue(pasuk.perekId, pasuk.pasukNum, canonicalIndex, segment.value, mode)
-            ?: segment.value
+        val reading = segment.reading?.text ?: segment.value
+        return taamim?.displayValue(pasuk.perekId, pasuk.pasukNum, canonicalIndex, reading, mode) ?: reading
     }
 
     private fun Pasuk.canonicalSegmentIndex(listIndex: Int): Int = segmentIndexOffset + listIndex + 1

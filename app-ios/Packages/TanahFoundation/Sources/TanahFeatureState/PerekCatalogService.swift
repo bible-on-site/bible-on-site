@@ -58,15 +58,7 @@ public actor PerekCatalogService {
     /// when a fixture or legacy pack has no qri rows at all. Segment rows are
     /// word-sized values in stable SQLite id order.
     public func pesukim(perekID: Int) async throws -> [PerekPasuk] {
-        if TaamimVariants.isPassagePerek(perekID) {
-            return try await passagePesukim(perekID: perekID)
-        }
-        let database = try await requiredDatabase()
-        let qri = try await loadPesukim(database: database, perekID: perekID, segmentType: "qri")
-        guard qri.isEmpty else {
-            return qri
-        }
-        return try await loadPesukim(database: database, perekID: perekID, segmentType: "ktiv")
+        try await passagePesukim(perekID: perekID)
     }
 
     /// Reads the complete canonical segment sequence for segment-accurate
@@ -128,39 +120,12 @@ public actor PerekCatalogService {
         return result
     }
 
-    private func loadPesukim(
-        database: SQLiteDatabase,
-        perekID: Int,
-        segmentType: String
-    ) async throws -> [PerekPasuk] {
-        let rows = try await database.query(
-            "SELECT s.pasuk_id AS pasuk_id, v.value AS word "
-                + "FROM tanah_pasuk_segment s "
-                + "JOIN tanah_pasuk_segment_value v ON v.id = s.id "
-                + "WHERE s.perek_id = ? AND s.segment_type = ? "
-                + "ORDER BY s.pasuk_id, s.id",
-            parameters: [.integer(Int64(perekID)), .text(segmentType)]
-        )
-        var wordsByPasuk: [Int: [String]] = [:]
-        for row in rows {
-            guard let pasuk = sqliteIntegerValue(row["pasuk_id"]),
-                let word = sqliteStringValue(row["word"])
-            else {
-                continue
+    private func joinWords(_ words: [NiqqudReading]) -> NiqqudReading {
+        words.reduce(into: NiqqudReading()) { reading, word in
+            if !reading.text.isEmpty, !reading.text.hasSuffix("\u{05BE}") {
+                reading.append(NiqqudReading(" "))
             }
-            wordsByPasuk[pasuk, default: []].append(word)
-        }
-        return wordsByPasuk.keys.sorted().map { pasuk in
-            PerekPasuk(number: pasuk, text: joinWords(wordsByPasuk[pasuk, default: []]))
-        }
-    }
-
-    private func joinWords(_ words: [String]) -> String {
-        words.reduce(into: "") { text, word in
-            if !text.isEmpty, !text.hasSuffix("\u{05BE}") {
-                text += " "
-            }
-            text += word
+            reading.append(word)
         }
     }
 
@@ -297,9 +262,9 @@ extension PerekCatalogService {
             let display = PasukDisplayText(perekID: perekID) { mode in
                 joinWords(
                     words.map { index, segment in
-                        TaamimVariants.displayValue(
+                        TaamimVariants.reading(
                             perekID: perekID, pasuk: pasuk.number, segmentIndex: index + 1,
-                            canonical: segment.value, mode: mode
+                            canonical: segment.value, mode: mode, qri: segment.type == .qri
                         )
                     }
                 )

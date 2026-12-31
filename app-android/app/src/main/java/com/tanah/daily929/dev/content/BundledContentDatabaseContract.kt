@@ -60,6 +60,13 @@ data class BundledContentDatabaseContract(
 
 private const val METADATA_TABLE_NAME = "_metadata"
 private const val PEREK_ID_COLUMN = "perek_id"
+private const val READING_ID_COLUMN = "reading_id"
+private const val SCHEME_ID_COLUMN = "scheme_id"
+private const val ORDINAL_COLUMN = "ordinal"
+private const val START_PEREK_ID_COLUMN = "start_perek_id"
+private const val START_PASUK_COLUMN = "start_pasuk"
+private const val DIVISION_ID_COLUMN = "division_id"
+private const val UNIT_ID_COLUMN = "unit_id"
 private val METADATA_COLUMNS = setOf("key", "value")
 
 /** Exact bundled content database contracts from the Android behavioral specification. */
@@ -90,12 +97,12 @@ object BundledContentDatabaseContracts {
             table("tanah_perek_date", PEREK_ID_COLUMN, "cycle", "date", "hebdate", "star_rise"),
             table(
                 "tanah_reading_unit",
-                "division_id", "unit_id", "slug", "sefer_id", "unit_order", "heading", "closing_break",
+                DIVISION_ID_COLUMN, UNIT_ID_COLUMN, "slug", "sefer_id", "unit_order", "heading", "closing_break",
             ),
             table(
                 "tanah_reading_unit_range",
-                "division_id", "unit_id", "range_index", "auxiliary_ordinal", "auxiliary_id",
-                "auxiliary_label", "start_perek_id", "start_pasuk", "start_segment_index",
+                DIVISION_ID_COLUMN, UNIT_ID_COLUMN, "range_index", "auxiliary_ordinal", "auxiliary_id",
+                "auxiliary_label", START_PEREK_ID_COLUMN, START_PASUK_COLUMN, "start_segment_index",
                 "end_perek_id", "end_pasuk", "end_segment_index",
             ),
             table(
@@ -106,6 +113,22 @@ object BundledContentDatabaseContracts {
             table(
                 "tanah_perek_pasuk_metric",
                 PEREK_ID_COLUMN, "pasuk", "word_count", "cumulative_words", "calc_version",
+            ),
+            table("tanah_parasha_reading", "id", "kind", "applicability"),
+            table(
+                "tanah_parasha_reading_unit",
+                READING_ID_COLUMN, "unit_position", DIVISION_ID_COLUMN, UNIT_ID_COLUMN,
+            ),
+            table(
+                "tanah_parasha_aliyah",
+                READING_ID_COLUMN, SCHEME_ID_COLUMN, ORDINAL_COLUMN, "role", "label",
+                START_PEREK_ID_COLUMN, START_PASUK_COLUMN,
+            ),
+            table("tanah_parasha_aliyah_scheme", "id", "label", "scheme_order"),
+            table(
+                "tanah_parasha_aliyah_alternative",
+                READING_ID_COLUMN, SCHEME_ID_COLUMN, ORDINAL_COLUMN, "alternative",
+                START_PEREK_ID_COLUMN, START_PASUK_COLUMN, "custom", "source",
             ),
         ),
     )

@@ -205,6 +205,7 @@ object PasukTextRenderer {
         if (span.bold) {
             builder.setSpan(AlHeperekEmphasisSpan(boldFace), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        builder.applyNiqqud(span.features, start)
     }
 
     /**

@@ -1,0 +1,101 @@
+# Plan: תיקון קוראים in scroll layout
+
+**Status:** the website view is implemented; the native steps below are not.
+
+The scroll layout ([torah-scroll-layout.md](../data/torah-scroll-layout.md))
+is one shared source. Every client renders the same 245 columns of 42 rows and
+never wraps rows on its own.
+
+## Website
+
+`/תיקון-קוראים` lists the 54 parashot, and `/תיקון-קוראים/{parasha}` shows the
+columns each one is written on: the scroll spelling facing the vocalized text,
+row against row, both in Al Heperek. It opens on the scroll side alone, drawn
+as a Sefer Torah: rollers whose thickness follows the place in the Torah,
+scored lines, and a stitched seam every four columns, a common sheet length
+rather than sourced data. The reader can show both sides or the vocalized one,
+and choose bare rollers (עצי חיים) or an upright case (תיק). The case
+follows Mizrahi custom: one body of carved silver around the scroll, on a single
+base and under one large cone, with a lining, rimonim, browner parchment and a
+crimson cloth. Ornament keeps to vines, beads and pomegranates, and avoids any
+cross-like shape.
+
+The bare rollers follow Ashkenazi custom: turned wooden staves with crowned
+handles, and silver-hooped discs engraved with Mishlei 3:18. A pointer lies on
+the blue cloth above the parchment.
+
+The silver and the wood are not drawn but rendered in Blender:
+`scripts/tik/render.py` models the case for three screen widths and
+`scripts/tik/render_rollers.py` the staves and the pointer. The pictures are
+committed beside the page, which repeats the scripts' measures, so change both
+together. The scroll
+stays live text between the pictures, its staves standing on the case's floor.
+
+A parasha opens on its first row, which is usually far down a column, and
+changing the view keeps the column and row in place. On the scroll side,
+pressing a row shows it vocalized; from the keyboard Enter walks down the rows
+and Escape closes. A phone has no room for two columns, so there each scroll
+row stands under its vocalized row. Both pages lie on a velvet cloth,
+and the parchment is unrolled when a page opens.
+
+The list of parashot is itself one open scroll with a sefer on each column.
+Above it hangs a silver shield (טס) whose plate names the parasha of the coming
+Shabbat, and a pointer (יד) marks it in the list. The schedule is Israel's,
+computed as in the MAUI app and pinned to the same published schedule.
+
+Special days have pages of the same kind, with one scroll for each Sefer Torah
+taken out. The reader picks the division of the aliyot (Shabbat, weekday,
+custom or joined parasha), starting from the custom saved in the reader
+settings. The haftarah follows the scroll as vocalized text, since the row data
+covers the Torah only.
+
+Possible later additions: the second festival days of the diaspora, joined
+parashot on one page, and recitation that follows the rows.
+
+## Native apps
+
+### 1. Offline content pack
+
+Export the layout into the bundled scripture SQLite, next to the aliyah tables:
+
+- `tanah_scroll_row`: column, row, whether an open section ends it.
+- `tanah_scroll_block`: column, row, block, separator, and the first and last
+  word coordinates.
+- `tanah_scroll_word`: coordinate, written letters where they differ from the
+  corpus, special letter index and form.
+- `tanah_scroll_source`: provenance and license.
+
+The schema goes in `data/sqlite/tanah_structure.sql` and the writer in
+`data/sefaria/pipelines/tanah-view/src/reading_units.rs`, called from
+`commands/sqlite.rs`. Add the layout JSON to the `perushim_pipeline` inputs in
+`devops/github/ci/determine-changes.ts`, then regenerate the pack and extend
+the bundled database contracts of both apps. Rust tests repeat the word
+coverage and letter-count checks.
+
+### 2. Android
+
+`TikkunFlowView` wraps words greedily to the screen width, so its rows are not
+the rows of a scroll. In the Parasha reader, feed it the exported rows instead:
+one line per scroll row, scaled so the longest row fits, and the section and
+song spaces from the blocks. Draw the same two scroll exteriors. The greedy flow stays for books outside the Torah
+and for the chapter reader.
+
+A phone in portrait shows one side at a time, and the existing tap that toggles
+the marks switches between the scroll spelling and the vocalized text without
+moving a row. Tablets and landscape show both sides.
+
+### 3. iOS
+
+iOS has no tikkun mode. Add one to the Parasha unit pages
+(`ReadingUnitFlipBookPageView`), one scroll column per page, with the same
+toggle and scaling as Android.
+
+### 4. Existing MAUI app
+
+It receives the regenerated pack only. Its tikkun mode stays as it is.
+
+### Order
+
+Ship the content pack first, since both apps need it. Then Android, which
+already has a tikkun surface and settings, and iOS last. Each is its own pull
+request.

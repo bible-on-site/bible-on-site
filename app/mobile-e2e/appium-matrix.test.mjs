@@ -147,7 +147,7 @@ test("the iOS simulator boots only after a local app build", () => {
   assert(build !== -1 && build < boot && boot < download);
 });
 
-test("the iOS planner receives explicit serialized-fleet acquisition cost inputs", () => {
+test("the iOS planner receives explicit post-ungate fleet acquisition cost inputs", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e.yml", import.meta.url), "utf8");
   const androidPlan = workflow.indexOf("name: Plan runtime-balanced Android shards");
   const iosPlan = workflow.indexOf("name: Plan runtime-balanced iOS shards");
@@ -155,10 +155,10 @@ test("the iOS planner receives explicit serialized-fleet acquisition cost inputs
   assert(androidPlan !== -1 && iosPlan !== -1 && iosMatrix !== -1);
   const iosBlock = workflow.slice(iosPlan, iosMatrix);
   for (const input of [
-    "--fleet-width 1",
+    "--fleet-width 3",
     "--setup-minutes 9",
-    "--acquisition-minutes 10",
-    "--acquisition-failure-rate 0.5",
+    "--acquisition-minutes 8",
+    "--acquisition-failure-rate 0.1",
     "--acquisition-failure-minutes 15",
     "--runtime-inflation 1.2",
   ]) {

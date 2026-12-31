@@ -18,16 +18,25 @@ import { brotliDecompressSync } from "node:zlib";
 
 test("upgrades existing raw reader assets to Brotli without rewriting compressed assets", () => {
 	const temporaryDirectory = realpathSync(tmpdir());
-	const fixture = mkdtempSync(
-		join(temporaryDirectory, "reader-asset-upgrade-"),
-	);
+	const root = mkdtempSync(join(temporaryDirectory, "reader-asset-upgrade-"));
+	const fixture = join(root, "site");
 	try {
 		for (const directory of [
 			"scripts",
+			"src/lib/tanach",
 			"src/data/db",
 			"public/generated/sefarim",
 		])
 			mkdirSync(join(fixture, directory), { recursive: true });
+		mkdirSync(join(root, "shared/niqqud"), { recursive: true });
+		writeFileSync(
+			join(root, "shared/niqqud/reading.json"),
+			JSON.stringify({ version: 1, chapters: [] }),
+		);
+		copyFileSync(
+			join(process.cwd(), "src/lib/tanach/niqqud.ts"),
+			join(fixture, "src/lib/tanach/niqqud.ts"),
+		);
 		const source = {
 			name: "Test book",
 			helek: "Test",
@@ -64,7 +73,7 @@ test("upgrades existing raw reader assets to Brotli without rewriting compressed
 		execFileSync(process.execPath, [script]);
 		expect(statSync(asset).mtimeMs).toBe(unchangedTime.getTime());
 	} finally {
-		expect(dirname(realpathSync(fixture))).toBe(temporaryDirectory);
-		rmSync(fixture, { recursive: true, force: true });
+		expect(dirname(realpathSync(root))).toBe(temporaryDirectory);
+		rmSync(root, { recursive: true, force: true });
 	}
 });

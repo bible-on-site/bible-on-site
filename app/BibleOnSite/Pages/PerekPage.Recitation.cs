@@ -554,19 +554,7 @@ public partial class PerekPage
                 formatted.Spans.Add(new Span { Text = "(קְרִי: ", TextColor = Pasuk.QriTextColor });
             }
 
-            var span = new Span
-            {
-                Text = segment.Type switch
-                {
-                    SegmentType.Ptuha => " {פ} ",
-                    SegmentType.Stuma => " {ס} ",
-                    // Display masking only — word/segment indices stay canonical
-                    // so tapped-word recitation keeps its timing alignment.
-                    // MaskText (not MaskValue): a bracketed qri holds several words.
-                    _ => DivineNameMasking.MaskText(
-                        TaamimVariants.SegmentDisplayValue(pasuk, i))
-                }
-            };
+            var span = NiqqudReading.ForSegment(pasuk, i).CreateSpan();
             var word = track!.GetWord(pasuk.PasukNum, i + 1);
             if (word != null)
             {
@@ -593,7 +581,7 @@ public partial class PerekPage
 
             if (i < pasuk.Segments.Count - 1 &&
                 segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) &&
-                !TaamimVariants.SegmentEndsWithMaqaf(pasuk, i))
+                !span.Text.EndsWith('־'))
             {
                 formatted.Spans.Add(new Span { Text = " " });
             }

@@ -4,6 +4,8 @@ import com.tanah.daily929.dev.content.AtomicFileRename
 import com.tanah.daily929.dev.migration.LegacyAndroidSharedPreferences
 import com.tanah.daily929.dev.migration.LegacyReadingState
 import com.tanah.daily929.dev.migration.LegacyReadingStateMigration
+import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import java.io.File
 import java.io.IOException
 import kotlinx.serialization.Serializable
@@ -19,6 +21,11 @@ private const val REPORT_DIRECTORY = "debug-contract-shell"
 private const val REPORT_FILE_NAME = "legacy-migration-probe-report.json"
 private const val BOOKMARK_NAMES_FILE_NAME = "bookmarked-perek-names.json"
 private const val SHARED_PREFERENCES_DIRECTORY = "shared_prefs"
+private const val HYPHEN_MASK_OPTION = "hyphen"
+private const val HEH_MASK_OPTION = "heh"
+private const val ASIS_MASK_OPTION = "asis"
+private const val EFFECTS_VOLUME_KEY = "effectsVolume"
+private const val EFFECTS_VOLUME_DEFAULT = 1.0
 
 /** Machine-readable state emitted by the debug-only legacy migration probe. */
 @Serializable
@@ -32,7 +39,38 @@ internal data class LegacyMigrationProbeReport(
     val preferencesFilePresent: Boolean,
     val bookmarkNamesFilePresent: Boolean,
     val state: LegacyMigrationProbeState? = null,
+    val adoptedPreferences: AdoptedPreferencesProbeState? = null,
     val error: String? = null,
+)
+
+/**
+ * The durable-state dimensions AC-1 pins beyond the migration slice, read
+ * through the native typed preference surface over the live default store.
+ * In the harness namespace the live store plays exactly the role the
+ * production `<applicationId>_preferences` file plays across the real
+ * in-place upgrade, so these values are the adoptive continuity evidence.
+ */
+@Serializable
+internal data class AdoptedPreferencesProbeState(
+    val fontFactor: Double,
+    val pasukFontPercent: Double,
+    val perushFontPercent: Double,
+    val articleFontPercent: Double,
+    val readingLetterSpacing: Double,
+    val divineNameMaskingEnabled: Boolean,
+    val divineNameMaskElohim: String,
+    val divineNameMaskElohimCustom: String,
+    val divineNameMaskYhwh: String,
+    val divineNameMaskYhwhCustom: String,
+    val divineNameMaskEl: String,
+    val divineNameMaskShaddai: String,
+    val divineNameMaskShaddaiCustom: String,
+    val recitationSpeed: Double,
+    val recitationVolume: Double,
+    val lessonsVolume: Double,
+    val effectsVolume: Double,
+    val recitationVersePauseMs: Int,
+    val recitationAutoScroll: Boolean,
 )
 
 /** First-slice migration values included in the machine-readable probe report. */
@@ -56,6 +94,7 @@ internal class LegacyMigrationProbe(
     private val reportFile: File,
     private val applicationId: String,
     private val atomicRename: AtomicFileRename,
+    private val liveStore: PreferenceKeyValueStore? = null,
 ) {
     fun run(): DebugShellProbeResult {
         val report = createReport()
@@ -111,8 +150,47 @@ internal class LegacyMigrationProbe(
         preferencesFilePresent = legacyPreferencesFile.isFile,
         bookmarkNamesFilePresent = bookmarkNamesFile.isFile,
         state = state,
+        adoptedPreferences = liveStore?.let { readAdoptedPreferences(it) },
         error = error,
     )
+
+    /**
+     * Reads the durable-state dimensions through the real typed surface. The
+     * null-file construction keeps the probe read-only: legacy bookmark-name
+     * migration is impossible without the file, so adoption never writes.
+     */
+    private fun readAdoptedPreferences(store: PreferenceKeyValueStore): AdoptedPreferencesProbeState {
+        val preferences = AppPreferences(store)
+        return AdoptedPreferencesProbeState(
+            fontFactor = preferences.fontFactor,
+            pasukFontPercent = preferences.pasukFontPercent,
+            perushFontPercent = preferences.perushFontPercent,
+            articleFontPercent = preferences.articleFontPercent,
+            readingLetterSpacing = preferences.readingLetterSpacing,
+            divineNameMaskingEnabled = preferences.divineNameMaskingEnabled,
+            divineNameMaskElohim = preferences.divineNameMaskOption(
+                AppPreferences.KEY_MASK_ELOHIM, HYPHEN_MASK_OPTION,
+            ),
+            divineNameMaskElohimCustom = preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_ELOHIM_CUSTOM),
+            divineNameMaskYhwh = preferences.divineNameMaskOption(
+                AppPreferences.KEY_MASK_YHWH, HEH_MASK_OPTION,
+            ),
+            divineNameMaskYhwhCustom = preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_YHWH_CUSTOM),
+            divineNameMaskEl = preferences.divineNameMaskOption(
+                AppPreferences.KEY_MASK_EL, HYPHEN_MASK_OPTION,
+            ),
+            divineNameMaskShaddai = preferences.divineNameMaskOption(
+                AppPreferences.KEY_MASK_SHADDAI, ASIS_MASK_OPTION,
+            ),
+            divineNameMaskShaddaiCustom = preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_SHADDAI_CUSTOM),
+            recitationSpeed = preferences.recitationSpeed,
+            recitationVolume = preferences.recitationVolume,
+            lessonsVolume = preferences.lessonsVolume,
+            effectsVolume = store.getDouble(EFFECTS_VOLUME_KEY, EFFECTS_VOLUME_DEFAULT),
+            recitationVersePauseMs = preferences.recitationVersePauseMs,
+            recitationAutoScroll = preferences.recitationAutoScroll,
+        )
+    }
 
     /**
      * Writes the report to a temporary sibling and atomically renames it over
