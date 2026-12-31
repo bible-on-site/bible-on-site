@@ -51,11 +51,16 @@ extension TanahDaily929UITests {
     @MainActor
     func testTiqqunOpensFromTheParashaInBothCasings() {
         let app = launchIsolatedApp()
-        openParasha("בראשית", in: app)
+        openParasha("נח", in: app)
         app.buttons["ReadingUnitTiqqun"].firstMatch.tap()
 
         let next = app.buttons["TiqqunNextColumn"]
         XCTAssertTrue(next.waitForExistence(timeout: 10))
+        let startRow = app.staticTexts["TiqqunRow-6-31"].firstMatch
+        XCTAssertTrue(startRow.waitForExistence(timeout: 5))
+        let startRowVisible = NSPredicate { _, _ in startRow.isHittable }
+        expectation(for: startRowVisible, evaluatedWith: startRow)
+        waitForExpectations(timeout: 5)
         captureScreenshot(name: "tiqqun-rollers")
         app.buttons["תיק"].firstMatch.tap()
         captureScreenshot(name: "tiqqun-tik")
