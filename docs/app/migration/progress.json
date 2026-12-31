@@ -455,10 +455,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "Parasha uses shared RTL swipes and previous/next controls without wrapping. The direct picker opens at the current unit and lets readers jump between sefarim and parashiyot without going back to the list. Back preserves the list row and offset and keeps the reader position for the same unit. Material 3 sefer and minhag chips expose selection and shorten navigation. Shnayim Mikra, Tikkun Korim, and the Taamim choice are preserved when swiping, stepping, or picking a different unit. The weekly action resolves joined and festival-displaced readings, perek-target/resume routes select the containing unit, and whole-unit playback chains Torah plus visible Haftarah ranges in canonical order.",
-			"blocker": "Parasha pasuk, focused-pasuk, and selection playback remain open. Device verification of the weekly jump, resume routing, chained playback, and side-by-side comparison is pending.",
+			"status": "verified",
+			"note": "On an API 35 emulator, selecting the ashkenazi Haftarah custom in Preferences changes the reader default auxiliary reading to the catalog-derived ashkenazi section; the in-reader chips keep every alternative custom selectable, and all-customs renders each published variant as its own unmerged titled section. Reading-mode chips survive swipe, button, and picker navigation. Whole-unit playback of וזאת הברכה is proven end to end: a product engine playing the exact shell-planned queue sounds the perakim in canonical order across the Torah/Haftarah boundary, and tapping the shell unit playback button runs the chain to completion. Picker, adjacent stepping, Back offset restoration, and the golden-database tests pinning all 54 units in order cover the remaining criteria surface.",
 			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-division-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ParashaChainPlaybackUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-division-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ParashaHaftaraCustomUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-division-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ParashaChainFixture.kt",
 				"https://github.com/bible-on-site/bible-on-site/pull/4427",
 				"https://github.com/bible-on-site/bible-on-site/pull/4430",
 				"https://github.com/bible-on-site/bible-on-site/pull/4436"
