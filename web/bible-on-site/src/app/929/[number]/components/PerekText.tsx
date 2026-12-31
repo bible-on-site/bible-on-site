@@ -1,4 +1,6 @@
 import { toLetters } from "gematry";
+import { InlineScript } from "@/app/components/InlineScript";
+import { PASUK_TARGET_BOOTSTRAP_JS } from "@/lib/pasuk-target-bootstrap";
 import { Fragment, Suspense } from "react";
 import type { PerekObj } from "@/data/perek-dto";
 import type { PerekIllustration } from "@/lib/seo/perek-illustrations";
@@ -40,7 +42,8 @@ export function PerekText({
 								eager={illustration.id === priorityImageId}
 							/>
 						))}
-						<span id={`pasuk-${pasukNumber}`}>
+						{/* The hash is client-only, so any verse can gain selection attributes from the bootstrap before hydration. */}
+						<span id={`pasuk-${pasukNumber}`} suppressHydrationWarning>
 							<span className={styles.pasukNum}>{toLetters(pasukNumber)}</span>{" "}
 							{renderPasukWithEntityRefs(
 								pasuk.segments,
@@ -65,6 +68,7 @@ export function PerekText({
 					</Fragment>
 				);
 			})}
+			<InlineScript html={PASUK_TARGET_BOOTSTRAP_JS} />
 		</article>
 	);
 }
