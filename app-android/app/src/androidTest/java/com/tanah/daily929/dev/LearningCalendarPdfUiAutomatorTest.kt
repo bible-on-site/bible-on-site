@@ -153,7 +153,7 @@ private data class LiveArtifact(val objectKey: String, val filename: String)
  * in-bounds month, so absence is a real publication regression, not test noise.
  */
 private fun liveManifestArtifact(key: String): LiveArtifact {
-    val body = httpGet("$PRODUCTION_ASSETS_BASE/generated/calendar-pdf/manifest.json")
+    val body = httpGetManifest()
     val root = Json.parseToJsonElement(body).jsonObject
     val artifacts = root.getValue("artifacts").jsonObject
     val artifact = checkNotNull(artifacts[key]?.jsonObject) {
@@ -165,13 +165,13 @@ private fun liveManifestArtifact(key: String): LiveArtifact {
     )
 }
 
-private fun httpGet(url: String): String {
-    val connection = URI.create(url).toURL().openConnection() as HttpURLConnection
+private fun httpGetManifest(): String {
+    val connection = MANIFEST_URI.toURL().openConnection() as HttpURLConnection
     connection.connectTimeout = NETWORK_TIMEOUT_MS
     connection.readTimeout = NETWORK_TIMEOUT_MS
     return try {
         if (connection.responseCode !in HTTP_SUCCESS_RANGE) {
-            throw IOException("GET $url answered ${connection.responseCode}")
+            throw IOException("GET $MANIFEST_URI answered ${connection.responseCode}")
         }
         connection.inputStream.bufferedReader().readText()
     } finally {
@@ -179,6 +179,8 @@ private fun httpGet(url: String): String {
     }
 }
 
-private const val PRODUCTION_ASSETS_BASE = "https://bible-on-site-assets.s3.il-central-1.amazonaws.com"
+private val MANIFEST_URI: URI = URI.create(
+    "https://bible-on-site-assets.s3.il-central-1.amazonaws.com/generated/calendar-pdf/manifest.json",
+)
 private const val NETWORK_TIMEOUT_MS = 15_000
 private val HTTP_SUCCESS_RANGE = 200..299
