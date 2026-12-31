@@ -45,7 +45,10 @@ final class TaamimVariantsTests: XCTestCase {
             for: makeTaamimReadingUnit(pasuk: 2), pesukimByPerek: [70: [intro]]
         )
         let introRow = try XCTUnwrap(introRows.first)
-        XCTAssertEqual(introRow.displayText(preferences: preferences), "אָֽנֹכִ֖י ה' א-להיך")
+        preferences.taamimMode = TaamimMode.tachton.rawValue
+        XCTAssertEqual(introRow.displayText(preferences: preferences), "אָֽנֹכִי֙ ה֣' אֱ-לֹהֶ֔יךָ")
+        preferences.taamimMode = TaamimMode.elyon.rawValue
+        XCTAssertEqual(introRow.displayText(preferences: preferences), "אָֽנֹכִ֖י ה֣' אֱ-לֹהֶ֑יךָ")
         preferences.divineNameMaskingEnabled = false
         XCTAssertEqual(introRow.displayText(preferences: preferences), "אָֽנֹכִ֖י יְהֹוָ֣ה אֱלֹהֶ֑יךָ")
         XCTAssertEqual(introRow.text, "אנכי יהוה אלהיך")

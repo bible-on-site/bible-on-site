@@ -5,7 +5,7 @@ final class DivineNameMaskingTests: XCTestCase {
     func testDefaultMaskingPreservesSeparatorsPrefixesAndTrailingPunctuation() {
         XCTAssertEqual(
             mask("  וַיהוָ֣ה־אֱלֹהֵיכֶם׃  שֶׁיְהוָה׀ וּבֵאל, שַׁדַּי  "),
-            "  וה'־א-להיכם׃  שה'׀ ובא-ל, שַׁדַּי  "
+            "  וַה֣'־אֱ-לֹהֵיכֶם׃  שֶׁה'׀ וּבֵא-ל, שַׁדַּי  "
         )
     }
 
@@ -25,7 +25,7 @@ final class DivineNameMaskingTests: XCTestCase {
     }
 
     func testElRequiresAnAllowedCliticAndTzeireOrNoVowel() {
-        XCTAssertEqual(mask("אֵ֥ל אל וּלְאֵל כָּאֵל"), "א-ל א-ל ולא-ל כא-ל")
+        XCTAssertEqual(mask("אֵ֥ל אל וּלְאֵל כָּאֵל"), "אֵ֥-ל א-ל וּלְאֵ-ל כָּאֵ-ל")
         let nonNames = "אֶל אַל אֲל אׇל שאל ושאל הואל שמואל"
         XCTAssertEqual(mask(nonNames), nonNames)
     }
@@ -39,11 +39,11 @@ final class DivineNameMaskingTests: XCTestCase {
         for (perek, pasuk, word) in demonstratives {
             XCTAssertEqual(DivineNameMasking.maskText(word, enabled: true, verse: (perek, pasuk)), word)
         }
-        XCTAssertEqual(DivineNameMasking.maskText("הָאֵל֙", enabled: true, verse: (31, 13)), "הא-ל")
-        XCTAssertEqual(DivineNameMasking.maskText("לָאֵ֖ל", enabled: true, verse: (35, 3)), "לא-ל")
+        XCTAssertEqual(DivineNameMasking.maskText("הָאֵל֙", enabled: true, verse: (31, 13)), "הָאֵ-ל֙")
+        XCTAssertEqual(DivineNameMasking.maskText("לָאֵ֖ל", enabled: true, verse: (35, 3)), "לָאֵ֖-ל")
         XCTAssertEqual(
             DivineNameMasking.maskText("יְהוָה֙ אֱלֹהֶ֜יךָ אֶת־הַגּוֹיִ֥ם הָאֵ֛ל", enabled: true, verse: (160, 22)),
-            "ה' א-להיך אֶת־הַגּוֹיִ֥ם הָאֵ֛ל"
+            "ה֙' אֱ-לֹהֶ֜יךָ אֶת־הַגּוֹיִ֥ם הָאֵ֛ל"
         )
     }
 
@@ -72,13 +72,13 @@ final class DivineNameMaskingTests: XCTestCase {
         options.shaddai = .hyphen
         XCTAssertEqual(
             DivineNameMasking.maskText("בְּשַׁדַּי שדי שָׂדַּי שָׁדַי שַׁדַּי שׂדי", enabled: true, options: options),
-            "בשד-י שד-י שָׂדַּי שָׁדַי שד-י שׂדי"
+            "בְּשַׁדַּ-י שד-י שָׂדַּי שָׁדַי שַׁדַּ-י שׂדי"
         )
     }
 
     func testPresentationFormsNormalizeOnlyForMatchingAndDisabledTextStaysExact() {
         let value = "בַּיהוה אֵלֶּה (יהוה ְיהוה יאיהוה xיהוה"
-        XCTAssertEqual(mask(value), "בה' אֵלֶּה (יהוה ְיהוה יאיהוה xיהוה")
+        XCTAssertEqual(mask(value), "בַּה' אֵלֶּה (יהוה ְיהוה יאיהוה xיהוה")
         XCTAssertEqual(Array(DivineNameMasking.maskText(value, enabled: false).utf8), Array(value.utf8))
         XCTAssertEqual(mask(""), "")
         XCTAssertEqual(mask("  ־ ׃"), "  ־ ׃")
@@ -106,6 +106,62 @@ final class DivineNameMaskingTests: XCTestCase {
         XCTAssertEqual(
             DivineNameMasking.maskText("יהוה ואלהינו כשדי", enabled: true, options: options),
             "יהוה וחלופהנו כשם"
+        )
+    }
+
+    func testHyphenationKeepsEveryNiqqudAndTaamOnTheStem() {
+        var options = DivineNameMasking.Options()
+        options.shaddai = .hyphen
+        XCTAssertEqual(
+            DivineNameMasking.maskText("אֱלֹהִ֑ים אֵ֑ל שַׁדַּ֥י", enabled: true, options: options),
+            "אֱ-לֹהִ֑ים אֵ֑-ל שַׁדַּ֥-י"
+        )
+    }
+
+    func testPrefixesAndSuffixesKeepTheirMarks() {
+        XCTAssertEqual(
+            mask("בַּֽיהוָ֔ה מֵהָאֱלֹהֵינוּ֙"),
+            "בַּֽה֔' מֵהָאֱ-לֹהֵינוּ֙"
+        )
+    }
+
+    func testWholeStemReplacementsDropVowelsAndCarryOnlyTaamim() {
+        XCTAssertEqual(mask("יְהוָ֨ה֙"), "ה֨֙'")
+        XCTAssertEqual(mask("יְהוָ֙ה֙"), "ה֙'")
+        XCTAssertEqual(mask("יְהוָֽה"), "הֽ'")
+
+        var options = DivineNameMasking.Options()
+        options.yhwh = .dalet
+        XCTAssertEqual(
+            DivineNameMasking.maskText("יְהוָ֨ה֙", enabled: true, options: options),
+            "ד֨֙'"
+        )
+
+        options.yhwh = .custom("השם!")
+        XCTAssertEqual(
+            DivineNameMasking.maskText("וַֽיהוָ֖ה", enabled: true, options: options),
+            "וַֽהשם֖!"
+        )
+
+        options.shaddai = .custom("אל שדי")
+        XCTAssertEqual(
+            DivineNameMasking.maskText("לְשַׁדַּ֥י", enabled: true, options: options),
+            "לְאל שדי֥"
+        )
+
+        options.yhwh = .custom("***")
+        XCTAssertEqual(
+            DivineNameMasking.maskText("יְהוָ֑ה", enabled: true, options: options),
+            "***"
+        )
+    }
+
+    func testElokimKeepsCompatibleMarksAndRestoresAStemFinalHehWithItsMappiq() {
+        var options = DivineNameMasking.Options()
+        options.elohim = .elokim
+        XCTAssertEqual(
+            DivineNameMasking.maskText("אֱלֹהִ֑ים אֱל֥וֹהַּ אֱלוֹהַ֥ אֱלָהָ֔א", enabled: true, options: options),
+            "אֱלֹקִ֑ים אֱל֥וֹקַהּ אֱלוֹקַ֥ה אֱלָקָ֔הא"
         )
     }
 
