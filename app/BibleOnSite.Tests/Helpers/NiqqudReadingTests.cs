@@ -279,4 +279,59 @@ public class NiqqudReadingTests : IDisposable
         using var stream = contents == null ? null : new MemoryStream(Encoding.UTF8.GetBytes(contents));
         NiqqudReading.Load(stream).Should().BeEmpty();
     }
+
+    [Fact]
+    public void feature_slices_keep_the_text_styles_and_source_span_mapping()
+    {
+        var formatted = new FormattedString();
+        formatted.Spans.Add(new Span { Text = "pre " });
+        formatted.Spans.Add(new NiqqudSpan("abcdef",
+            [new NiqqudRange(1, 2, NiqqudFeatures.ShevaNa), new NiqqudRange(4, 1, NiqqudFeatures.DageshHazak)])
+        {
+            FontSize = 18,
+            TextColor = Colors.Red
+        });
+
+        var slices = NiqqudTextSlices.Create(formatted);
+
+        slices.Text.ToString().Should().Be("pre abcdef");
+        slices.SourceSpanIndexes.Should().Equal(0, 1, 1, 1, 1, 1);
+        slices.Features.Should().Equal(
+            (2, NiqqudFeatures.ShevaNa),
+            (4, NiqqudFeatures.DageshHazak));
+        slices.Text.Spans[2].Should().BeOfType<NiqqudSpan>().Which.Ranges.Should()
+            .Equal(new NiqqudRange(0, 2, NiqqudFeatures.ShevaNa));
+        slices.Text.Spans[2].FontSize.Should().Be(18);
+        slices.Text.Spans[2].TextColor.Should().Be(Colors.Red);
+    }
+
+    [Fact]
+    public void boundary_feature_slices_do_not_create_empty_spans()
+    {
+        var formatted = new FormattedString();
+        formatted.Spans.Add(new NiqqudSpan("abc", [new NiqqudRange(0, 1, NiqqudFeatures.ShevaNa)]));
+
+        var slices = NiqqudTextSlices.Create(formatted);
+
+        slices.Text.ToString().Should().Be("abc");
+        slices.Text.Spans.Should().HaveCount(2);
+        slices.SourceSpanIndexes.Should().Equal(0, 0);
+        slices.Features.Should().Equal((0, NiqqudFeatures.ShevaNa));
+    }
+
+    [Theory]
+    [InlineData(2, 5)]
+    [InlineData(-1, 2)]
+    public void invalid_feature_ranges_fall_back_to_one_unstyled_slice(int start, int length)
+    {
+        var formatted = new FormattedString();
+        formatted.Spans.Add(new NiqqudSpan("abc", [new NiqqudRange(start, length, NiqqudFeatures.ShevaNa)]));
+
+        var slices = NiqqudTextSlices.Create(formatted);
+
+        slices.Text.ToString().Should().Be("abc");
+        slices.Text.Spans.Should().HaveCount(1);
+        slices.SourceSpanIndexes.Should().Equal(0);
+        slices.Features.Should().BeEmpty();
+    }
 }
