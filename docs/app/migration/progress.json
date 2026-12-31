@@ -217,8 +217,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
+			"status": "verified",
+			"note": "API 35 emulator, not a physical device. Cold start with default preferences opened today's perek (validated against an independent oracle: ICU Hebrew calendar plus the raw schedule rows, not the product resolver); after reading a distinct perek, switching to last-learnt and restarting reopened it. A post-open schema corruption of the working database failed the next foreground load into the retryable error panel, and retry rendered the perek once the corruption cleared; the stale-failure race is pinned by host arbitration tests.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perek-coldstart/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PerekColdStartUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perek-coldstart/app-android/app/src/test/java/com/tanah/daily929/dev/reader/ui/PerekLoadStateMachineTest.kt"
+			],
 			"criteria": [
 				"perek-reader#AC-1",
 				"perek-reader#AC-9"
