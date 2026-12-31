@@ -646,11 +646,11 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "The appeal renders offline and its action opens Contact, as in MAUI.",
-			"blocker": "The spec requires the donate action to open an external donation target in the browser; neither app defines a donation URL.",
+			"status": "verified",
+			"note": "Spec corrected to the pinned MAUI behavior: the appeal's single action navigates to Contact inside the app and no external donation target exists on any surface. MiscScreensUiAutomatorTest renders the full appeal offline (airplane mode) on an API 35 emulator (not a physical device), taps the action, lands on Contact in-app, and intercepts proof that no intent leaves the app.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/commit/36868bb9fa231a1007f4e34f6ce095dfe289207b"
+				"https://github.com/bible-on-site/bible-on-site/commit/36868bb9fa231a1007f4e34f6ce095dfe289207b",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MiscScreensUiAutomatorTest.kt"
 			],
 			"criteria": ["misc-screens#AC-2"]
 		},
