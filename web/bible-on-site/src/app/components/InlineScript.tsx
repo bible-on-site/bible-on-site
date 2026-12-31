@@ -11,8 +11,8 @@ export function InlineScript({ html }: { html: string }) {
 		<script
 			type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
 			suppressHydrationWarning
-		>
-			{html}
-		</script>
+			// biome-ignore lint/security/noDangerouslySetInnerHtml: the caller supplies a static build-time bootstrap, never request or user input.
+			dangerouslySetInnerHTML={{ __html: html }}
+		/>
 	);
 }

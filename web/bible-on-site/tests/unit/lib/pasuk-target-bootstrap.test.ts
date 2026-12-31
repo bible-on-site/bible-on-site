@@ -56,6 +56,7 @@ describe("pasuk target bootstrap", () => {
 
 		expect(verse).toHaveAttribute("aria-current", "location");
 		expect(PASUK_TARGET_BOOTSTRAP_JS).toContain(String.raw`[1-9]\d*`);
+		expect(PASUK_TARGET_BOOTSTRAP_JS.toLowerCase()).not.toContain("</script");
 	});
 
 	it.each(["#pasuk-0", "#pasuk-12-extra", "#pasuk", "#other-12"])(
