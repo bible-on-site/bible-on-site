@@ -133,7 +133,7 @@ internal fun MasoraReaderScreen(
             modifier = Modifier.fillMaxSize()
                 .automationResourceId("MasoraReaderSurface")
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = if (capsuleVisible) 64.dp else 16.dp),
+                .padding(top = if (capsuleVisible) 72.dp else 16.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
             val loaded = catalog

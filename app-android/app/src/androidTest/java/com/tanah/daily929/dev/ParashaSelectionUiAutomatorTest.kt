@@ -34,7 +34,7 @@ class ParashaSelectionUiAutomatorTest {
         val home = UiScrollable(UiSelector().resourceId("$ADAPTIVE_AUTOMATION_PACKAGE:id/HomeScrollView"))
         assertTrue(home.scrollIntoView(UiSelector().resourceId("$ADAPTIVE_AUTOMATION_PACKAGE:id/HomeParasha")))
         resource("HomeParasha").click()
-        await(By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaListItem").hasDescendant(By.text("בראשית"))).click()
+        await(By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaRow").hasDescendant(By.text("בראשית"))).click()
         resource("ParashaReaderScreen")
     }
 

@@ -4,14 +4,9 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,26 +43,24 @@ internal fun MoadimListScreen(
     }
     val groups = remember(state.content) { state.content?.months().orEmpty() }
     val listState = if (state.loading && state.content == null) rememberLazyListState() else catalogueScrollState
-    MoadimPage(capsuleVisible, listState = listState) {
+    MoadimPage(
+        capsuleVisible,
+        listState = listState,
+        density = MoadimListDensity(horizontalPaddingDp = 8, itemSpacingDp = 6),
+    ) {
         item {
-            Heading("מועדים על הפרק")
             RefreshControls(state, "לא הצלחנו לעדכן את רשימת המועדים", online) { revision++ }
             if (groups.isEmpty() && !state.loading) {
-                Text("אין מועדים להצגה", Modifier.automationResourceId("MoadimEmptyLabel"))
+                Text(
+                    "הקטלוג אינו זמין - בדקו את החיבור ונסו שוב",
+                    Modifier.automationResourceId("MoadimEmptyLabel"),
+                )
             }
         }
         groups.forEach { (month, occasions) ->
-            item { Heading(month) }
+            item { MoedMonthHeader(month) }
             items(occasions) { moed ->
-                OutlinedCard(
-                    onClick = { openMoed(moed.slug) },
-                    modifier = Modifier.fillMaxWidth().automationResourceId("MoedName"),
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(moed.name, style = MaterialTheme.typography.titleMedium)
-                        moed.dateLabel?.let { Text(it) }
-                    }
-                }
+                MoedListRow(moed) { openMoed(moed.slug) }
             }
         }
     }

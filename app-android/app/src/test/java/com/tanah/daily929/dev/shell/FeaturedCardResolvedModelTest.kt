@@ -8,6 +8,7 @@ import org.junit.Test
 /** Checks that the decorative numeral comes from the resolved perek ordinal. */
 class FeaturedCardResolvedModelTest {
     private val featured = FeaturedCardResolvedModel(
+        perekId = 1,
         copy = FeaturedCardCopy("", null, "", "", todayMode = true),
         source = "שמואל ב ג",
         perekNumber = 3,

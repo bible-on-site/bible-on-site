@@ -148,7 +148,7 @@ internal class ParashaUiState(
     fun loadCatalog() {
         catalogLoading = true
         executor.execute {
-            val loaded = openTanahDatabase { database -> ParashaCatalogLoader.load(database) }
+            val loaded = openTanahDatabase(appContext) { database -> ParashaCatalogLoader.load(database) }
             val loadedTaamim = runCatching {
                 appContext.assets.open(TaamimVariantsTable.ASSET_NAME).use { TaamimVariantsTable.load(it) }
             }.getOrNull()
@@ -201,6 +201,20 @@ internal class ParashaUiState(
         }
     }
 
+    /** Pulls edits made in the preferences screen from the shared store into this live reader. */
+    fun refreshCustomsFromStore() {
+        val storedAliyah = customPreferences.aliyahCustom
+        val storedHaftara = customPreferences.haftaraCustom
+        if (storedAliyah == aliyahCustom && storedHaftara == haftaraCustom) {
+            return
+        }
+        aliyahCustom = storedAliyah
+        haftaraCustom = storedHaftara
+        if (selectedUnitId != null) {
+            reloadSelectedUnitRows()
+        }
+    }
+
     /** Releases the background loader thread. */
     fun dispose() {
         disposed = true
@@ -229,7 +243,7 @@ internal class ParashaUiState(
         unit: ParashaUnit,
         activeAliyah: String,
         activeHaftara: String,
-    ): ParashaUnitPayload = openTanahDatabase { database ->
+    ): ParashaUnitPayload = openTanahDatabase(appContext) { database ->
         val cache = mutableMapOf<Int, List<Pasuk>>()
         val rows = ParashaDisplayBuilder.buildRows(
             unit = unit,
@@ -246,18 +260,6 @@ internal class ParashaUiState(
         val pasukim: Map<Int, List<Pasuk>>,
     )
 
-    private fun <T> openTanahDatabase(block: (com.tanah.daily929.dev.content.SqliteDatabase) -> T): T? {
-        val sourceVersion = "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"
-        val bundled = AndroidContentDatabaseFactory.create(
-            appContext,
-            BundledContentDatabaseContracts.TANAH_VIEW,
-            sourceVersion,
-        )
-        return when (val opened = bundled.open()) {
-            is ContentDatabaseOpenResult.Unavailable -> null
-            is ContentDatabaseOpenResult.Ready -> opened.database.use(block)
-        }
-    }
 
     private fun postIfAlive(action: () -> Unit) {
         mainHandler.post {
@@ -265,6 +267,23 @@ internal class ParashaUiState(
                 action()
             }
         }
+    }
+}
+
+/** Opens the bundled Tanah content database, or null when this build cannot serve it. */
+private fun <T> openTanahDatabase(
+    context: Context,
+    block: (com.tanah.daily929.dev.content.SqliteDatabase) -> T,
+): T? {
+    val sourceVersion = "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"
+    val bundled = AndroidContentDatabaseFactory.create(
+        context,
+        BundledContentDatabaseContracts.TANAH_VIEW,
+        sourceVersion,
+    )
+    return when (val opened = bundled.open()) {
+        is ContentDatabaseOpenResult.Unavailable -> null
+        is ContentDatabaseOpenResult.Ready -> opened.database.use(block)
     }
 }
 

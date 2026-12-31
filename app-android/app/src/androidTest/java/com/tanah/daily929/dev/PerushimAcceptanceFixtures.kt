@@ -10,7 +10,7 @@ private const val ID_PERUSHIM_VIEWPORT = "PerushimContentViewport"
 private const val ID_PERUSHIM_DRAG_HANDLE = "PerushimDragHandle"
 private const val ID_INLINE_PERUSH_NAME = "InlinePerushName"
 private const val ID_SETTINGS_OVERVIEW = "SettingsOverview"
-private const val ID_SETTINGS_CATEGORY = "SettingsCategory"
+private const val ID_EXTENSION_PACKS_CATEGORY = "ExtensionPacksContentColumn"
 private const val ID_SETTINGS_PACKS_ROW = "SettingsPacksRow"
 private const val PERUSHIM_SHEET_SETTLE_TIMEOUT_MS = 5_000L
 private const val PERUSHIM_SHEET_POLL_MS = 100L
@@ -118,7 +118,7 @@ internal object PerushimAcceptanceFixtures {
         harness.clickResource(ID_SETTINGS_PACKS_ROW)
         assertTrue(
             "content-packs settings did not open",
-            harness.waitForResource(ID_SETTINGS_CATEGORY, ADAPTIVE_INTERACTION_TIMEOUT_MS),
+            harness.waitForResource(ID_EXTENSION_PACKS_CATEGORY, ADAPTIVE_INTERACTION_TIMEOUT_MS),
         )
     }
 

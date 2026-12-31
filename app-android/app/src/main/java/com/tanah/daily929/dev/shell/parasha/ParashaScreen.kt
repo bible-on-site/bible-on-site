@@ -53,9 +53,9 @@ internal fun ParashaScreen(
     windowMetrics: ShellWindowMetrics,
     navigation: ParashaNavigation,
 ) {
-    val perekCatalog = state.catalog
     val scroll = remember(state) { state.parashaScroll }
     val uiState = rememberParashaUiState(state)
+    LaunchedEffect(uiState, state.preferenceVersion) { uiState.refreshCustomsFromStore() }
     val loadedCatalog = uiState.catalog
     val activeUnit = rememberParashaActiveUnit(readerRoute, loadedCatalog, state)
     ParashaAnalytics(readerRoute != null, activeUnit, uiState.catalogLoading)
@@ -86,7 +86,6 @@ internal fun ParashaScreen(
             else -> ParashaListContent(
                 catalog = loadedCatalog,
                 listState = scroll.catalog,
-                perekCatalog = perekCatalog,
                 layout = layout,
                 onSelectParasha = navigation.onSelectParasha,
             )

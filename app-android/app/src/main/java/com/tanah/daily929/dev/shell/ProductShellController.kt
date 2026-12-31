@@ -61,7 +61,7 @@ internal class ProductShellController(
         ReconnectSyncCoordinator(
             preferences = syncStore,
             cloud = syncLane.cloud,
-            onPreferencesApplied = { handler.post { if (!destroyed) state.preferences?.notifyRemoteChanged() } },
+            onPreferencesApplied = { handler.post { if (!destroyed) state.preferences?.notifyExternalWrite() } },
             authenticatedUid = syncLane.authenticatedUid,
             ensureAuthenticated = syncLane.ensureAuthenticated,
         ),

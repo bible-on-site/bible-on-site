@@ -124,6 +124,9 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     /** The scaffold resolution summary captured for the currently rendered non-home route. */
     var scaffoldResolutionSummary by mutableStateOf<List<Pair<String, String>>>(emptyList())
 
+    /** Dynamic center-pill title supplied by a destination whose route alone cannot name the detail page. */
+    var capsuleTitleOverride by mutableStateOf<String?>(null)
+
     /** The live perek reader surface while a reader route renders — the Back pipeline consults it. */
     var readerSurface by mutableStateOf<com.tanah.daily929.dev.reader.ui.PerekReaderSurface?>(null)
 }

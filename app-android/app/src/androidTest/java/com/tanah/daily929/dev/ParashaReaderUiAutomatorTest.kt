@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.UiScrollable
@@ -91,8 +92,16 @@ class ParashaReaderUiAutomatorTest {
     fun backFromAdjacentParashaRestoresCatalogOffset() {
         val firstRow = parashaRow(BERESHIT_HEADING)
         await(firstRow)
-        await(By.text("שמות")).click()
         val selected = parashaRow("שמות")
+        // The grouped catalog keeps every sefer in one continuous list, so a
+        // real scroll — not the retired section switch — moves the opening rows
+        // off screen while שמות stays visible.
+        val page = checkNotNull(device.findObject(By.scrollable(true)))
+        var guard = 0
+        while (device.hasObject(firstRow) && guard < 12) {
+            page.scroll(Direction.DOWN, 0.3f)
+            guard++
+        }
         await(selected)
         device.awaitSettledScreen()
         val row = await(selected)
@@ -207,7 +216,7 @@ private fun UiDevice.awaitSettledScreen() {
 }
 
 private fun parashaRow(heading: String): BySelector =
-    By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaListItem").hasDescendant(By.text(heading))
+    By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaRow").hasDescendant(By.text(heading))
 
 private fun pickerOption(id: String, label: String): BySelector =
     By.res(ADAPTIVE_AUTOMATION_PACKAGE, id).hasDescendant(By.text(label))

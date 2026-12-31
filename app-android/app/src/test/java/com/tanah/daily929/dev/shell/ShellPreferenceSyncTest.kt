@@ -199,7 +199,7 @@ class ShellPreferenceSyncTest {
         val preferences = AppPreferences(store)
         val sync = ShellPreferenceSync(
             scope,
-            ReconnectSyncCoordinator(store, cloud, preferences::notifyRemoteChanged) { uid },
+            ReconnectSyncCoordinator(store, cloud, preferences::notifyExternalWrite) { uid },
             onFailure = { failures.add(it) },
             workerContext = EmptyCoroutineContext,
             waitForEditQuiet = { editQuiet.receive() },
