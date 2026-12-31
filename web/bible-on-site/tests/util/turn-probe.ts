@@ -406,7 +406,7 @@ export async function waitForVisibleTurnContent(page: Page) {
 	);
 	let waitFailed = false;
 	let waitError: unknown;
-	let waitEndedAt = waitStartedAt;
+	let waitEndedAt: number;
 	try {
 		await page.waitForFunction(
 			turnContentIsVisible,
