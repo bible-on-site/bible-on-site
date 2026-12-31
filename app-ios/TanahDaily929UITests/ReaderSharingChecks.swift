@@ -70,14 +70,29 @@ extension TanahDaily929UITests {
     private func dismissShareSheet(_ app: XCUIApplication, attaching name: String) {
         let sheet = app.otherElements["ActivityListView"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        captureScreenshot(name: name)
-        // SwiftUI sheet cards dismiss only through swipe-to-dismiss; tapping outside never cancels them.
-        sheet.swipeDown()
-        if !sheet.waitForNonExistence(timeout: 2) {
-            let top = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
-            let bottom = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
-            top.press(forDuration: 0.05, thenDragTo: bottom)
+        // The sheet exists before it can be closed: its content is drawn by a separate
+        // system process, and until it answers, ActivityListView is an empty panel whose
+        // swipe does nothing. Wait for the cells that only arrive with the real content.
+        if !sheet.cells.firstMatch.waitForExistence(timeout: 30) {
+            print("share sheet content never materialized; attempting dismissal anyway")
         }
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        captureScreenshot(name: name)
+        // SwiftUI sheet cards dismiss only through swipe-to-dismiss; tapping outside never
+        // cancels them. Retry, because the sheet changes height when its content arrives
+        // and a swipe is aimed at the frame the sheet had a moment earlier.
+        var dismissed = false
+        for _ in 0..<3 {
+            let closeButton = sheet.buttons["Close"]
+            if closeButton.exists {
+                closeButton.tap()
+            } else {
+                sheet.swipeDown()
+            }
+            if sheet.waitForNonExistence(timeout: 5) {
+                dismissed = true
+                break
+            }
+        }
+        XCTAssertTrue(dismissed, "share sheet did not dismiss")
     }
 }
