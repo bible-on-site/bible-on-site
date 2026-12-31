@@ -290,7 +290,7 @@ private fun MasoraRows(
 ) {
     var focusedRow by remember(rows) { mutableIntStateOf(-1) }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().automationResourceId("MasoraRowsList"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(rows) { index, row ->

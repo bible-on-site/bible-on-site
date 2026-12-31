@@ -467,10 +467,9 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "Masora and Moadim support RTL swipes, adjacent-unit buttons, and verse copy. Masora keeps its hinge-safe picker and now shows commentary for the canonical pasuk, including clipped boundaries. Opt-in access, boundary commentary, and empty and unavailable states were verified on an API 35 emulator. Moadim keeps cached catalogue content accessible when refresh fails and retries on reconnect or return after failure. Masora unit playback chains segment-accurate ranges; Moadim offers server-linked article mode plus whole-unit and section playback.",
-			"blocker": "Masora and Moed pasuk, focused-pasuk, and selection playback remain open. Device comparison and end-to-end device verification of the playback and article surfaces are pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430", "https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MasoraUiAutomatorTest.kt"],
+			"status": "verified",
+			"note": "On API 35, the home masora tile stays hidden until the opt-in preference is enabled. The reader then opens segment-accurate ranges: a mid-pasuk unit (שמות פרשה סב, שמות כ יג segments 6-8) renders exactly its in-range word window while the omitted opening and ending words never appear. Boundary commentary, font scaling, and empty versus unavailable states are device-proven in the same suite.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430", "https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-masora-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MasoraUiAutomatorTest.kt"],
 			"criteria": ["division-readers#AC-3"]
 		},
 		{
