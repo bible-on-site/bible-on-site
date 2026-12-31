@@ -4,6 +4,7 @@ import com.tanah.daily929.dev.reader.ui.PerekLoadStateMachine.StartResult
 import com.tanah.daily929.dev.reader.ui.PerekReaderController.LoadState
 import com.tanah.daily929.dev.reader.ui.PerekReaderController.PerekPayload
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +43,19 @@ class PerekLoadStateMachineTest {
 
         assertEquals(StartResult.Joined, foregroundStart)
         assertTrue(machine.isForeground(SELECTED_PEREK))
+    }
+
+    /** A stale attempt's failure never overwrites the newer attempt's success. */
+    @Test
+    fun `a stale failure never overwrites a concurrent successful retry`() {
+        val machine = PerekLoadStateMachine()
+        val firstStart = machine.start(SELECTED_PEREK, foreground = true)
+        machine.finish(SELECTED_PEREK, tokenOf(firstStart), LoadState.Failed("database unavailable"))
+        val retryStart = machine.start(SELECTED_PEREK, foreground = true)
+        assertTrue(machine.finish(SELECTED_PEREK, tokenOf(retryStart), loadedPayload(SELECTED_PEREK)))
+
+        assertFalse(machine.finish(SELECTED_PEREK, tokenOf(firstStart), LoadState.Failed("stale failure")))
+        assertTrue(machine.state(SELECTED_PEREK) is LoadState.Loaded)
     }
 
     /** A failed load remains retryable and the retry gets a fresh token. */
