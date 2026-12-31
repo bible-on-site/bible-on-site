@@ -746,7 +746,10 @@ describe("detectChanges", () => {
 			);
 			assert.deepEqual(
 				changes.app,
-				{ module_changed: false, ci_changed: false },
+				{
+					module_changed: false,
+					ci_changed: file.startsWith("web/shared/reading-metrics/"),
+				},
 				`${file} -> app`,
 			);
 		}
@@ -1358,17 +1361,39 @@ describe("detectChanges", () => {
 
 	test("shared Rust reading-metrics changes regenerate perushim data artifacts", () => {
 		for (const file of [
-			"data/reading-metrics/src/lib.rs",
-			"data/reading-metrics/Cargo.toml",
+			"web/shared/reading-metrics-rs/src/lib.rs",
+			"web/shared/reading-metrics-rs/Cargo.toml",
 		]) {
 			const changes = detectChanges([file]);
 			assert.equal(changes.perushim_pipeline.module_changed, true, file);
-			assert.equal(changes.data.module_changed, true, file);
+			assert.equal(changes.api.module_changed, true, file);
+			assert.equal(
+				changes.website.module_changed,
+				false,
+				`${file} is not part of the TypeScript website contract`,
+			);
+			assert.equal(
+				changes.admin.module_changed,
+				false,
+				`${file} is not compiled into the admin`,
+			);
+			assert.equal(
+				changes.data.module_changed,
+				false,
+				`${file} is shared input, not data-owned payload`,
+			);
+			assert.equal(changes.data.ci_changed, true, file);
+			assert.equal(
+				changes.app.ci_changed,
+				true,
+				`${file} revalidates the native scanner port without releasing the app`,
+			);
+			assert.equal(changes.app.module_changed, false, file);
 		}
 		// A selective migration must never swallow a perushim input: the
 		// regenerated artifacts would otherwise have no production delivery.
 		for (const input of [
-			"data/reading-metrics/src/lib.rs",
+			"web/shared/reading-metrics-rs/src/lib.rs",
 			"data/sefaria/pipelines/tanah-view/src/commands/sqlite.rs",
 			"web/bible-on-site/src/data/parasha/parasha-division.json",
 		]) {
@@ -1386,13 +1411,13 @@ describe("detectChanges", () => {
 	test("the reading-metrics directory entry matches nested sources as a prefix", () => {
 		// extraModulePaths entries share the `directory` matching contract —
 		// exact path or path prefix — so every contract source nested under
-		// data/reading-metrics selects the pipeline, at any depth. Exact-match
+		// web/shared/reading-metrics-rs selects the pipeline, at any depth. Exact-match
 		// lookup would silently drop all of them because git diffs never list
 		// the directory itself.
 		for (const file of [
-			"data/reading-metrics/src/count.rs",
-			"data/reading-metrics/src/nested/deep/word_split.rs",
-			"data/reading-metrics/tests/integration.rs",
+			"web/shared/reading-metrics-rs/src/count.rs",
+			"web/shared/reading-metrics-rs/src/nested/deep/word_split.rs",
+			"web/shared/reading-metrics-rs/tests/integration.rs",
 		]) {
 			const changes = detectChanges([file]);
 			assert.equal(changes.perushim_pipeline.module_changed, true, file);
@@ -1408,8 +1433,8 @@ describe("detectChanges", () => {
 		// Sibling names share only a string prefix, not a path segment: they
 		// must not select the pipeline.
 		for (const file of [
-			"data/reading-metrics-extra/src/lib.rs",
-			"data/reading-metrics2/Cargo.toml",
+			"web/shared/reading-metrics-rs-extra/src/lib.rs",
+			"web/shared/reading-metrics-rs2/Cargo.toml",
 		]) {
 			assert.equal(
 				detectChanges([file]).perushim_pipeline.module_changed,

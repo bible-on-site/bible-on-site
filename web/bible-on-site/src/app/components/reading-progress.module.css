@@ -23,8 +23,14 @@
 
 .fill {
 	height: 100%;
-	width: 0%;
+	width: 100%;
 	background: var(--pasuk-num-color, #1c2c5d);
 	border-radius: 2px;
-	transition: width 120ms linear;
+	transform: scaleX(0);
+	transform-origin: left center;
+	transition: transform 120ms linear;
+}
+
+:global([dir="rtl"]) .fill {
+	transform-origin: right center;
 }

@@ -23,10 +23,12 @@ COPY api/src ./src
 COPY api/Cargo.toml ./Cargo.toml
 COPY api/Cargo.lock ./Cargo.lock
 COPY api/entities ./entities
-# The shared article-relationship registry is compiled into the binary —
-# article_relationships_service.rs anchors it at CARGO_MANIFEST_DIR/../shared,
-# which is /shared inside this image.
+# Shared web/ inputs are compiled into the binary. article_relationships_service.rs
+# anchors its registry at CARGO_MANIFEST_DIR/../shared, and Cargo resolves the
+# reading-metrics path dependency at ../shared relative to /app/Cargo.toml —
+# both are /shared inside this image.
 COPY shared/article-relationships /shared/article-relationships
+COPY shared/reading-metrics-rs /shared/reading-metrics-rs
 
 # Build the application in release mode.
 RUN cargo build --locked --release && \

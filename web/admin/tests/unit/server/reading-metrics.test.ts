@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { READING_METRICS_CALC_VERSION } from "../../../../shared/reading-metrics/index";
+import {
+	decodeEntities,
+	READING_METRICS_CALC_VERSION,
+} from "../../../../shared/reading-metrics/index";
 
 const mocks = vi.hoisted(() => ({
 	txExecute: vi.fn(),
@@ -39,6 +42,15 @@ describe("metricSourceHash", () => {
 		expect(metricSourceHash("abc")).toMatch(/^[0-9a-f]{64}$/);
 		expect(metricSourceHash("abc")).toBe(metricSourceHash("abc"));
 		expect(metricSourceHash("abc")).not.toBe(metricSourceHash("abd"));
+	});
+
+	it("hashes numeric surrogate entities as their UTF-8 replacement", () => {
+		// Node UTF-8 encoding replaces the lone UTF-16 surrogate JavaScript can
+		// decode. The Rust port emits U+FFFD directly; pin the exact shared hash.
+		const expected = "83d544ccc223c057d2bf80d3f2a32982c32c3c0db8e2674820da5064783fb097";
+		expect(metricSourceHash(decodeEntities("&#xD800;"))).toBe(expected);
+		expect(metricSourceHash(decodeEntities("&#55296;"))).toBe(expected);
+		expect(metricSourceHash("\u{fffd}")).toBe(expected);
 	});
 });
 

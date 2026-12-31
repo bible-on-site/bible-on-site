@@ -281,8 +281,8 @@ CREATE TABLE tanah_parasha_aliyah_source (
 --
 -- Shared reading-metrics contract (issue #2607): the same persisted
 -- decoration MySQL holds — computed here from the same canonical corpus by
--- data/reading-metrics, the Rust port of web/shared/reading-metrics, so the
--- app's offline pack shows identical estimates and progress mappings.
+-- web/shared/reading-metrics-rs, the Rust port of web/shared/reading-metrics,
+-- so the app's offline pack shows identical estimates and progress mappings.
 -- word_count NULL = unknown/not computed; 0 = verified empty.
 -- estimated_seconds = ceil(word_count*60/words_per_minute); NULL when
 -- word_count is. source_hash = sha256 hex of the counted text stream for
