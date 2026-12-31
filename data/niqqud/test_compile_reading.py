@@ -2,6 +2,7 @@ import json
 import re
 import unittest
 from hashlib import sha256
+from pathlib import Path
 
 from compile_reading import CLUSTER, DEFAULT, SOURCE, compile_reading, project, token
 
@@ -75,6 +76,8 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(edition["source"]["method"], "local-qri-v1")
         self.assertEqual(edition["source"]["qriSha256"], edition["qriSha256"])
         self.assertEqual(len(edition["source"]["geayot"]["copies"]), 2)
+        table = Path(__file__).with_name("print-geayot.json").read_bytes()
+        self.assertEqual(edition["source"]["geayot"]["positionsSha256"], sha256(table).hexdigest())
         self.assertNotRegex(json.dumps(edition["source"]).lower(), r"mam-simple|benemanuel|wikisource")
         additions = 0
         for chapter, verses in zip(chapters, edition["chapters"], strict=True):

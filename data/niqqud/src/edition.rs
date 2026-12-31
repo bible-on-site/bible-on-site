@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, io::Write, path::Path};
 
 const QRI: &str = "76d0f3d6279bcc351c917b6dec2a5b5c68e9cccedfed8e931ac192861af30d42";
-const PRINT: &str = "f25fb28c83197a42251f4c05c7d3fa103ebec30d7faa6ea04785029988a9116f";
+const PRINT: &str = "1a5a6bd589eda27d4704721658a923d2b3cba3a0d2ac1df1d1c8ff9cee742639";
 
 type Address = (usize, usize, usize);
 type Positions = BTreeMap<Address, Vec<(usize, char)>>;
@@ -142,6 +142,17 @@ fn emit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shipped_positions_match_the_edition_and_behar() -> Result<()> {
+        let bytes = include_bytes!("../print-geayot.json");
+        assert_eq!(hex(&Sha256::digest(bytes)), PRINT);
+        let index = positions(bytes)?;
+        assert_eq!(index.values().map(Vec::len).sum::<usize>(), 24_145);
+        assert!(index[&(115, 2, 5)].contains(&(2, 'א')));
+        assert!(index[&(115, 2, 15)].contains(&(2, 'ש')));
+        Ok(())
+    }
 
     #[test]
     fn verify_edition_inputs_before_applying_any_positions() -> Result<()> {

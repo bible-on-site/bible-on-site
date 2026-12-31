@@ -8,7 +8,7 @@ the database text, ketiv offsets and recitation hashes intact.
 ## Local reader
 
 From `data/`, run `cargo run --release -p niqqud -- local PATH_TO_TANAH_VIEW`
-for verse-aware rules alone. Add `--geayot PATH_TO_PRINT_POSITIONS` for
+for verse-aware rules alone. Add `--geayot niqqud/print-geayot.json` for
 the default edition. See [regeneration and position format](../../docs/data/niqqud.md).
 The command emits one record per verse with raw segment numbers, originals,
 pointed words and rule findings. A final record supplies totals, source

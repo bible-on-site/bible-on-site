@@ -32,7 +32,7 @@ coordinates use the unchanged raw segments.
 
 ## Regeneration
 
-Run from the repository root with the position file for the matching qri.
+Run from the repository root using the included qri and print positions.
 The local command reads only the named files and does not fetch an edition.
 The compiler accepts just one complete local stream. It rejects comparison
 exports, reordering, invalid raw offsets, mismatched hashes and incomplete
@@ -42,7 +42,7 @@ byte comparison or `--output PATH` for a separate local preview.
 ```sh
 cargo build --release --locked --manifest-path data/Cargo.toml -p niqqud
 source=web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json
-positions="${LETTERIS_PRINT_DIR:?Set the print extraction directory}/positions.json"
+positions=data/niqqud/print-geayot.json
 data/target/release/niqqud local "$source" --geayot "$positions" | python data/niqqud/compile_reading.py
 python -B -m unittest discover -s data/niqqud -p test_compile_reading.py
 ```
@@ -85,11 +85,12 @@ are two impressions of the same edition. Their agreement provides optical
 evidence for the presence of a stroke. It cannot by itself establish its
 function or guarantee that every meteg was found.
 
-Use `positions.json` from the independent Berlin 1866 scan extraction.
-Keep this editorial input outside Git. The required SHA-256 appears in
-`src/edition.rs` in the engine and under `source.geayot.positionsSha256`
-in the reading index. Rebuilding with print marks requires the external
-file. Site and app builds use only the compiled instructions.
+The [print position table](../../data/niqqud/print-geayot.json) omits
+strokes already marked in the qri. It stores candidate positions so the
+engine can apply its vowel and accent rules before adding any stroke.
+The table's SHA-256 appears in `data/niqqud/src/edition.rs` and under
+`source.geayot.positionsSha256` in the reading index. Site and app builds
+use only the compiled instructions.
 
 The position file is a JSON array of five-element records ordered by
 `[perekId, pasuk, rawSegment, HebrewLetterIndex, expectedConsonant]`, all
