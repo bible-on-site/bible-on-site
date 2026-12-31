@@ -55,6 +55,7 @@
 		8F1D661D074486B47418EC95 /* TanahFeatureState in Frameworks */ = {isa = PBXBuildFile; productRef = AFAD36EF6A22F713EB5552AE /* TanahFeatureState */; };
 		AABBCC000000000000000001 /* FlipBook in Frameworks */ = {isa = PBXBuildFile; productRef = AABBCC000000000000000002 /* FlipBook */; };
 		AABBCC000000000000000010 /* ReaderFlipBookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000011 /* ReaderFlipBookView.swift */; };
+		5C4A9E000000000000000001 /* ReaderScriptureSharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4A9E000000000000000002 /* ReaderScriptureSharing.swift */; };
 		AABBCC000000000000000014 /* ReaderFlipBookPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000015 /* ReaderFlipBookPageView.swift */; };
 		AABBCC000000000000000012 /* FlipBookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000013 /* FlipBookTests.swift */; };
 		AA4327000000000000000001 /* ParashaListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000002 /* ParashaListView.swift */; };
@@ -90,6 +91,7 @@
 		57A71C610000000000000001 /* BookmarksChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A71C610000000000000002 /* BookmarksChecks.swift */; };
 		AA4327000000000000000105 /* ReaderPreferencesChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000106 /* ReaderPreferencesChecks.swift */; };
 		AA4327000000000000000107 /* ReaderLinkAndResizeChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000108 /* ReaderLinkAndResizeChecks.swift */; };
+		5C4A9E000000000000000201 /* ReaderSharingChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4A9E000000000000000202 /* ReaderSharingChecks.swift */; };
 		AA1000000000000000000020 /* ArticleDetailAccessibilityChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000021 /* ArticleDetailAccessibilityChecks.swift */; };
 /* End PBXBuildFile section */
 
@@ -140,6 +142,7 @@
 		F8745B084F0DAC4B069FFE74 /* TanahDaily929App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TanahDaily929App.swift; sourceTree = "<group>"; };
 		E52DAC47647B71644E108C4A /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		AABBCC000000000000000011 /* ReaderFlipBookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFlipBookView.swift; sourceTree = "<group>"; };
+		5C4A9E000000000000000002 /* ReaderScriptureSharing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderScriptureSharing.swift; sourceTree = "<group>"; };
 		AABBCC000000000000000015 /* ReaderFlipBookPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFlipBookPageView.swift; sourceTree = "<group>"; };
 		AABBCC000000000000000013 /* FlipBookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlipBookTests.swift; sourceTree = "<group>"; };
 		AA4327000000000000000002 /* ParashaListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParashaListView.swift; sourceTree = "<group>"; };
@@ -192,6 +195,7 @@
 		57A71C610000000000000002 /* BookmarksChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarksChecks.swift; sourceTree = "<group>"; };
 		AA4327000000000000000106 /* ReaderPreferencesChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderPreferencesChecks.swift; sourceTree = "<group>"; };
 		AA4327000000000000000108 /* ReaderLinkAndResizeChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderLinkAndResizeChecks.swift; sourceTree = "<group>"; };
+		5C4A9E000000000000000202 /* ReaderSharingChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSharingChecks.swift; sourceTree = "<group>"; };
 		AA1000000000000000000021 /* ArticleDetailAccessibilityChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleDetailAccessibilityChecks.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -265,6 +269,7 @@
 				57A71C120000000000000002 /* DonationsView.swift */,
 				57A71C130000000000000002 /* TermsView.swift */,
 				AABBCC000000000000000011 /* ReaderFlipBookView.swift */,
+				5C4A9E000000000000000002 /* ReaderScriptureSharing.swift */,
 				AABBCC000000000000000015 /* ReaderFlipBookPageView.swift */,
 				AA4327000000000000000002 /* ParashaListView.swift */,
 				AA4327000000000000000004 /* ReadingUnitFlipBookPageView.swift */,
@@ -336,6 +341,7 @@
 				57A71C610000000000000002 /* BookmarksChecks.swift */,
 				AA4327000000000000000106 /* ReaderPreferencesChecks.swift */,
 				AA4327000000000000000108 /* ReaderLinkAndResizeChecks.swift */,
+				5C4A9E000000000000000202 /* ReaderSharingChecks.swift */,
 				AA432799000000000000000A /* ReaderRecitationChecks.swift */,
 			);
 			path = TanahDaily929UITests;
@@ -524,6 +530,7 @@
 				57A71C120000000000000001 /* DonationsView.swift in Sources */,
 				57A71C130000000000000001 /* TermsView.swift in Sources */,
 				AABBCC000000000000000010 /* ReaderFlipBookView.swift in Sources */,
+				5C4A9E000000000000000001 /* ReaderScriptureSharing.swift in Sources */,
 				AABBCC000000000000000014 /* ReaderFlipBookPageView.swift in Sources */,
 				AA4327000000000000000001 /* ParashaListView.swift in Sources */,
 				AA4327000000000000000003 /* ReadingUnitFlipBookPageView.swift in Sources */,
@@ -593,6 +600,7 @@
 				57A71C610000000000000001 /* BookmarksChecks.swift in Sources */,
 				AA4327000000000000000105 /* ReaderPreferencesChecks.swift in Sources */,
 				AA4327000000000000000107 /* ReaderLinkAndResizeChecks.swift in Sources */,
+				5C4A9E000000000000000201 /* ReaderSharingChecks.swift in Sources */,
 				AA4327990000000000000009 /* ReaderRecitationChecks.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

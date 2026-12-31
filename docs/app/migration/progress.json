@@ -1006,13 +1006,12 @@
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "All 929 perakim read offline through lazy SQLite with rapid flip turns and last-learnt persistence. Taamim variants, retry states, and recitation pasuk selection are live.",
-			"blocker": "Under review in #4290; not on master. Home-first startup still needs final cold-open parity review; Shnayim Mikra, Tikkun Korim, focused-pasuk/perushim, long-press/share/haptics, progress hairlines, and illustrations remain later slices.",
+			"blocker": "Under review in #4290; not on master. Home-first startup still needs final cold-open parity review; Shnayim Mikra, Tikkun Korim, focused-pasuk/perushim, progress hairlines, and illustrations remain later slices.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
 				"perek-reader#AC-1",
 				"perek-reader#AC-2",
 				"perek-reader#AC-5",
-				"perek-reader#AC-6",
 				"perek-reader#AC-9",
 				"perek-reader#AC-11"
 			]
@@ -1120,6 +1119,13 @@
 				"sharing#AC-6",
 				"sharing#AC-7"
 			]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
+			"note": "The perek reader enters selection by long-press with haptic feedback, copies the displayed pasuk text, and shares a selection or the whole perek through the system share sheet.",
+			"blocker": "Not on master. Division-reader selection and share links remain.",
+			"criteria": ["perek-reader#AC-6", "sharing#AC-1", "sharing#AC-2", "sharing#AC-5"]
 		},
 		{
 			"platforms": ["ios"],
