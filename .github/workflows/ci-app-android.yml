@@ -185,3 +185,19 @@ jobs:
           ./gradlew --no-daemon testDebugUnitTest
           --tests 'com.tanah.daily929.dev.network.GraphQLSchemaContractIntegrationTest'
           --tests 'com.tanah.daily929.dev.network.SigningGateExchangeIntegrationTest'
+
+      # The job cannot finish while its background steps run: the workflow
+      # engine waits for all of them, and a server never exits on its own —
+      # the first version of this lane burned the full job timeout in that
+      # wait. The test profile exposes POST /api/shutdown precisely for this
+      # lifecycle; a missing server here means an earlier step already failed.
+      - name: Stop the API instances
+        if: always()
+        run: |
+          for port in 3003 3004; do
+            if curl -fsS -X POST "http://127.0.0.1:${port}/api/shutdown"; then
+              echo "shutdown signalled on ${port}"
+            else
+              echo "no live server on ${port} to stop"
+            fi
+          done
