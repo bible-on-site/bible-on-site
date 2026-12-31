@@ -255,6 +255,9 @@ internal class RecitationFocusHold(
     private var held = false
     private val abandon = Runnable { release() }
 
+    /** Whether focus is still held, including the short post-playback linger. */
+    val active: Boolean get() = held
+
     /** Takes or keeps focus; a later loss runs [onLost]. */
     fun claim(onLost: () -> Unit): Boolean {
         scheduler.cancel(abandon)

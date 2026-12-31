@@ -35,6 +35,7 @@ import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import io.github.doradsoft.flipbook.FlipBook
 import io.github.doradsoft.flipbook.ReadingDirection
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 internal fun canStepPerek(range: IntRange, perekId: Int, delta: Int): Boolean =
     perekId in range && perekId + delta in range
@@ -107,6 +108,9 @@ class PerekReaderSurface(
     var pendingFocusedPasuk: Int? = null
 
     internal val carousel = FlipBook(context, pageRange = 1..LAST_PEREK_ID, direction = ReadingDirection.RIGHT_TO_LEFT)
+    private val rowTextBackground = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "reader-row-text")
+    }
     internal val readerInput = ReaderInput(this)
     internal val topChrome = LinearLayout(context)
     private val titleButton = alHeperekTextView(context, AlHeperekFace.Bold)
@@ -228,7 +232,7 @@ class PerekReaderSurface(
         carousel.keyboardTurnsAllowed = { readerInput.pagerMayTurnWithKey }
         carousel.adapter = object : FlipBook.PageAdapter {
             override fun bindPage(position: Int, recycled: View?): View {
-                val page = recycled as? PerekPageContentView ?: PerekPageContentView(context)
+                val page = recycled as? PerekPageContentView ?: PerekPageContentView(context, rowTextBackground)
                 page.callbacks = pageCallbacks
                 page.onWheelOverflow = { delta ->
                     carousel.currentPage() === page && readerInput.overflow(delta)
@@ -247,16 +251,22 @@ class PerekReaderSurface(
                 // User navigation supersedes a still-settling link anchor; the
                 // navigation model consumes that anchor in the same way.
                 pageRenderer.clearLanding()
-                recitation.reset()
-                controller.navigateTo(position)
                 displayedPerekId = position
+                val recitationRefreshed = recitation.reset()
+                controller.navigateTo(position)
                 perushimChrome.loadPerek(position)
-                recitation.refresh()
-                chromeIdle.reset()
-                navigation.refreshChrome()
-                (carousel.currentPage() as? PerekPageContentView)?.let { page ->
-                    page.scrollProbe.publishScrollAnchor()
+                handler.post {
+                    if (!released && displayedPerekId == position) {
+                        if (!recitationRefreshed) {
+                            recitation.refresh()
+                        }
+                        navigation.refreshChrome()
+                        (carousel.currentPage() as? PerekPageContentView)?.let { page ->
+                            page.scrollProbe.publishScrollAnchor()
+                        }
+                    }
                 }
+                chromeIdle.reset()
             }
         }
         addView(carousel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -474,6 +484,10 @@ class PerekReaderSurface(
         searchOverlay?.close()
         perushimChrome.close()
         controller.close()
+        carousel.forEachPage { _, page ->
+            (page as? PerekPageContentView)?.cancelRowRender()
+        }
+        rowTextBackground.shutdown()
     }
 
     // --- Controller listener ---------------------------------------------------
@@ -483,6 +497,7 @@ class PerekReaderSurface(
         private var hadSelection = false
 
         override fun onLoadState(perekId: Int, state: PerekReaderController.LoadState) {
+            if (released) return
             (carousel.pageAt(perekId) as? PerekPageContentView)?.let { page ->
                 pageRenderer.renderPageState(page, perekId, state)
             }
@@ -492,6 +507,7 @@ class PerekReaderSurface(
         }
 
         override fun onDisplayInputsChanged() {
+            if (released) return
             if (controller.modes.tikkunKorimEnabled) {
                 recitation.reset()
             }
@@ -502,6 +518,7 @@ class PerekReaderSurface(
         }
 
         override fun onSelectionChanged() {
+            if (released) return
             // Clearing the last selected pasuk ends the session it anchored.
             val cleared = hadSelection && !controller.selectionActive
             hadSelection = controller.selectionActive
@@ -937,8 +954,8 @@ class PerekReaderSurface(
 
         private fun targetContentReady(page: PerekPageContentView, target: ReaderLandingTarget): Boolean =
             when (target) {
-                is ReaderLandingTarget.Pasuk -> page.hasReadingContent
-                is ReaderLandingTarget.Perush -> page.hasPasukRows
+                is ReaderLandingTarget.Pasuk -> page.readingRenderComplete
+                is ReaderLandingTarget.Perush -> page.readingRenderComplete
             }
 
         private fun taamimTablePending(): Boolean =
@@ -967,7 +984,7 @@ class PerekReaderSurface(
             inputs = controller.modes.displayInputs(),
             fontFactor = preferences.pasukFontFactor,
             letterSpacing = preferences.readingLetterSpacing,
-            selection = controller.selectedPasukNums,
+            selection = controller.selectedPasukNums.toSet(),
             reciting = recitation.recitingWord?.takeIf { perekId == displayedPerekId },
             segmentLanding = segmentLanding?.takeIf { it.perekId == perekId }?.let { it.pasuk to it.segments },
         )

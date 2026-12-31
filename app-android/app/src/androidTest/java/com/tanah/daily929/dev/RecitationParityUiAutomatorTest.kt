@@ -1,16 +1,21 @@
 package com.tanah.daily929.dev
 
+import android.app.Instrumentation
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.SystemClock
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
+import com.tanah.daily929.dev.reader.ui.PerekPageContentView
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.recitation.RecitationLibrary
 import com.tanah.daily929.dev.recitation.RecitationState
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
@@ -128,7 +133,14 @@ class RecitationParityUiAutomatorTest {
     fun backFromFocusedPasukRestoresScrollAndKeepsPlayback() {
         harness.launchReader()
         val surface = instrumentation.readerSurface()
-        instrumentation.installRecitationFixture(surface, RecitationFixtureOptions(wordMs = PREVIEW_WORD_MS))
+        val library = instrumentation.installRecitationFixture(
+            surface,
+            RecitationFixtureOptions(wordMs = PREVIEW_WORD_MS),
+        )
+        instrumentation.await("scrollable scripture rows") {
+            val page = surface.carousel.currentPage() as? PerekPageContentView
+            page?.scrollView?.canScrollVertically(1) == true
+        }
         device.swipe(
             device.displayWidth / 2,
             device.displayHeight * 3 / 4,
@@ -146,17 +158,14 @@ class RecitationParityUiAutomatorTest {
             previousScrollY = scrollBefore
             scrollBefore = instrumentation.onMain { surface.pageScrollY }
         }
-        val pasuk = device.findObjects(By.res(ADAPTIVE_AUTOMATION_PACKAGE, ID_PASUK_TEXT)).firstOrNull { row ->
-            row.visibleBounds.centerY() in device.displayHeight / 4 until device.displayHeight * 3 / 4
-        } ?: error("no fully usable pasuk row remained visible after scrolling")
-        val center = pasuk.visibleCenter
+        val center = longestVisiblePasukCenter(instrumentation, device, surface, library)
 
-        device.click(center.x, center.y)
+        device.click(center.first, center.second)
         instrumentation.await("pasuk preview before focusing") {
             surface.playingState == RecitationState.PLAYING && surface.recitation.recitingWord != null
         }
         val key = instrumentation.onMain { surface.engine.cursor.playingKey }
-        instrumentation.doubleTapAt(center.x, center.y)
+        instrumentation.doubleTapAt(center.first, center.second)
         assertTrue(FOCUSED_OPEN_ERROR, harness.waitForResource(ID_FOCUSED_PASUK_OVERLAY))
 
         device.pressBack()
@@ -262,6 +271,29 @@ class RecitationParityUiAutomatorTest {
     }
 
 }
+
+private fun longestVisiblePasukCenter(
+    instrumentation: Instrumentation,
+    device: UiDevice,
+    surface: PerekReaderSurface,
+    library: RecitationLibrary,
+): Triple<Int, Int, Int> = instrumentation.onMain {
+    val page = surface.carousel.currentPage() as PerekPageContentView
+    val track = checkNotNull(library.track(ADAPTIVE_TEST_PEREK_ID))
+    page.scrollView.selfAndDescendants().mapNotNull { row ->
+        val pasukNum = row.tag as? Int ?: return@mapNotNull null
+        val scripture = (row as? ViewGroup)?.getChildAt(0) ?: row
+        val xy = IntArray(2)
+        scripture.getLocationOnScreen(xy)
+        val centerX = xy[0] + scripture.width / 2
+        val centerY = xy[1] + scripture.height / 2
+        if (centerY in device.displayHeight / 4 until device.displayHeight * 3 / 4) {
+            Triple(centerX, centerY, track.wordsOf(pasukNum).size)
+        } else {
+            null
+        }
+    }.maxByOrNull { it.third }
+} ?: error("no fully usable pasuk row remained visible after scrolling")
 
 private fun AdaptiveDeviceHarness.resource(id: String): UiObject2 {
     assertTrue("$id did not appear", waitForResource(id))

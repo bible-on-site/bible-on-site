@@ -94,8 +94,12 @@ internal class FakeSettings : RecitationSettings {
 internal class RecordingListener : RecitationEngine.Listener {
     val failures = mutableListOf<RecitationFailure>()
     var word: RecitationWord? = null
+    var changes = 0
+        private set
 
-    override fun onRecitationChanged() = Unit
+    override fun onRecitationChanged() {
+        changes++
+    }
 
     override fun onRecitingWord(perekId: Int, word: RecitationWord?) {
         this.word = word

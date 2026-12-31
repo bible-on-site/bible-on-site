@@ -2,10 +2,14 @@ package com.tanah.daily929.dev.reader.ui.perushim
 
 import android.os.Handler
 import com.tanah.daily929.dev.reader.perushim.PerushNoteDisplay
+import com.tanah.daily929.dev.reader.perushim.PerushimReaderSnapshot
 import java.util.concurrent.Executor
 
 /** Android-edge inputs needed to render lazily loaded inline commentary below pasuk rows. */
 class InlinePerushimRenderContext(
+    /** The immutable commentary generation this render consumes; null for a non-displayed page. */
+    val contentSnapshot: PerushimReaderSnapshot?,
+
     /** Checked commentary displays of one pasuk in catalog order. */
     val displaysForPasuk: (Int) -> List<PerushNoteDisplay>,
 

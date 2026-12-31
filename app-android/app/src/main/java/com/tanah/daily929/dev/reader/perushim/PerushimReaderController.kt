@@ -60,7 +60,7 @@ class PerushimReaderController(
             progressProjection = PerushProgressProjection.HIDDEN,
             chapterLoadSettled = false,
         )
-        lane.notifyChanged()
+        lane.notifyLoadStarted(stamp, perekId)
         background.execute {
             try {
                 performLoad(stamp, perekId)
@@ -202,6 +202,15 @@ class PerushimReaderController(
                     chapterLoadSettled = true,
                 )
                 notifyChanged()
+            }
+        }
+
+        /** Publishes a load start after the initiating input turn has yielded. */
+        fun notifyLoadStarted(stamp: Long, perekId: Int) {
+            handler.post {
+                if (!closed && loadGate.isCurrent(stamp, perekId)) {
+                    notifyChanged()
+                }
             }
         }
 
