@@ -128,7 +128,7 @@ internal fun Instrumentation.readerSurface(previous: PerekReaderSurface? = null)
     error("Timed out waiting for the reader surface")
 }
 
-private fun Instrumentation.awaitPasukim(surface: PerekReaderSurface): List<Pasuk> {
+internal fun Instrumentation.awaitPasukim(surface: PerekReaderSurface): List<Pasuk> {
     var pasukim: List<Pasuk>? = null
     await("perek text") {
         val state = surface.controller.loads.loadState(surface.displayedPerekId)

@@ -159,6 +159,94 @@ class RecitationEngineTest : RecitationEngineHarness() {
     }
 }
 
+/** Live preference application to the sounding playback. */
+class RecitationEngineLiveSettingsTest : RecitationEngineHarness() {
+    /** A verse-pause change re-clips the active chapter and resumes it. */
+    @Test
+    fun aVersePauseChangeReclipsAndResumes() {
+        started()
+        player.positionMs = 150.0
+        val opensBefore = player.opens
+
+        settings.recitationVersePauseMs = 1000
+        engine.applySettings()
+        lane.drain()
+
+        assertEquals(opensBefore + 1, player.opens)
+        assertEquals(RecitationFixtures.track().pasukRanges() to 1000.0, clips.single())
+        player.onReady()
+        assertEquals(RecitationState.PLAYING, engine.state)
+        assertTrue(player.seeked != null)
+    }
+
+    /** Unchanged settings never reload the sounding file. */
+    @Test
+    fun unchangedSettingsKeepTheSoundingFile() {
+        started()
+        val opensBefore = player.opens
+
+        engine.applySettings()
+        lane.drain()
+
+        assertEquals(opensBefore, player.opens)
+        assertTrue(clips.isEmpty())
+    }
+
+    /** A speed change with the recording's own pauses never reloads. */
+    @Test
+    fun aSpeedChangeWithoutCustomPauseKeepsTheSoundingFile() {
+        started()
+        val opensBefore = player.opens
+
+        settings.recitationSpeed = 2.0
+        engine.applySettings()
+        lane.drain()
+
+        assertEquals(opensBefore, player.opens)
+        assertEquals(2f, player.rate)
+    }
+
+    /** A speed change rescales a custom pause's wall-clock silence. */
+    @Test
+    fun aSpeedChangeRescalesACustomPause() {
+        settings.recitationVersePauseMs = 1000
+        started()
+        assertEquals(1000.0, clips.single().second, 0.0)
+
+        settings.recitationSpeed = 2.0
+        engine.applySettings()
+        lane.drain()
+
+        assertEquals(2000.0, clips.last().second, 0.0)
+    }
+
+    /** A paused playback reloads paused when the pause preference changes. */
+    @Test
+    fun aPausedPlaybackReloadsPaused() {
+        started()
+        engine.toggle()
+        assertEquals(RecitationState.PAUSED, engine.state)
+
+        settings.recitationVersePauseMs = 1000
+        engine.applySettings()
+        lane.drain()
+        player.onReady()
+
+        assertEquals(RecitationState.PAUSED, engine.state)
+        assertFalse(player.playing)
+    }
+
+    /** Nothing reloads when playback is idle. */
+    @Test
+    fun idlePlaybackIgnoresAPauseChange() {
+        settings.recitationVersePauseMs = 1000
+        engine.applySettings()
+        lane.drain()
+
+        assertNull(player.opened)
+    }
+}
+
 /** Audio focus, completion and superseded work. */
 class RecitationEngineFocusTest : RecitationEngineHarness() {
     /** Refused focus reports a device failure. */

@@ -835,10 +835,11 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "API 35 emulator: in-place download from a bundled test pack (release builds bundle no recitation packs), live speed and local persistence. Cross-device sync and live verse-pause changes are not demonstrated.",
+			"status": "verified",
+			"note": "On API 35: an uninstalled perek downloads its sefer pack in place behind a spinner then plays; speed and volume reach the sounding player live; a verse-pause change re-bakes the sounding clip live with exact inserted silence while playback continues at the same source position; audio preferences persist across relaunch. Cross-device sync is tracked by the preferences-and-sync rows.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/blob/7e6200dfa0b5bac2fe0b0495aaa3de37ddcf6ee8/app-android/app/src/androidTest/java/com/tanah/daily929/dev/RecitationSessionUiAutomatorTest.kt"
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-recitation-preferences/app-android/app/src/androidTest/java/com/tanah/daily929/dev/RecitationSessionUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-recitation-preferences/app-android/app/src/test/java/com/tanah/daily929/dev/recitation/RecitationEngineTest.kt"
 			],
 			"criteria": ["recitation#AC-6", "recitation#AC-7"]
 		},
