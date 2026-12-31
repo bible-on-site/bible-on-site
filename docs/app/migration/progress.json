@@ -719,9 +719,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Calendar PDF asset resolution, availability copy, and first-party fallback are implemented with unit tests and API 35 emulator screenshot.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4408"],
+			"status": "verified",
+			"note": "API 35 emulator, not a physical device. The export tap on the current month resolves exactly the object URL the live production manifest publishes (cross-checked against an independently fetched manifest copy, not the product resolver cache) and the published artifact lands in the device downloads collection, proven by shell-level file evidence rather than browser surfaces. A far-future cycle disables the export button and renders the unavailability explanation. Resolution fallbacks and manifest edge cases are host-tested.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-learning-pdf/app-android/app/src/androidTest/java/com/tanah/daily929/dev/LearningCalendarPdfUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-learning-pdf/app-android/app/src/test/java/com/tanah/daily929/dev/calendar/pdf/CalendarPdfAssetResolverTest.kt"
+			],
 			"criteria": ["learning-calendar#AC-5"]
 		},
 		{
