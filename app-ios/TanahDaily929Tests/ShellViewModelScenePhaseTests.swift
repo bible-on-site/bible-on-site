@@ -173,13 +173,13 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
     }
 
     private func makeHomeModel(
-        catalog: PerekCatalog, todayDateNumberProvider: @escaping @Sendable () -> Int = { Self.firstDay }
+        catalog: PerekCatalog, todayDateNumberProvider: (@Sendable () -> Int)? = nil
     ) -> HomeModel {
         HomeModel(
             dependencies: HomeModelDependencies(
                 catalogProvider: { catalog }, preferencesProvider: { ShellPreferenceSnapshot() },
                 pasukCountProvider: { _ in 26 }, starterStateProvider: { StarterSnapshotState() },
-                todayDateNumberProvider: todayDateNumberProvider, startupSettled: {}
+                todayDateNumberProvider: todayDateNumberProvider ?? { Self.firstDay }, startupSettled: {}
             )
         )
     }
