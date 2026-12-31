@@ -93,8 +93,8 @@ extension TanahDaily929UITests {
         for _ in 0..<8 where !firstPasuk.isHittable {
             app.swipeDown(velocity: .fast)
         }
-        let scrolledToTop = NSPredicate { _, _ in firstPasuk.isHittable }
-        expectation(for: scrolledToTop, evaluatedWith: firstPasuk)
+        let scrolledToTop = NSPredicate { _, _ in self.pasukAtReadingEdge(reader: reader) == 1 }
+        expectation(for: scrolledToTop, evaluatedWith: reader)
         waitForExpectations(timeout: 5)
 
         app.open(url)
