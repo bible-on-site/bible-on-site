@@ -71,11 +71,12 @@ extension TanahDaily929UITests {
         let sheet = app.otherElements["ActivityListView"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         captureScreenshot(name: name)
-        let close = app.buttons["header.closeButton"]
-        if close.exists {
-            close.tap()
-        } else {
-            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
+        // SwiftUI sheet cards dismiss only through swipe-to-dismiss; tapping outside never cancels them.
+        sheet.swipeDown()
+        if !sheet.waitForNonExistence(timeout: 2) {
+            let top = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            let bottom = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+            top.press(forDuration: 0.05, thenDragTo: bottom)
         }
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }
