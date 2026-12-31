@@ -88,6 +88,11 @@ interface ClassifyInput {
 	 *  the current tip, or the branch had a configured upstream). Never-pushed
 	 *  local branches and re-pushed branch names are NOT remote-done. */
 	remoteDone: boolean;
+	/** HEAD is reachable from the default branch. This is decisive only for
+	 *  detached checkouts: a named branch at the default tip is trivially
+	 *  contained even when it is a fresh zero-commit validation checkout, while
+	 *  this repository's squash-merged branch commits never become default-branch
+	 *  ancestors after landing. */
 	mergedIntoDefault: boolean;
 	idleBeyondThreshold: boolean;
 	statusLines: string[];
@@ -231,11 +236,12 @@ export function classify(input: ClassifyInput): Disposition {
 		return "detached-unmerged";
 	}
 	if (!clean && !benign) return "real-dirty";
-	// Stale = remote says the work is done (closed PR / deleted upstream), tip
-	// already in the default branch, or the checkout simply sat idle past the
-	// threshold. A fresh clean worktree on a live un-PR'd branch is left alone.
-	if (input.remoteDone || input.mergedIntoDefault || input.idleBeyondThreshold)
-		return "remove";
+	// Stale = remote says the work is done (closed PR / deleted upstream), or
+	// the checkout simply sat idle past the threshold. Default-branch containment
+	// is deliberately not evidence for a named branch: it cannot distinguish a
+	// finished branch from a zero-commit validation checkout, and squash merging
+	// means genuinely finished branch commits never become ancestors anyway.
+	if (input.remoteDone || input.idleBeyondThreshold) return "remove";
 	return "stale-fresh";
 }
 
@@ -1971,8 +1977,14 @@ export function processRepo(
 		} else {
 			// defaultRef is a commit id resolved once in the repository, so
 			// this check means the same thing in every worktree it runs in.
-			// Without one, merged is unknown — and unknown is not merged.
+			// Without one, merged is unknown — and unknown is not merged. The
+			// result is decisive only for detached HEADs: a named branch sitting
+			// at the default tip is trivially contained even when it is a fresh
+			// zero-commit validation checkout, while squash-merged branch work
+			// lands as new default-branch commits rather than as its original
+			// ancestors.
 			const merged =
+				wt.branch === null &&
 				defaultRef !== null &&
 				tryGit(wpath, ["merge-base", "--is-ancestor", "HEAD", defaultRef]) !==
 					null;

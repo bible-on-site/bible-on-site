@@ -117,7 +117,7 @@ describe("classify", () => {
 	it("removes clean worktrees whose remote work is done", () => {
 		assert.equal(classify({ ...base, wt: wt("gone") }), "remove");
 	});
-	it("removes worktrees merged into default or past idle threshold", () => {
+	it("ignores default containment for named branches but removes past idle threshold", () => {
 		assert.equal(
 			classify({
 				...base,
@@ -125,7 +125,7 @@ describe("classify", () => {
 				remoteDone: false,
 				mergedIntoDefault: true,
 			}),
-			"remove",
+			"stale-fresh",
 		);
 		assert.equal(
 			classify({
@@ -142,6 +142,71 @@ describe("classify", () => {
 			classify({ ...base, wt: wt("new-work"), remoteDone: false }),
 			"stale-fresh",
 		);
+	});
+	it("never reaps a zero-commit branch checkout only because HEAD is contained in default", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-zero-commit-"));
+		try {
+			const repo = join(root, "repo");
+			const fresh = join(root, "fresh-validation");
+			mkdirSync(repo, { recursive: true });
+			execFileSync("git", ["-C", repo, "init", "-q"]);
+			writeFileSync(join(repo, "tracked"), "base");
+			execFileSync("git", ["-C", repo, "add", "tracked"]);
+			execFileSync("git", [
+				"-C", repo, "-c", "user.email=t@t", "-c", "user.name=t",
+				"commit", "-qm", "base",
+			]);
+			const defaultHead = execFileSync(
+				"git",
+				["-C", repo, "rev-parse", "HEAD"],
+				{ encoding: "utf8" },
+			).trim();
+			execFileSync("git", [
+				"-C", repo, "update-ref", "refs/remotes/origin/master", defaultHead,
+			]);
+			execFileSync("git", [
+				"-C", repo, "worktree", "add", "-q", "-b",
+				"validate/zero-commit", fresh, "origin/master",
+			]);
+			const branchHead = execFileSync(
+				"git",
+				["-C", fresh, "rev-parse", "HEAD"],
+				{ encoding: "utf8" },
+			).trim();
+			const status = execFileSync(
+				"git",
+				["-C", fresh, "status", "--porcelain"],
+				{ encoding: "utf8" },
+			);
+			const ahead = execFileSync(
+				"git",
+				["-C", fresh, "rev-list", "--count", `${defaultHead}..HEAD`],
+				{ encoding: "utf8" },
+			).trim();
+			// The destructive precondition really does hold for this fresh
+			// checkout: containment is vacuously true with zero unique commits.
+			execFileSync("git", [
+				"-C", fresh, "merge-base", "--is-ancestor", "HEAD", defaultHead,
+			]);
+			assert.equal(status, "");
+			assert.equal(ahead, "0");
+			assert.equal(
+				classify({
+					...base,
+					wt: {
+						path: fresh,
+						branch: "validate/zero-commit",
+						head: branchHead,
+						locked: false,
+					},
+					remoteDone: false,
+					mergedIntoDefault: true,
+				}),
+				"stale-fresh",
+			);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 	it("removes benign-dirty worktrees", () => {
 		assert.equal(
