@@ -723,9 +723,9 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The Parasha reader supports long-press pasuk selection with copy and share. The shared /פרשה link anchors at the first pressed occurrence in reading order, with its canonical coordinates and Haftarah variant, covered by unit and API 35 emulator tests.",
-			"blocker": "Opening a shared Haftarah link on the website is not yet verified, and the Tikkun Korim layout does not offer selection.",
+			"status": "verified",
+			"note": "On API 35, long-pressing a Haftarah row after the section jump shares a sheet whose text carries the contiguous scoped #pasuk-perek-pasuk-haftara-custom anchor into another sefer (נח's Haftarah reads ישעיהו). The exact URL shape lands on the shared pasuk on the website — highlight, aria-current, viewport position, and single-target arbitration proven in the parasha e2e. Copy writes spanning selections to the clipboard with canonical sources.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-division-sharing/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ParashaSelectionUiAutomatorTest.kt", "https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-division-sharing/web/bible-on-site/tests/e2e/parasha.test.ts"],
 			"criteria": [
 				"sharing#AC-3",
 				"sharing#AC-4",
