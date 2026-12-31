@@ -139,10 +139,14 @@ class AdaptivePlaybackAndFontScaleUiAutomatorTest {
                 first.play(RecitationRequest(CHAPTER_KEY, SYNTHETIC_PEREK_ID, fixture.pasukim))
             }
             instrumentation.awaitEngineState(first, RecitationState.PLAYING)
+            val clockStartSourceMs = instrumentation.awaitPlayerClock(first)
             SystemClock.sleep(PLAYBACK_ADVANCE_MS)
 
             val playingSnapshot = instrumentation.captureSnapshot(first, fixture.audioSha)
-            assertTrue("playback did not advance before recreation", (playingSnapshot.playback?.sourceMs ?: 0.0) > 0.0)
+            assertTrue(
+                "playback did not advance during the 450 ms player-clock window",
+                (playingSnapshot.playback?.sourceMs ?: 0.0) > clockStartSourceMs,
+            )
             val sameActivityPlaying = decodeRoundTrip(playingSnapshot.forRecreation(sameActivity = true))
             val resumedPlaying = createDeviceEngine(library, sandbox, worker).also(engines::add)
             instrumentation.runOnMainSync {
@@ -257,6 +261,26 @@ private fun Instrumentation.awaitEngineState(engine: RecitationEngine, expected:
         SystemClock.sleep(POLL_MS)
     }
     error("RecitationEngine did not reach $expected (last=${readEngineState(engine)})")
+}
+
+/**
+ * Waits for the platform player clock to start within the suite's existing interaction budget.
+ *
+ * `RecitationState.PLAYING` is set when `MediaPlayer.start()` returns. Emulator audio delivery can
+ * still be scheduling its first output frames then, so measuring from that synchronous state change
+ * would test emulator startup latency rather than recitation continuity. The unchanged 450 ms
+ * advancement window starts only after this real player clock has advanced.
+ */
+private fun Instrumentation.awaitPlayerClock(engine: RecitationEngine): Double {
+    val deadline = SystemClock.uptimeMillis() + ADAPTIVE_INTERACTION_TIMEOUT_MS
+    var previousSourceMs = readResumePoint(engine)?.sourceMs ?: 0.0
+    while (SystemClock.uptimeMillis() < deadline) {
+        SystemClock.sleep(POLL_MS)
+        val currentSourceMs = readResumePoint(engine)?.sourceMs ?: 0.0
+        if (currentSourceMs > previousSourceMs) return currentSourceMs
+        previousSourceMs = currentSourceMs
+    }
+    error("Recitation player clock did not start within the existing interaction budget (last=$previousSourceMs)")
 }
 
 private data class SyntheticWavFixture(
