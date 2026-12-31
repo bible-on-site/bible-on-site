@@ -808,12 +808,28 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
+			"status": "verified",
+			"note": "API 35 emulator at the harness namespace com.tanah.daily929.dev.upgrade (the production-identity substitution is documented in android-migration-continuity.md): the real MAUI 5.1.95 donor artifact, replaced in place by the native target, keeps four recitation playback files from three sefer packs plus the release-published 106 MiB notes database and 89 MiB prebuilt search index bit-identical across the upgrade, and every reference resolves through the content contract — installed audio plays without re-download. The companion row proves the removal tombstone survives, so a deliberately deleted pack cannot silently resurrect.",
 			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/app-android/tools/upgrade-harness.mjs",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/docs/app/android-migration-continuity.md",
 				"https://github.com/bible-on-site/bible-on-site/pull/4292",
 				"https://github.com/bible-on-site/bible-on-site/pull/4297"
 			],
-			"criteria": ["durable-state#AC-2", "platform-and-release#AC-1"]
+			"criteria": ["durable-state#AC-2"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "The store-update-in-place mechanism is proven end-to-end at the harness namespace: the MAUI 5.1.95 donor is replaced by install -r (never an uninstall), and the uid, fid, Firestore server-sourced read, and every preference/content dimension survive.",
+			"blocker": "The production build type still carries the non-publishable scaffold identity — assignment of the owner-gated com.tanah.daily929 application id and store signing remain open.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/app-android/tools/upgrade-harness.mjs",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/docs/app/android-firebase-continuity.md",
+				"https://github.com/bible-on-site/bible-on-site/pull/4292",
+				"https://github.com/bible-on-site/bible-on-site/pull/4297"
+			],
+			"criteria": ["platform-and-release#AC-1"]
 		},
 		{
 			"platforms": ["android"],
@@ -856,9 +872,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "Hermetic Android tests cover local adoption of offline donor preferences, reading progress and named bookmarks, plus identity metadata decoding and recovery after a failed bookmark file write. This does not verify an in-place upgrade from the released MAUI app.",
+			"status": "verified",
+			"note": "API 35 emulator at the harness namespace com.tanah.daily929.dev.upgrade (the production-identity substitution is documented in android-migration-continuity.md): the real MAUI 5.1.95 donor artifact signs in anonymously against the live Firebase project, representative golden legacy state is seeded with forensic-grade writers, and the donor is replaced in place (install -r, never an uninstall). Post-upgrade the probe reads every dimension exactly through the native typed preference surface: font factor, article/pasuk/perush font percents and letter spacing; reading position and last-learnt perek; bookmarks with their names; divine-name masking customs including the custom mask and qriynot toggle; recitation speed, verse pause, auto-scroll and all three volume sliders. The Firebase continuity probe independently proves the uid and fid survive in the SDK restore path with a server-sourced users/{uid} read succeeding.",
 			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/app-android/tools/upgrade-harness.mjs",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/app-android/app/src/debug/java/com/tanah/daily929/dev/debugshell/LegacyMigrationProbe.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/docs/app/android-migration-continuity.md",
 				"https://github.com/bible-on-site/bible-on-site/pull/4292",
 				"https://github.com/bible-on-site/bible-on-site/pull/4297",
 				"https://github.com/bible-on-site/bible-on-site/pull/4393"
@@ -1149,8 +1168,10 @@
 		{
 			"title": "In-place upgrade from the released MAUI app keeps user state and downloads",
 			"android": {
-				"status": "in-progress",
+				"status": "verified",
 				"evidence": [
+					"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/app-android/tools/upgrade-harness.mjs",
+					"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/docs/app/android-migration-continuity.md",
 					"https://github.com/bible-on-site/bible-on-site/pull/4292",
 					"https://github.com/bible-on-site/bible-on-site/pull/4297"
 				]

@@ -413,7 +413,14 @@ claimed:
   polling deadline exactly — the regression bound is preserved while a
   report arriving inside the probe's own worst case can never die to
   host-side impatience. A missing report inside the host deadline is a
-  genuine probe failure rather than a race.
+  genuine probe failure rather than a race — provided the host itself is
+  not starving the emulator: the ~6 s basis is measured on an uncontended
+  machine, and the margin does not cover a host whose cores are saturated
+  (a single hung or mid-boot sibling emulator is enough — its spinning
+  qemu roughly doubles the launch-to-report path, since cold-start
+  compilation and the Firestore channel establishment are both
+  CPU-bound). On a shared machine, contention is the first thing to
+  measure and remove before treating a missed deadline as probe evidence.
 - **push re-sync is not wired in the target yet** (no firebase-messaging
   dependency in the debug lane). The FCM token's underlying registration
   identity *is* the installations fid, whose continuity is proven; the
