@@ -165,7 +165,7 @@ public final class ShellViewModel: ObservableObject {
     private func synchronizeNavigation() async {
         let state = await services.navigationCoordinator.state()
         pasukLinkCommand = state.pasukLinkCommand
-        recordLastLearntPerek(from: state.stack.last)
+        applyReaderNavigationEffects(from: state.stack.last)
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
         if !state.stack.contains(where: \.isReader) { readerVisibleAnchorByReaderKind.removeAll() }
@@ -357,7 +357,10 @@ extension ShellViewModel {
         }
     }
 
-    private func recordLastLearntPerek(from route: ShellRoute?) {
+    private func applyReaderNavigationEffects(from route: ShellRoute?) {
+        // An explicit positional link owns the reader scroll; playing
+        // recitation would otherwise keep re-centering the spoken pasuk.
+        if pasukLinkCommand != nil { recitation.pause() }
         guard case .calendarReader(let target) = route, target.unitID != preferencesSnapshot.lastLearntPerek else {
             return
         }
