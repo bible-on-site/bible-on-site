@@ -10,7 +10,8 @@ public actor ShellNavigationCoordinator {
     private var currentGeneration = 0
     private var dependentQueue: [ShellNavigationCommand] = []
     private var pendingAppLink: AppLinkTarget?
-    private var pasukLinkReplay: PasukLinkReplay?
+    private var pasukLinkCommand: PasukLinkCommand?
+    private var pasukLinkSequence = 0
     private var receivedExternalLinkBeforeStartup = false
     private var platformPoppedRoute: ShellRoute?
     private var platformPopOwnsTransition = false
@@ -24,7 +25,7 @@ public actor ShellNavigationCoordinator {
             navigationInFlight: navigationInFlight,
             currentGeneration: navigationInFlight ? currentGeneration : nil,
             pendingAppLink: pendingAppLink,
-            pasukLinkReplay: pasukLinkReplay
+            pasukLinkCommand: pasukLinkCommand
         )
     }
 
@@ -145,8 +146,8 @@ public actor ShellNavigationCoordinator {
     }
 
     /// In-reader unit navigation retargets the visible reader without arming
-    /// a shell transition. Shell pushes, pops and deep links still use the
-    /// transition-admission commands above.
+    /// a shell transition. Shell pushes, pops and cross-perek deep links still
+    /// use the transition-admission commands above.
     @discardableResult
     public func updateCurrentReaderTarget(_ target: ReaderTarget) -> Bool {
         guard startupComplete,
@@ -168,6 +169,17 @@ public actor ShellNavigationCoordinator {
         default:
             return false
         }
+        return true
+    }
+
+    /// Marks the latest pasuk command as delivered to the live reader. A
+    /// stale completion cannot erase a newer command that superseded it.
+    @discardableResult
+    public func completePasukLinkCommand(sequence: Int) -> Bool {
+        guard pasukLinkCommand?.sequence == sequence else {
+            return false
+        }
+        pasukLinkCommand = nil
         return true
     }
 
@@ -246,10 +258,18 @@ public actor ShellNavigationCoordinator {
             return true
         }
         let readerTarget = ReaderTarget(appLinkTarget: target)
+        issuePasukLinkCommand(for: target)
         if case .calendarReader(let existingTarget) = stack.last {
-            if existingTarget == readerTarget {
-                guard readerTarget.pasukNumber != nil else { return false }
-                pasukLinkReplay = PasukLinkReplay(target: readerTarget, revision: (pasukLinkReplay?.revision ?? 0) + 1)
+            if existingTarget.unitID == readerTarget.unitID {
+                if let pasukNumber = readerTarget.pasukNumber, existingTarget.pasukNumber != pasukNumber {
+                    stack[stack.count - 1] = .calendarReader(
+                        ReaderTarget(
+                            unitID: existingTarget.unitID,
+                            pasukNumber: pasukNumber,
+                            studyDateNumber: existingTarget.studyDateNumber
+                        )
+                    )
+                }
                 return false
             }
             stack[stack.count - 1] = .calendarReader(readerTarget)
@@ -257,6 +277,16 @@ public actor ShellNavigationCoordinator {
             stack.append(.calendarReader(readerTarget))
         }
         return true
+    }
+
+    private func issuePasukLinkCommand(for target: AppLinkTarget) {
+        guard let pasukNumber = target.pasukNumber else {
+            return
+        }
+        pasukLinkSequence += 1
+        pasukLinkCommand = PasukLinkCommand(
+            perekID: target.perekID, pasukNumber: pasukNumber, sequence: pasukLinkSequence
+        )
     }
 
     private func beginTransition() -> Int {
