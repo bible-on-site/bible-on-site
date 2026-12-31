@@ -5,24 +5,24 @@ import com.tanah.daily929.dev.reader.text.MaskingTestSupport.assertUnchanged
 import com.tanah.daily929.dev.reader.text.MaskingTestSupport.enabled
 import org.junit.Test
 
-/** אלהים-family masking parity — ported case-for-case from the reference `DivineNameMaskingTests`. */
+/** אלהים-family masking parity with the website's divine-name transform. */
 class MaskingElohimTest {
 
     /** The אלהים family hyphenates with prefixes, stems, suffixes and tails. */
     @Test
     fun `masks the elohim family with a hyphen`() {
         val cases = listOf(
-            POINTED_ELOHIM to "א-להים",
-            "אֱלֹהֵ֗ינוּ" to "א-להינו",
-            "אֱלֹהֶֽיךָ" to "א-להיך",
-            "אֱלֹהַ֔י" to "א-להי",
-            "וְאֱלֹהִ֖ים" to "וא-להים",
-            "לֵֽאלֹהִ֑ים" to "לא-להים",
-            "מֵהָאֱלֹהִים֙" to "מהא-להים",
-            "אֱלָהָ֔א" to "א-להא",
-            "אֱלָהֲה֔וֹן" to "א-לההון",
-            "אֱלָהֲךְ֙" to "א-להך",
-            "אֱלֹהִים־" to "א-להים־",
+            POINTED_ELOHIM to "אֱ-לֹהִ֑ים",
+            "אֱלֹהֵ֗ינוּ" to "אֱ-לֹהֵ֗ינוּ",
+            "אֱלֹהֶֽיךָ" to "אֱ-לֹהֶֽיךָ",
+            "אֱלֹהַ֔י" to "אֱ-לֹהַ֔י",
+            "וְאֱלֹהִ֖ים" to "וְאֱ-לֹהִ֖ים",
+            "לֵֽאלֹהִ֑ים" to "לֵֽא-לֹהִ֑ים",
+            "מֵהָאֱלֹהִים֙" to "מֵהָאֱ-לֹהִים֙",
+            "אֱלָהָ֔א" to "אֱ-לָהָ֔א",
+            "אֱלָהֲה֔וֹן" to "אֱ-לָהֲה֔וֹן",
+            "אֱלָהֲךְ֙" to "אֱ-לָהֲךְ֙",
+            "אֱלֹהִים־" to "אֱ-לֹהִים־",
         )
         for ((value, expected) in cases) {
             assertMasked(expected, value, enabled())
@@ -33,16 +33,25 @@ class MaskingElohimTest {
     @Test
     fun `masks the elohim family as elokim`() {
         val cases = listOf(
-            POINTED_ELOHIM to "אלקים",
-            "אֱלֹהֵ֗ינוּ" to "אלקינו",
-            "אֱלֹהַ֔י" to "אלקי",
-            "אֱלוֹהַ֥" to "אלוקה",
-            "אֱלֹהֵיהֶ֑ם" to "אלקיהם",
-            "בֵּאלֹהִ֖ים" to "באלקים",
+            POINTED_ELOHIM to "אֱלֹקִ֑ים",
+            "אֱלֹהֵ֗ינוּ" to "אֱלֹקֵ֗ינוּ",
+            "אֱלֹהַ֔י" to "אֱלֹקַ֔י",
+            "אֱלוֹהַ֥" to "אֱלוֹקַ֥ה",
+            "אֱלֹהֵיהֶ֑ם" to "אֱלֹקֵיהֶ֑ם",
+            "בֵּאלֹהִ֖ים" to "בֵּאלֹקִ֖ים",
         )
         for ((value, expected) in cases) {
             assertMasked(expected, value, enabled(elohim = NameReplacement(DivineNameMaskOption.ELOKIM)))
         }
+    }
+
+    /** A stem-final ה returns after the ק with its mappiq while the ק takes the vowel. */
+    @Test
+    fun `gives the restored heh its mappiq and the kof the vowel`() {
+        assertMasked(
+            "אֱל֥וֹקַהּ", "אֱל֥וֹהַּ",
+            enabled(elohim = NameReplacement(DivineNameMaskOption.ELOKIM)),
+        )
     }
 
     /** אלהים as-is leaves the canonical form. */
@@ -55,7 +64,7 @@ class MaskingElohimTest {
     @Test
     fun `applies elohim custom text to the stem keeping prefix and suffix`() {
         assertMasked(
-            "ואלופונו", "וְאֱלֹהֵינוּ֙",
+            "וְאלופונוּ֙", "וְאֱלֹהֵינוּ֙",
             enabled(elohim = NameReplacement(DivineNameMaskOption.CUSTOM, "אלופו")),
         )
     }
