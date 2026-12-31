@@ -22,6 +22,10 @@ public struct PerekPasuk: Equatable, Identifiable, Sendable {
     }
 
     public func displayText(preferences: ShellPreferenceSnapshot, perekID: Int? = nil) -> String {
+        reading(preferences: preferences, perekID: perekID).text
+    }
+
+    public func reading(preferences: ShellPreferenceSnapshot, perekID: Int? = nil) -> NiqqudReading {
         display.formatted(preferences: preferences, verse: perekID.map { ($0, number) })
     }
 }

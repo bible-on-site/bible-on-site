@@ -86,7 +86,7 @@ public sealed class PasukTextLabelHandler : LabelHandler
     private static void MapTextWithSpacing(PasukTextLabelHandler handler, ILabel view,
         Action<IElementHandler, IElement>? next)
     {
-        if (view is not PasukTextLabel { FormattedText: not null, CharacterSpacing: > 0 } label ||
+        if (view is not PasukTextLabel { FormattedText: { } formatted } label ||
             handler.PlatformView is not { } textView)
         {
             next?.Invoke(handler, view);
@@ -97,10 +97,35 @@ public sealed class PasukTextLabelHandler : LabelHandler
         // TextView.LetterSpacing. Apply one final span after the native font
         // spans so each run uses its real scaled size when wrapping and drawing.
         using var text = label.ToSpannableString();
-        var density = textView.Resources?.DisplayMetrics?.Density ?? 1f;
-        text.SetSpan(new ReadingSpacingSpan(label.CharacterSpacing * density),
-            0, text.Length(), SpanTypes.InclusiveInclusive);
+        if (label.CharacterSpacing > 0)
+        {
+            var density = textView.Resources?.DisplayMetrics?.Density ?? 1f;
+            text.SetSpan(new ReadingSpacingSpan(label.CharacterSpacing * density),
+                0, text.Length(), SpanTypes.InclusiveInclusive);
+        }
+        foreach (var range in NiqqudSpan.Enumerate(formatted))
+        {
+            text.SetSpan(new ReadingFeatureSpan(range.Features), range.Start, range.Start + range.Length,
+                SpanTypes.ExclusiveExclusive);
+        }
         textView.TextFormatted = text;
+    }
+
+    private sealed class ReadingFeatureSpan(NiqqudFeatures features) : MetricAffectingSpan
+    {
+        private static readonly string[] Settings =
+        [
+            "", "'ss04' 1", "'ss05' 1", "'ss04' 1, 'ss05' 1",
+            "'ss06' 1", "'ss04' 1, 'ss06' 1", "'ss05' 1, 'ss06' 1", "'ss04' 1, 'ss05' 1, 'ss06' 1"
+        ];
+
+        public override void UpdateDrawState(TextPaint? paint) => Apply(paint);
+        public override void UpdateMeasureState(TextPaint? paint) => Apply(paint);
+
+        private void Apply(TextPaint? paint)
+        {
+            if (paint != null) { paint.FontFeatureSettings = Settings[(int)features]; }
+        }
     }
 
     private sealed class ReadingSpacingSpan(double spacingPixels) : MetricAffectingSpan

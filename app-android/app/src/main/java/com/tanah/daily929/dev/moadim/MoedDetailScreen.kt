@@ -410,7 +410,7 @@ private fun MoedRow(
                     lineHeight = (fontSp * MOED_LINE_HEIGHT_MULTIPLIER).sp,
                 ),
             )
-            if (focused) DivisionVerseActions(text)
+            if (focused) DivisionVerseActions(text.text)
         }
     }
 }

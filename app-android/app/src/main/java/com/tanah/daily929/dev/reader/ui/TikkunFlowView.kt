@@ -3,6 +3,11 @@ package com.tanah.daily929.dev.reader.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.text.Layout
+import android.text.SpannableString
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
 import android.view.View
 import com.tanah.daily929.dev.reader.model.PasukAnchorProgression
 import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
@@ -10,6 +15,7 @@ import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.text.TikkunWord
 import com.tanah.daily929.dev.reader.text.TikkunWordKind
 import com.tanah.daily929.dev.shell.theme.AlHeperekFace
+import kotlin.math.ceil
 import kotlin.math.floor
 
 /** A flow-local vertical target of one scripture line. */
@@ -56,6 +62,7 @@ class TikkunFlowView(
         val word: TikkunWord,
         val renderedText: String,
         val width: Float,
+        val styled: Layout? = null,
         var x: Float = 0f,
         var line: Int = 0,
     )
@@ -91,7 +98,7 @@ class TikkunFlowView(
                 marksHidden -> TikkunKorimTextBuilder.stripMarks(word.text)
                 else -> word.text
             }
-            PositionedWord(word, text, widthOf(word, text))
+            positionWord(word, text)
         }
         // The stuma gap measures nine typical letters at the base size.
         paint.typeface = regularFace
@@ -300,13 +307,21 @@ class TikkunFlowView(
         return paddingTop + (lastReadingLine + 1) * lineHeightPx
     }
 
-    private fun widthOf(word: TikkunWord, text: String): Float {
-        if (word.kind != TikkunWordKind.TEXT) {
-            return 0f
-        }
+    private fun positionWord(word: TikkunWord, text: String): PositionedWord {
         paint.textSize = baseTextSizePx * word.fontSizeScale
         paint.typeface = if (word.bold) boldFace else regularFace
-        return paint.measureText(text)
+        if (renderedMarksHidden || word.features.isEmpty()) {
+            return PositionedWord(word, text, paint.measureText(text))
+        }
+        // Layout handles bidirectional punctuation and per-cluster font settings inside a maqaf unit.
+        val styled = SpannableString(text).apply { applyNiqqud(word.features) }
+        val wordPaint = TextPaint(paint)
+        val width = ceil(Layout.getDesiredWidth(styled, wordPaint)).toInt()
+        val layout = StaticLayout.Builder.obtain(styled, 0, styled.length, wordPaint, width)
+            .setTextDirection(TextDirectionHeuristics.RTL)
+            .setIncludePad(false)
+            .build()
+        return PositionedWord(word, text, layout.getLineWidth(0), layout)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -411,17 +426,28 @@ class TikkunFlowView(
                 }
                 // RTL pin: x measured from the RIGHT edge of the content column.
                 val drawX = paddingLeft + width - positioned.x - positioned.width - shift
-                paint.textSize = baseTextSizePx * positioned.word.fontSizeScale
-                paint.color = inkOf(positioned.word)
-                paint.typeface = if (positioned.word.bold) boldFace else regularFace
-                canvas.drawText(positioned.renderedText, drawX, baseline, paint)
+                drawWord(canvas, positioned, drawX, baseline)
             }
         }
     }
 
-    private fun inkOf(word: TikkunWord): Int {
+    private fun drawWord(canvas: Canvas, positioned: PositionedWord, drawX: Float, baseline: Float) {
+        val layout = positioned.styled
+        val word = positioned.word
         val dark = ReaderTheme.isDark(context)
-        return PasukTextRenderer.inkOf(word.color, dark, ReaderTheme.bodyInk(dark))
+        val ink = PasukTextRenderer.inkOf(word.color, dark, ReaderTheme.bodyInk(dark))
+        if (layout != null) {
+            layout.paint.color = ink
+            val saved = canvas.save()
+            canvas.translate(drawX - layout.getLineLeft(0), baseline - layout.getLineBaseline(0))
+            layout.draw(canvas)
+            canvas.restoreToCount(saved)
+        } else {
+            paint.textSize = baseTextSizePx * word.fontSizeScale
+            paint.color = ink
+            paint.typeface = if (word.bold) boldFace else regularFace
+            canvas.drawText(positioned.renderedText, drawX, baseline, paint)
+        }
     }
 
     /** Flow layout constants. */

@@ -39,6 +39,7 @@ import {
 const changed = (files: string[], ...keys: ModuleKey[]) =>
 	keys.map((key) => detectChanges(files)[key]);
 
+const niqqudReading = "web/shared/niqqud/reading.json";
 const taamimMapping = "web/shared/taamim/aseret-hadibrot.json";
 
 describe("detectFlowChanges", () => {
@@ -91,6 +92,7 @@ describe("detectFlowChanges", () => {
 		[["data/recitation/recitation.sqlite"], sharedApp],
 		[["web/shared/branding/icon.svg"], sharedApp],
 		[[taamimMapping], sharedApp],
+		[[niqqudReading], sharedApp],
 		[["global.json"], sharedApp],
 		[[".github/workflows/app-package.yml"], sharedApp],
 		[[".github/workflows/app-mobile-e2e.yml"], sharedApp],
@@ -899,6 +901,7 @@ describe("detectChanges", () => {
 			"web/bible-on-site/src/data/recitation/opus-playback.json",
 			"web/shared/branding",
 			taamimMapping,
+			niqqudReading,
 		]);
 	});
 
@@ -930,6 +933,9 @@ describe("detectChanges", () => {
 				.map(([key]) => key);
 		assert.deepEqual(releases(taamimMapping), ["website", "app"]);
 		assert.equal(isAppAndroidCiChange([taamimMapping]), true);
+		assert.deepEqual(releases(niqqudReading), ["website", "app"]);
+		assert.equal(isAppAndroidCiChange([niqqudReading]), true);
+		assert.equal(detectChanges([niqqudReading]).app_ios_swift.ci_changed, true);
 		for (const path of [`${taamimMapping}.bak`, "web/shared/taamim/fixture.json"]) {
 			assert.deepEqual(releases(path), [], path);
 			assert.equal(isAppAndroidCiChange([path]), false, path);

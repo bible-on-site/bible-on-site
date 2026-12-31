@@ -95,6 +95,7 @@ public sealed class PasukTextLabelHandler : LabelHandler
         mutable.AddAttribute(UIStringAttributeKey.ParagraphStyle, paragraphStyle,
             new NSRange(0, mutable.Length));
         TextSpacing.ApplyKerning(mutable, pasukLabel.CharacterSpacing);
+        NiqqudSpan.ApplyFeatures(mutable, pasukLabel.FormattedText);
         label.AttributedText = mutable;
         paragraphStyle.Dispose();
         mutable.Dispose();

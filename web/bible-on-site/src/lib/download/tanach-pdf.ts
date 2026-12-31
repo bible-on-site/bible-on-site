@@ -19,6 +19,7 @@
 // @ts-ignore — @pdf-lib/fontkit is CJS; namespace import may wrap the real instance in .default
 import * as _fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, type PDFFont, rgb } from "pdf-lib";
+import { pointedSegment } from "@/lib/tanach/niqqud";
 
 /* istanbul ignore next -- branch depends on bundler environment at runtime */
 // biome-ignore lint/suspicious/noExplicitAny: CJS/ESM interop — unwrap .default when bundler wraps it
@@ -59,7 +60,7 @@ export {
 export function segmentsToText(segments: Segment[]): string {
 	return segments
 		.map((s) => {
-			if (s.type === "qri" || s.type === "ktiv") return s.value;
+			if (s.type === "qri" || s.type === "ktiv") return pointedSegment(s);
 			return " ";
 		})
 		.join(" ")

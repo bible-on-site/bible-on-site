@@ -129,26 +129,29 @@ struct MasoraUnitFlipBookPageView: View {
     }
 
     private func pasukRow(_ row: MasoraPasukRow) -> some View {
-        let text = row.displayText(preferences: viewModel.preferencesSnapshot)
-        return Text("\(row.positionMarker)  \(text)")
-            .font(AppTypography.fixedFont(size: scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor))
-            .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
-            .lineSpacing(7)
-            .multilineTextAlignment(.trailing)
-            .foregroundStyle(HomeColors.primaryText)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .accessibilityIdentifier(row.anchor == 1 ? "MasoraUnitFirstPasuk" : "MasoraUnitPasuk")
-            .id(row.anchor)
-            .background(
-                GeometryReader { geometry in
-                    Color.clear.preference(
-                        key: ReaderPasukFramePreferenceKey.self,
-                        value: [
-                            row.anchor: geometry.frame(in: .named("ReaderPasukScroll"))
-                        ]
-                    )
-                }
-            )
+        let preferences = viewModel.preferencesSnapshot
+        let size = scriptureFontSize * preferences.pasukFontFactor
+        return AppTypography.scripture(
+            row.reading(preferences: preferences), prefix: "\(row.positionMarker)  ", size: size
+        )
+        .font(AppTypography.fixedFont(size: size))
+        .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
+        .lineSpacing(7)
+        .multilineTextAlignment(.trailing)
+        .foregroundStyle(HomeColors.primaryText)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityIdentifier(row.anchor == 1 ? "MasoraUnitFirstPasuk" : "MasoraUnitPasuk")
+        .id(row.anchor)
+        .background(
+            GeometryReader { geometry in
+                Color.clear.preference(
+                    key: ReaderPasukFramePreferenceKey.self,
+                    value: [
+                        row.anchor: geometry.frame(in: .named("ReaderPasukScroll"))
+                    ]
+                )
+            }
+        )
     }
 
     private var companionArticles: [GetStarterOperation.StarterArticle] {

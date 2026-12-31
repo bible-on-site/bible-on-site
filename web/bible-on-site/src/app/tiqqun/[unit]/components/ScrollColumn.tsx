@@ -1,7 +1,7 @@
 import { toLetters } from "gematry";
 import type { CSSProperties, ReactNode } from "react";
-import { DivineNameText } from "@/app/929/[number]/components/DivineNameText";
 import {
+	renderReadingText,
 	TaamimVariantSpace,
 	TaamimVariantText,
 } from "@/app/929/[number]/components/TaamimSegmentText";
@@ -51,14 +51,14 @@ function PointedWord({ word, isLast }: { word: ScrollWord; isLast: boolean }) {
 		const props = { perekId, pasuk, segmentIndex, value };
 		return (
 			<>
-				<TaamimVariantText {...props} />
+				<TaamimVariantText {...props} flags={word.flags} />
 				{!isLast && <TaamimVariantSpace {...props} />}
 			</>
 		);
 	}
 	return (
 		<>
-			{containsDivineName(value) ? <DivineNameText value={value} /> : value}
+			{renderReadingText(value, word.flags)}
 			{isLast || value.endsWith("־") ? null : " "}
 		</>
 	);

@@ -96,6 +96,7 @@ const WEBSITE_ADMIN_SHARED_CONTRACTS = [
 // The article-relationship DTOs bind the admin UI and the Rust API.
 const ADMIN_API_SHARED_CONTRACTS = ["web/shared/article-relationships"];
 // Imported by the website, embedded by MAUI and staged as an Android asset.
+const NIQQUD_READING = "web/shared/niqqud/reading.json";
 const TAAMIM_MAPPING = "web/shared/taamim/aseret-hadibrot.json";
 
 const UBUNTU_MIRROR_CI_PATHS = [
@@ -119,6 +120,7 @@ export const MODULES = {
 			...WEBSITE_ADMIN_SHARED_CONTRACTS,
 			"web/shared/branding",
 			TAAMIM_MAPPING,
+			NIQQUD_READING,
 		],
 		ciPaths: [
 			...UBUNTU_MIRROR_CI_PATHS,
@@ -184,6 +186,7 @@ export const MODULES = {
 			"web/bible-on-site/src/data/recitation/opus-playback.json",
 			"web/shared/branding",
 			TAAMIM_MAPPING,
+			NIQQUD_READING,
 		],
 		// The e2e-impact selector/collector and the exec coverage-tree
 		// extractor drive the Appium suite (#2085). The runner workflow defines
@@ -249,6 +252,7 @@ export const MODULES = {
 			"app/mobile-e2e/native-logs.mjs",
 			"app/mobile-e2e/ios_simulator_wallpaper.py",
 			// The scaffold copies these shared snapshots into the development bundle.
+			NIQQUD_READING,
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
 			"data/recitation/recitation.sqlite",
@@ -554,6 +558,7 @@ const APP_ANDROID_CI_PATHS = [
 	".github/workflows/ci-app-android.yml",
 	"app-android",
 	TAAMIM_MAPPING,
+	NIQQUD_READING,
 	// Host contract tests consume the shared canonical schemas and bundled
 	// snapshots directly; changing those inputs must revalidate native access
 	// without making the isolated rewrite part of the MAUI release module.

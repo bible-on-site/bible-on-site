@@ -612,18 +612,7 @@ public partial class MoedPage
                 formatted.Spans.Add(new Span { Text = "(קְרִי: ", TextColor = Pasuk.QriTextColor });
             }
 
-            var span = new Span
-            {
-                Text = segment.Type switch
-                {
-                    SegmentType.Ptuha => " {פ} ",
-                    SegmentType.Stuma => " {ס} ",
-                    // Display masking only — word/segment indexes stay canonical
-                    // so tapped-word recitation keeps its timing alignment.
-                    _ => DivineNameMasking.MaskText(
-                        TaamimVariants.SegmentDisplayValue(pasuk, i))
-                }
-            };
+            var span = NiqqudReading.ForSegment(pasuk, i).CreateSpan();
             // The focused pasuk is the row's clipped segment list — a word's
             // canonical 1-based index is the clipped index + the clip start.
             var word = track!.GetWord(pasuk.PasukNum, i + 1 + _focusedClipStart);
@@ -650,7 +639,7 @@ public partial class MoedPage
 
             if (i < pasuk.Segments.Count - 1 &&
                 segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) &&
-                !TaamimVariants.SegmentEndsWithMaqaf(pasuk, i))
+                !span.Text.EndsWith('־'))
             {
                 formatted.Spans.Add(new Span { Text = " " });
             }

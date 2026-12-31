@@ -59,7 +59,10 @@ public static class TikkunFlowLayout
 
     /// <summary>A word with its drawing position, measured width, resolved style and canonical pasuk metadata.</summary>
     public sealed record PlacedWord(string Text, float X, float Y, float Width, float FontSize,
-        bool IsBold, Color? TextColor, int PasukNum);
+        bool IsBold, Color? TextColor, int PasukNum)
+    {
+        internal string FeatureMask { get; init; } = string.Empty;
+    }
 
     /// <summary>The laid-out words plus the total flow height.</summary>
     public sealed record Result(IReadOnlyList<PlacedWord> Words, float Height, int LineCount);
@@ -94,11 +97,21 @@ public static class TikkunFlowLayout
         float baseFontSize,
         float maxWidth,
         float lineHeightFactor,
+        float letterSpacing) =>
+        Layout(words, (text, size, bold, _) => measureWidth(text, size, bold), baseFontSize, maxWidth,
+            lineHeightFactor, letterSpacing);
+
+    internal static Result Layout(
+        IReadOnlyList<TikkunWord> words,
+        Func<string, float, bool, string, float> measureWidth,
+        float baseFontSize,
+        float maxWidth,
+        float lineHeightFactor,
         float letterSpacing)
     {
         var lineHeight = baseFontSize * lineHeightFactor;
-        var spaceWidth = measureWidth(" ", baseFontSize, false) + 2 * letterSpacing;
-        var stumaGap = measureWidth(StumaProbe, baseFontSize, false);
+        var spaceWidth = measureWidth(" ", baseFontSize, false, string.Empty) + 2 * letterSpacing;
+        var stumaGap = measureWidth(StumaProbe, baseFontSize, false, string.Empty);
         var placed = new List<PlacedWord>(words.Count);
         var line = new List<LineItem>();
         var lineWidth = 0f;
@@ -134,7 +147,7 @@ public static class TikkunFlowLayout
                 x -= item.Width;
                 placed.Add(new PlacedWord(item.Word.Text, x, y, item.Width,
                     item.Word.FontSizeScale * baseFontSize, item.Word.IsBold, item.Word.TextColor,
-                    item.Word.PasukNum));
+                    item.Word.PasukNum) { FeatureMask = item.Word.FeatureMask });
             }
             y += lineHeight;
             line.Clear();
@@ -180,7 +193,7 @@ public static class TikkunFlowLayout
                         // The canvas scales a single unbreakable run to the
                         // column when necessary. Keep its RTL origin in bounds.
                         var width = Math.Min(maxWidth, measureWidth(word.Text,
-                            word.FontSizeScale * baseFontSize, word.IsBold));
+                            word.FontSizeScale * baseFontSize, word.IsBold, word.FeatureMask));
                         float slot;
                         bool stretchable;
                         if (line.Count == 0)

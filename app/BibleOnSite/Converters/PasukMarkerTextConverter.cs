@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using BibleOnSite.Helpers;
 
 namespace BibleOnSite.Converters;
 
@@ -125,7 +126,9 @@ public class PasukMarkerTextConverter : IMultiValueConverter
         // the clone so the pasuk text inherits the label's scripture face
         // instead of resolving the system face (#2623: only the uncloned
         // marker changed).
-        var clone = new Span { Text = span.Text };
+        var clone = span is NiqqudSpan reading
+            ? new NiqqudSpan(reading.Text, reading.Ranges)
+            : new Span { Text = span.Text };
         if (span.IsSet(Span.FontSizeProperty) && !double.IsNaN(span.FontSize))
         {
             clone.FontSize = span.FontSize;
