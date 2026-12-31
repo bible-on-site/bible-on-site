@@ -2,9 +2,8 @@ package com.tanah.daily929.dev.reader.text
 
 /**
  * Divine-name display masking (הסתר שם השם) — a faithful port of the
- * reference `DivineNameMasking` matching and transform, which the website's
- * `divine-name-masking.ts` mirrors. Presentation-layer only: canonical
- * segment values are never mutated.
+ * website's `divine-name-masking.ts` matching and transform. Presentation-layer
+ * only: canonical segment values are never mutated.
  *
  * Matching policy (verbatim from the reference contract):
  *
@@ -13,9 +12,12 @@ package com.tanah.daily929.dev.reader.text
  *   re-appended untouched. Words containing any non-Hebrew,
  *   non-combining-mark character in their body are never matched.
  * - Matching compares base Hebrew letters only; niqqud, taamim and other
- *   combining marks are ignored for letter comparison and dropped from the
- *   output so no orphaned marks are left behind.
- * - Attached clitic prefixes are preserved (as bare letters) ahead of the
+ *   combining marks are ignored for letter comparison. Every letter that is
+ *   kept keeps all its marks, so a hidden name can still be read and chanted.
+ *   A replacement for the whole stem (ה', ד', custom text) has other letters:
+ *   the stem's vowels do not fit it, and its taamim go on the replacement's
+ *   last Hebrew letter. Meteg counts as a taam because silluq is written with it.
+ * - Attached clitic prefixes are preserved with their marks ahead of the
  *   replacement:
  *     יהוה / אלהים-family / שדי: one or two letters from ו ב כ ל מ ה ש;
  *     אל: one letter from ו ב כ ל מ ה, or ו followed by one of ב כ ל מ ה
@@ -131,12 +133,16 @@ object DivineNameMasking {
         }
         return matchName(body)?.let { match ->
             val form = match.form
-            val stemLetters = match.letters.substring(form.prefixLength, form.prefixLength + form.stemLength)
+            val markedLetters = match.letters.mapIndexed { index, letter ->
+                letter.toString() + marksAt(body, index)
+            }
+            val stemEnd = form.prefixLength + form.stemLength
+            val stemLetters = markedLetters.subList(form.prefixLength, stemEnd)
             StemMasking.mask(form.kind, stemLetters, options)?.let { stem ->
                 buildString {
-                    append(match.letters.substring(0, form.prefixLength))
+                    append(markedLetters.subList(0, form.prefixLength).joinToString(""))
                     append(stem)
-                    append(match.letters.substring(form.prefixLength + form.stemLength))
+                    append(markedLetters.subList(stemEnd, markedLetters.size).joinToString(""))
                     append(tail)
                 }
             }
@@ -151,45 +157,87 @@ object DivineNameMasking {
     private object StemMasking {
         fun mask(
             kind: DivineNameForms.DivineNameKind,
-            stem: String,
+            stem: List<String>,
             options: DivineNameMaskingOptions,
         ): String? = when (kind) {
-            DivineNameForms.DivineNameKind.YHWH -> maskYhwh(options.yhwh)
+            DivineNameForms.DivineNameKind.YHWH -> maskYhwh(stem, options.yhwh)
             DivineNameForms.DivineNameKind.ELOHIM -> maskElohim(stem, options.elohim)
-            DivineNameForms.DivineNameKind.EL -> maskEl(options.el)
-            DivineNameForms.DivineNameKind.SHADDAI -> maskShaddai(options.shaddai)
+            DivineNameForms.DivineNameKind.EL -> maskEl(stem, options.el)
+            DivineNameForms.DivineNameKind.SHADDAI -> maskShaddai(stem, options.shaddai)
         }
 
-        private fun maskYhwh(replacement: NameReplacement): String? = when (replacement.option) {
-            DivineNameMaskOption.HEH -> "ה'"
-            DivineNameMaskOption.DALET -> "ד'"
-            else -> customReplacement(replacement)
+        private fun maskYhwh(stem: List<String>, replacement: NameReplacement): String? = when (replacement.option) {
+            DivineNameMaskOption.HEH -> chantedReplacement("ה'", stem)
+            DivineNameMaskOption.DALET -> chantedReplacement("ד'", stem)
+            else -> customReplacement(replacement, stem)
         }
 
-        private fun maskElohim(stem: String, replacement: NameReplacement): String? = when (replacement.option) {
+        private fun maskElohim(stem: List<String>, replacement: NameReplacement): String? = when (replacement.option) {
             DivineNameMaskOption.AS_IS -> null
             DivineNameMaskOption.ELOKIM -> elokimStem(stem)
-            DivineNameMaskOption.HYPHEN -> "${stem[0]}-${stem.substring(1)}"
-            else -> customReplacement(replacement)
+            DivineNameMaskOption.HYPHEN -> hyphenated(stem, 1)
+            else -> customReplacement(replacement, stem)
         }
 
-        private fun maskEl(replacement: NameReplacement): String? =
-            if (replacement.option == DivineNameMaskOption.HYPHEN) "א-ל" else null
+        private fun maskEl(stem: List<String>, replacement: NameReplacement): String? =
+            if (replacement.option == DivineNameMaskOption.HYPHEN) hyphenated(stem, 1) else null
 
-        private fun maskShaddai(replacement: NameReplacement): String? = when (replacement.option) {
+        private fun maskShaddai(stem: List<String>, replacement: NameReplacement): String? = when (replacement.option) {
             DivineNameMaskOption.AS_IS -> null
-            DivineNameMaskOption.HYPHEN -> "שד-י"
-            else -> customReplacement(replacement)
+            DivineNameMaskOption.HYPHEN -> hyphenated(stem, 2)
+            else -> customReplacement(replacement, stem)
         }
 
-        private fun customReplacement(replacement: NameReplacement): String? =
-            replacement.custom.trim().takeIf { it.isNotEmpty() }
+        private fun customReplacement(replacement: NameReplacement, stem: List<String>): String? =
+            replacement.custom.trim().takeIf { it.isNotEmpty() }?.let { chantedReplacement(it, stem) }
 
-        /** אלוהים→אלוקים convention: first ה→ק; a stem-final ה is restored after it. */
-        private fun elokimStem(stem: String): String {
-            val heh = stem.indexOf('\u05D4')
-            val replaced = stem.substring(0, heh) + '\u05E7' + stem.substring(heh + 1)
-            return if (heh == stem.length - 1) "${replaced}ה" else replaced
+        /** Inserts the ASCII hyphen inside the stem without detaching any letter's marks. */
+        private fun hyphenated(stem: List<String>, at: Int): String =
+            stem.subList(0, at).joinToString("") + "-" + stem.subList(at, stem.size).joinToString("")
+
+        /** Puts every distinct stem taam on the last Hebrew letter of its replacement. */
+        private fun chantedReplacement(replacement: String, stem: List<String>): String {
+            val taamim = LinkedHashSet<Char>()
+            for (letter in stem) {
+                for (mark in letter.substring(1)) {
+                    if (DivineNameForms.isTaam(mark)) {
+                        taamim.add(mark)
+                    }
+                }
+            }
+            var end = replacement.length
+            while (end > 0 && !DivineNameForms.isHebrewLetter(replacement[end - 1])) {
+                end--
+            }
+            if (end == 0) {
+                return replacement
+            }
+            return replacement.substring(0, end) + taamim.joinToString("") + replacement.substring(end)
+        }
+
+        /**
+         * אלוהים→אלוקים convention: first ה→ק. A stem-final ה is restored after
+         * it and takes back its mappiq; the vowel is read with the ק.
+         */
+        private fun elokimStem(stem: List<String>): String {
+            val heh = stem.indexOfFirst { it[0] == '\u05D4' }
+            val marks = stem[heh].substring(1)
+            val kof = if (heh == stem.size - 1) {
+                val vowelMarks = marks.replaceFirst(DivineNameForms.DAGESH.toString(), "")
+                val restoredMappiq = if (marks.contains(DivineNameForms.DAGESH)) {
+                    DivineNameForms.DAGESH.toString()
+                } else {
+                    ""
+                }
+                "ק${vowelMarks}ה$restoredMappiq"
+            } else {
+                "ק$marks"
+            }
+            return buildString {
+                stem.forEachIndexed { index, letter ->
+                    append(if (index == heh) kof else letter)
+                }
+            }
         }
     }
 

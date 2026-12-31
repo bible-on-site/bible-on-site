@@ -13,13 +13,13 @@ class MaskingElTest {
     @Test
     fun `masks el with a hyphen`() {
         val cases = listOf(
-            POINTED_EL to "א-ל",
-            "לְאֵ֖ל" to "לא-ל",
-            "מֵאֵ֣ל" to "מא-ל",
-            "הָאֵ֤ל" to "הא-ל",
-            "וְהָאֵל֙" to "והא-ל",
-            "בְּאֵ֣ל" to "בא-ל",
-            "אֵל־" to "א-ל־",
+            POINTED_EL to "אֵ֑-ל",
+            "לְאֵ֖ל" to "לְאֵ֖-ל",
+            "מֵאֵ֣ל" to "מֵאֵ֣-ל",
+            "הָאֵ֤ל" to "הָאֵ֤-ל",
+            "וְהָאֵל֙" to "וְהָאֵ-ל֙",
+            "בְּאֵ֣ל" to "בְּאֵ֣-ל",
+            "אֵל־" to "אֵ-ל־",
         )
         for ((value, expected) in cases) {
             assertMasked(expected, value, enabled())
@@ -37,7 +37,7 @@ class MaskingElTest {
     fun `masks el written with presentation form letters`() {
         // U+FB31 is בּ (BET WITH DAGESH) — decomposes under NFD, so the word
         // parses as prefix ב + אל just like the pointed form.
-        assertMasked("בא-ל", "בּאל", enabled())
+        assertMasked("בּא-ל", "בּאל", enabled())
     }
 
     /** A word longer than any name form never masks. */
@@ -68,7 +68,7 @@ class MaskingElTest {
     @Test
     fun `masks el when its only mark is not niqqud`() {
         // רפה (U+05BF) is not a vowel point — like unpointed אל it still reads as the name.
-        assertMasked("א-ל", "אֿל", enabled())
+        assertMasked("אֿ-ל", "אֿל", enabled())
     }
 
     /** אל whose aleph carries qamats qatan is not the name. */

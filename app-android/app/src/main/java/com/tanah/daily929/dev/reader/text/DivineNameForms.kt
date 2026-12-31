@@ -18,6 +18,9 @@ internal object DivineNameForms {
     /** Hebrew vocalization points — the reference range sheva (U+05B0) through meteg (U+05BD) plus qamats qatan. */
     fun isNiqqud(c: Char) = c in '\u05B0'..'\u05BD' || c == '\u05C7'
 
+    /** Cantillation accents, plus meteg because silluq is written with it. */
+    fun isTaam(c: Char) = c in '\u0591'..'\u05AE' || c == '\u05BD'
+
     fun isHebrewLetter(c: Char) = c in '\u05D0'..'\u05EA'
 
     /** Combining marks by Unicode category — NonSpacingMark or SpacingCombiningMark. */
