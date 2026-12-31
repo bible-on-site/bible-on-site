@@ -49,6 +49,47 @@ public class TaamimVariantsTests : IDisposable
         TaamimVariants.DisplayValue(70, 2, 9, "canonical").Should().Be("עֲבָדִֽים׃");
     }
 
+    [Theory]
+    [InlineData(TaamimMode.Tachton)]
+    [InlineData(TaamimMode.Elyon)]
+    public void an_explicit_reading_equal_to_the_raw_word_still_overrides_the_combined_edition(TaamimMode mode)
+    {
+        using var masking = DivineNameMasking.Scope(DivineNameMaskingOptions.Disabled);
+        const string raw = "אֱלֹהֶ֙יךָ֙";
+        var clipped = new Pasuk
+        {
+            PerekId = 70,
+            PasukNum = 5,
+            SegmentIndexOffset = 8,
+            Text = raw,
+            Segments = [new PasukSegment { Type = SegmentType.Qri, Value = raw }],
+        };
+
+        NiqqudReading.ForSegment(clipped, 0).Text.Should().Be("אֱלֹהֶ֨יךָ֙");
+        TaamimVariants.Apply(mode);
+        NiqqudReading.ForSegment(clipped, 0).Should().Be(new NiqqudReading(raw));
+        clipped.Segments.Single().Value.Should().Be(raw);
+    }
+
+    [Fact]
+    public void outside_the_mapping_the_edition_applies_only_to_qri()
+    {
+        const string raw = "וְאָמַרְתָּ֣";
+        var clipped = new Pasuk
+        {
+            PerekId = 115,
+            PasukNum = 2,
+            SegmentIndexOffset = 4,
+            Text = raw,
+            Segments = [new PasukSegment { Type = SegmentType.Qri, Value = raw }],
+        };
+
+        TaamimVariants.Apply(TaamimMode.Elyon);
+        NiqqudReading.ForSegment(clipped, 0).Text.Should().Be("וְאָֽמַרְתָּ֣");
+        clipped.Segments.Single().Type = SegmentType.Ktiv;
+        NiqqudReading.ForSegment(clipped, 0).Should().Be(new NiqqudReading(raw));
+    }
+
     [Fact]
     public void mapping_uses_raw_segment_coordinates_and_clips_retain_their_offset()
     {

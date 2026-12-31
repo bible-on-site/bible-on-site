@@ -1,8 +1,9 @@
 import json
+import re
 import unittest
 from hashlib import sha256
 
-from compile_reading import DEFAULT, SOURCE, compile_reading, project, token
+from compile_reading import CLUSTER, DEFAULT, SOURCE, compile_reading, project, token
 
 
 class ReaderTest(unittest.TestCase):
@@ -30,34 +31,39 @@ class ReaderTest(unittest.TestCase):
         ]}
         self.assertEqual(project(word), (word["pointed"], [0, 3, 0, 0, 0, 0]))
 
-    def test_aligns_only_matching_verses_and_counts_ktiv(self):
+    def test_local_stream_includes_ktiv_offsets_and_rejects_edition_exports(self):
         original = "וְאָמַרְתָּ֣"
         segment = {"type": "qri", "value": original}
         verse = {"segments": [{"type": "ktiv", "value": "ואמרת"}, segment]}
         books = [{"perakim": [{"perekId": 1, "pesukim": [verse, verse]}]}]
         word = {"original": original, "segment": 2, "pointed": original, "findings": []}
-        source = {"letteris": {"revision": "pinned"}}
-        summary = {"source": source, "summary": {"verses": 2}}
-
-        def row(n, w):
-            return {"perek": 1, "pasuk": n, "id": f"Gen.1.{n}",
-                    "alignment": "aligned" if n == 1 else "mismatched",
-                    "result": {"reading": {"words": [w]}}}
-
         marked = {**word, "pointed": "וְאָֽמַרְתָּ֣"}
-        reference = [row(1, marked), row(2, marked), summary]
-        audit = [row(1, word), row(2, word), summary]
-        edition, counts = compile_reading(books, reference + audit)
+        rows = [{"perek": 1, "pasuk": 1, "words": [marked]},
+                {"perek": 1, "pasuk": 2, "words": [word]}]
+        digest = sha256(f"1:1:2:{original}\n1:2:2:{original}\n".encode()).hexdigest()
+        source = {"method": "local-qri-v1", "qriSha256": digest, "geayot": {"positionsSha256": "pin"}}
+        report = {"words": 2, "verses": 2, "counts": {"meteg_letteris": 1}}
+        summary = {"source": source, "summary": report}
+
+        edition, counts = compile_reading(books, [*rows, summary])
         self.assertEqual(edition["chapters"], [[".e3c1@Bָֽ", ""]])
-        self.assertEqual(counts["changed"], 1)
+        self.assertEqual(counts, {"changed": 1, "styled": 0, "geayot": 1, "words": 2, "verses": 2})
         self.assertEqual(segment["value"], original)
-        with self.assertRaisesRegex(ValueError, "coordinate"):
-            compile_reading(books, reference + [row(1, {**word, "segment": 1})])
-        for truncated in (reference, reference + audit[:-1]):
-            with self.assertRaisesRegex(ValueError, "Incomplete audit"):
-                compile_reading(books, truncated)
-        with self.assertRaisesRegex(ValueError, "Mismatched source"):
-            compile_reading(books, reference + audit + [summary])
+        invalid = [
+            ([{**rows[0], "words": [{**word, "segment": 1}]}], "coordinate"),
+            ([rows[1]], "order"),
+            ([{"result": {"reading": {"words": [marked]}}}], "local qri"),
+            ([{**rows[0], "reference": original}], "local qri"),
+            (rows, "summary"),
+            ([*rows, summary, summary], "summary"),
+            ([*rows, {**summary, "source": {}}], "print evidence"),
+            ([*rows, {**summary, "source": {**source, "qriSha256": "stale"}}], "Changed qri"),
+            ([*rows, {**summary, "summary": {**report, "words": 1}}], "Inconsistent"),
+            ([*rows, {**summary, "summary": {**report, "counts": {}}}], "meteg count"),
+        ]
+        for stream, message in invalid:
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                compile_reading(books, stream)
 
     def test_packaged_reader_matches_every_canonical_coordinate(self):
         edition = json.loads(DEFAULT.read_bytes())
@@ -66,6 +72,11 @@ class ReaderTest(unittest.TestCase):
         digest = sha256()
         self.assertEqual(edition["version"], 1)
         self.assertEqual(len(edition["chapters"]), 929)
+        self.assertEqual(edition["source"]["method"], "local-qri-v1")
+        self.assertEqual(edition["source"]["qriSha256"], edition["qriSha256"])
+        self.assertEqual(len(edition["source"]["geayot"]["copies"]), 2)
+        self.assertNotRegex(json.dumps(edition["source"]).lower(), r"mam-simple|benemanuel|wikisource")
+        additions = 0
         for chapter, verses in zip(chapters, edition["chapters"], strict=True):
             pid = chapter["perekId"]
             for n, (verse, row) in enumerate(zip(chapter["pesukim"], verses, strict=True), 1):
@@ -84,6 +95,36 @@ class ReaderTest(unittest.TestCase):
                         for char in raw:
                             checksum = (31*checksum + ord(char)) & 65535
                         self.assertEqual(code[:4], f"{checksum:04x}")
+                        mask, _, edits = code[4:].partition("@")
+                        clusters = CLUSTER.findall(raw)
+                        self.assertLessEqual(len(mask), len(clusters))
+                        pieces = re.findall(r"([A-Z])([^A-Z]*)", edits)
+                        self.assertEqual(edits, "".join(tag + marks for tag, marks in pieces))
+                        last = -1
+                        for tag, marks in pieces:
+                            pos = ord(tag) - ord("A")
+                            self.assertTrue(last < pos < len(clusters))
+                            letter, original = clusters[pos]
+                            self.assertTrue(CLUSTER.fullmatch(letter + marks))
+                            self.assertLessEqual(original.count("ֽ"), marks.count("ֽ"))
+                            additions += marks.count("ֽ") - original.count("ֽ")
+                            clusters[pos] = letter, marks
+                            last = pos
+                        pair = []
+                        for j, flag in enumerate(mask):
+                            self.assertIn(flag, "01234567")
+                            if int(flag) & 1:
+                                self.assertIn("ְ", clusters[j][1])
+                            if int(flag) & 2:
+                                self.assertIn("ּ", clusters[j][1])
+                            if int(flag) & 4:
+                                pair.append(j)
+                        if pair:
+                            self.assertEqual(len(pair), 2)
+                            self.assertIn("֨", clusters[pair[0]][1])
+                            self.assertEqual(pair[1], len(clusters) - 1)
+                            self.assertIn("֙", clusters[pair[1]][1])
+        self.assertGreater(additions, 0)
         self.assertEqual(edition["qriSha256"], digest.hexdigest())
 
 
