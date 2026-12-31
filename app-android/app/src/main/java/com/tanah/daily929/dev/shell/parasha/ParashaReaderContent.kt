@@ -188,7 +188,10 @@ private fun ParashaReaderBody(
     } else {
         LazyColumn(
             state = listState,
-            modifier = modifier.fillMaxWidth().divisionReaderSwipe(callbacks.unitActions),
+            modifier = modifier
+                .fillMaxWidth()
+                .automationResourceId("ParashaReaderRowsList")
+                .divisionReaderSwipe(callbacks.unitActions),
             contentPadding = PaddingValues(
                 horizontal = CONTENT_PADDING_DP.dp,
                 vertical = 12.dp,
