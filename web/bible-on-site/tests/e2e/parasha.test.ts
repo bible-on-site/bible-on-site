@@ -208,6 +208,25 @@ test.describe("פרשה reading root", () => {
 		await expect(page.locator('[id^="pasuk-342-"]')).toHaveCount(0);
 	});
 
+	test("a shared Haftarah link lands on the shared pasuk", async ({ page }) => {
+		// division-readers#AC-8 — the exact anchor shape the Android share
+		// sheet produces for a selection spanning a Haftarah jump, host-pinned
+		// in ParashaSelectionTest. נח's ספרדים Haftarah reads perek 388
+		// pesukim 1-10; pesukim 1-5 overlap אשכנזים ותימנים, so the scoped
+		// anchor must arbitrate to the ספרדים occurrence.
+		await page.goto(`${unitPath("נח")}#pasuk-388-5-haftara-sefaradi`);
+		await expect(
+			page.getByRole("heading", { level: 1, name: /פרשת נח/ }),
+		).toBeVisible();
+
+		const target = page.locator("#pasuk-388-5-haftara-sefaradi");
+		await expect(target).toHaveAttribute("data-pasuk-highlight", "");
+		await expect(target).toHaveAttribute("aria-current", "location");
+		await expect(target).toBeInViewport();
+		// One hash has one target — no other reading occurrence stays highlighted.
+		await expect(page.locator("[data-pasuk-highlight]")).toHaveCount(1);
+	});
+
 	test("renders every aliyah division inline at its canonical positions", async ({
 		page,
 	}, testInfo) => {
