@@ -24,6 +24,26 @@ function articleWithVerse() {
 }
 
 const scrollIntoView = jest.fn();
+const originalResizeObserver = window.ResizeObserver;
+
+function mockResizeObserver() {
+	const callbacks: ResizeObserverCallback[] = [];
+	const disconnect = jest.fn();
+	const observe = jest.fn();
+	Object.defineProperty(window, "ResizeObserver", {
+		configurable: true,
+		writable: true,
+		value: class {
+			constructor(callback: ResizeObserverCallback) {
+				callbacks.push(callback);
+			}
+			observe = observe;
+			unobserve = jest.fn();
+			disconnect = disconnect;
+		},
+	});
+	return { callbacks, disconnect, observe };
+}
 
 beforeEach(() => {
 	document.body.innerHTML = "";
@@ -31,6 +51,14 @@ beforeEach(() => {
 	setLocation("/929/350");
 	scrollIntoView.mockClear();
 	Element.prototype.scrollIntoView = scrollIntoView;
+});
+
+afterEach(() => {
+	Object.defineProperty(window, "ResizeObserver", {
+		configurable: true,
+		writable: true,
+		value: originalResizeObserver,
+	});
 });
 
 describe("pasuk target bootstrap", () => {
@@ -46,6 +74,41 @@ describe("pasuk target bootstrap", () => {
 			behavior: "instant",
 			block: "start",
 		});
+	});
+
+	it("redelivers the scroll when the article becomes rendered", () => {
+		setLocation("/929/350#pasuk-12");
+		const { article } = articleWithVerse();
+		let rendered = false;
+		const clientRects = jest
+			.spyOn(article, "getClientRects")
+			.mockImplementation(
+				() => ({ length: rendered ? 1 : 0 }) as unknown as DOMRectList,
+			);
+		const resizeObserver = mockResizeObserver();
+
+		runBootstrap(article);
+
+		expect(scrollIntoView).toHaveBeenCalledTimes(1);
+		expect(resizeObserver.observe).toHaveBeenCalledWith(article);
+		expect(resizeObserver.callbacks).toHaveLength(1);
+		const callback = resizeObserver.callbacks[0];
+		if (!callback) throw new Error("Expected the bootstrap resize callback");
+		rendered = true;
+		callback([], {} as ResizeObserver);
+		expect(scrollIntoView).toHaveBeenCalledTimes(2);
+		expect(resizeObserver.disconnect).toHaveBeenCalledTimes(1);
+		clientRects.mockRestore();
+	});
+
+	it("redelivers the scroll when page load settles remaining layout", () => {
+		setLocation("/929/350#pasuk-12");
+		const { article } = articleWithVerse();
+
+		runBootstrap(article);
+		window.dispatchEvent(new Event("load"));
+
+		expect(scrollIntoView).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps the runtime digit classes intact", () => {
