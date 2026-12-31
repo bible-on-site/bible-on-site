@@ -310,6 +310,7 @@ extension TanahDaily929UITests {
         )
     }
 
+    @MainActor
     private func assertReaderControl(_ button: XCUIElement, label: String, in app: XCUIApplication) {
         assertHittable(button, label)
         XCTAssertEqual(button.elementType, .button, label)
