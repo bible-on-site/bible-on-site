@@ -72,6 +72,8 @@ const result = spawnSync(
 		"devops/github/release/store-release-notes.test.mjs",
 		"devops/github/release/appstore-whatsnew.test.mjs",
 		"devops/github/release/testflight-build.test.mjs",
+		"devops/github/release/gh-api.test.mjs",
+		"devops/github/release/cd-runnerless-retry.test.mjs",
 		"devops/github/ci/verify-native-image.test.mjs",
 		"devops/github/ci/verify-api-native.test.mjs",
 		"devops/github/ci/native-api-fixture.test.mjs",

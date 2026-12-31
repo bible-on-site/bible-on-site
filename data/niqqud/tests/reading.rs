@@ -174,6 +174,81 @@ fn pashta_is_not_a_standalone_qadma() {
 }
 
 #[test]
+fn an_aligned_reading_resolves_a_qadma_on_sheva() {
+    // 2Chr.6.16, Aleppo 224v. Keep the written position in the original.
+    let manuscript = "לְעַבְדְּ֨ךָ";
+    let reading = "לְעַבְדְּךָ֨";
+    let r = point("2Chr.6.16", manuscript, reading).unwrap();
+    assert_eq!(r.words[0].original, manuscript);
+    assert_eq!(r.pointed, reading);
+    check(&r, 1, 4, ShevaNa);
+    check(&r, 1, 5, Qadma);
+
+    // The displaced accent in the site's Ezek.13.19 moves in the other direction.
+    let r = point("Ezek.13.19", "וַתְּחַלֶּלְ֨נָה", "וַתְּחַלֶּ֨לְנָה").unwrap();
+    assert_eq!(r.pointed, "וַתְּחַלֶּ֨לְנָה");
+    check(&r, 1, 4, Qadma);
+    check(&r, 1, 5, ShevaNah);
+    let sheva = r.words[0]
+        .findings
+        .iter()
+        .find(|f| f.kind == ShevaNah && f.letter == 5)
+        .unwrap();
+    assert_eq!(sheva.rule, "after_stress");
+}
+
+#[test]
+fn a_sheva_alone_cannot_supply_a_new_stress_position() {
+    let text = "לְעַבְדְּ֨ךָ";
+    for r in [
+        analyze(text),
+        point("2Chr.6.16", text, "לְעַבְדְּךָ").unwrap(),
+        point("2Chr.6.16", text, "לְעַבְדְּ֨ךָ").unwrap(),
+    ] {
+        assert_eq!(r.pointed, text);
+        check(&r, 1, 4, QadmaUnresolved);
+        assert!(!r.words[0].findings.iter().any(|f| f.kind == Qadma));
+    }
+}
+
+#[test]
+fn metiga_before_zaqef_is_distinct_from_qadma_even_across_maqaf() {
+    for (id, text, reference, letter) in [
+        ("Gen.41.12", "וַנְּ֨סַפֶּר־ל֔וֹ", "וַ֨נְּסַפֶּר־ל֔וֹ", 2),
+        ("Ezra.10.1", "וּכְ֨הִתְוַדֹּת֔וֹ", "וּכְהִתְוַדֹּת֔וֹ", 2),
+    ] {
+        let r = point(id, text, reference).unwrap();
+        assert_eq!(r.pointed, text);
+        check(&r, 1, letter, Metiga);
+    }
+    let reference = "וַ֨נְּסַפֶּר־ל֔וֹ";
+    check(
+        &point("Gen.41.12", "ונספר לו", reference).unwrap(),
+        1,
+        1,
+        Metiga,
+    );
+    let mixed = point("Gen.41.12", "וַנְּ֨סַפֶּר־לו", reference).unwrap();
+    assert_eq!(mixed.pointed, "וַנְּ֨סַפֶּר־ל֔וֹ");
+    check(&mixed, 1, 2, Metiga);
+    let other = point("Gen.41.12", "ונספר־ל֖וֹ", reference).unwrap();
+    assert_eq!(other.pointed, "וַ֨נְּסַפֶּר־ל֖וֹ");
+    assert!(!other.words[0].findings.iter().any(|f| f.kind == Metiga));
+    check(&analyze("בְּכַ֨זֶּבְכֶ֔ם"), 1, 2, Metiga);
+    check(&analyze("לְעַבְדְּךָ֨ דָוִ֔יד"), 1, 5, Qadma);
+
+    // Gen.21.33. The short vowel explains the silent sheva, not primary stress.
+    let r = analyze("וַיִּ֨קְרָא־שָׁ֔ם");
+    check(&r, 1, 2, Metiga);
+    assert!(
+        r.words[0]
+            .findings
+            .iter()
+            .any(|f| f.kind == ShevaNah && f.letter == 3 && f.rule == "short_vowel")
+    );
+}
+
+#[test]
 fn same_vowels_different_accents_and_split_features() {
     // Exod.34.10, Gen.3.14, Gen.32.18
     let r = analyze("אַתָּ֨ה אַתָּה֙ אַ֙תָּה֙");
@@ -202,6 +277,127 @@ fn same_vowels_different_accents_and_split_features() {
             .collect::<Vec<_>>(),
         ["ss05", "ss06"]
     );
+}
+
+#[test]
+fn non_guttural_hataf_qamats_keeps_the_o_vowel_in_both_displays() {
+    for (id, text, source, expected, letter) in [
+        ("Esth.2.5", "מרדכי", "מׇרְדֳּכַ֗י", "מׇרְדׇּכַ֗י", 3),
+        ("Gen.41.5", "שִׁבֳּלִ֗ים", "שִׁבֳּלִ֗ים", "שִׁבׇּלִ֗ים", 2),
+        ("Dan.2.15", "קדם", "קֳדָ֣ם", "קׇדָ֣ם", 1),
+    ] {
+        let r = point(id, text, source).unwrap();
+        assert_eq!(r.words[0].original, text);
+        assert_eq!(r.pointed, expected);
+        assert!(r.words[0].findings.iter().any(|f| f.letter == letter
+            && f.kind == QamatsQatan
+            && f.rule == "non_guttural_hataf_qamats"));
+        for mode in [Display::Legacy, Display::Unicode18] {
+            let rendered = r.display(mode);
+            assert!(!rendered.contains('\u{05b3}'));
+            assert_eq!(rendered.matches('ׇ').count(), expected.matches('ׇ').count());
+        }
+        assert_eq!(analyze(expected).pointed, expected);
+    }
+    let r = analyze("מִֽמׇּחֳרָ֔ת אֳנִיֹּ֔ת אׇהֳלֹֽה עֳנִ֥י מָרְדֳּכַי שִׁבֳּלִים");
+    assert_eq!(r.pointed, "מִֽמׇּחֳרָ֔ת אֳנִיֹּ֔ת אׇהֳלֹֽה עֳנִ֥י מָרְדׇּכַי שִׁבׇּלִים");
+    assert_eq!(r.words[4].original, "מָרְדֳּכַי");
+}
+
+#[test]
+fn hataf_patah_outside_gutturals_is_read_as_sheva_with_its_own_context() {
+    let r = analyze("הַֽמֲלֵאָ֥ה הַֽמֲנַשֶּׁ֑ה וְהַֽמֲאַסֵּ֗ף גֲלִ֑י הַאֲזִ֥ינָה חֲלוֹם");
+    assert_eq!(r.pointed, "הַֽמְלֵאָ֥ה הַֽמְנַשֶּׁ֑ה וְהַֽמְאַסֵּ֗ף גְלִ֑י הַאֲזִ֥ינָה חֲלוֹם");
+    check(&r, 1, 2, ShevaNah);
+    check(&r, 2, 2, ShevaNah);
+    check(&r, 3, 3, ShevaNah);
+    check(&r, 4, 1, ShevaNa);
+}
+
+#[test]
+fn second_tsadi_of_the_cymbals_takes_mobile_sheva() {
+    let reference = "וּֽבְצֶלְצֱלִֽים";
+    let expected = "וּֽבְצֶלְצְלִֽים";
+    for r in [
+        analyze(reference),
+        point("2Sam.6.5", "וּֽבְצֶלְצֶלִֽים", reference).unwrap(),
+        point("2Sam.6.5", "ובצלצלים", reference).unwrap(),
+    ] {
+        assert_eq!(r.pointed, expected);
+        check(&r, 1, 2, ShevaNah);
+        check(&r, 1, 4, ShevaNah);
+        check(&r, 1, 5, ShevaNa);
+        assert_eq!(r.display(Display::Legacy), expected);
+        assert_eq!(r.display(Display::Unicode18), "וּֽבְצֶלְצ\u{05c8}לִֽים");
+    }
+    assert_eq!(analyze(reference).words[0].original, reference);
+    // The verse ends here. A second vertical stroke must not make the
+    // bet ambiguous when the word is read with its sof pasuq.
+    let verse = analyze("וּֽבְצֶלְצֱלִֽים׃");
+    check(&verse, 1, 2, ShevaNah);
+    check(&verse, 1, 4, ShevaNah);
+    check(&verse, 1, 5, ShevaNa);
+    check(&analyze("וּֽלְיַעֲקֹֽב׃"), 1, 2, ShevaNah);
+    check(&analyze("וּֽלְלַמְּדָ֥ם"), 1, 2, ShevaNa);
+}
+
+#[test]
+fn aramaic_hataf_segol_is_a_mobile_sheva_with_a_distinct_source() {
+    for (id, source, letter) in [
+        ("Dan.2.30", "גֱּלִ֣י", 1),
+        ("Dan.4.27", "בֱנַיְתַהּ֙", 1),
+        ("Dan.7.7", "וּמַדֱּקָ֔ה", 3),
+        ("Dan.7.11", "מְמַלֱּלָ֑ה", 3),
+        ("Ezra.4.18", "קֱרִ֖י", 1),
+        ("Ezra.4.23", "קֱרִ֧י", 1),
+    ] {
+        let bare: String = source.chars().filter(|c| ('א'..='ת').contains(c)).collect();
+        for r in [analyze(source), point(id, &bare, source).unwrap()] {
+            assert_eq!(r.pointed, source.replace('ֱ', "ְ"));
+            check(&r, 1, letter, ShevaNa);
+            let f = r.words[0]
+                .findings
+                .iter()
+                .find(|f| f.letter == letter && f.kind == ShevaNa)
+                .unwrap();
+            assert_eq!(f.rule, "non_guttural_hataf_segol");
+            assert_eq!(f.feature(), Some("ss04"));
+            assert!(r.display(Display::Unicode18).contains('\u{05c8}'));
+        }
+    }
+    let r = point("Dan.2.19", "גלי", "גְלִ֑י").unwrap();
+    assert_eq!(r.words[0].findings[0].rule, "word_initial");
+}
+
+#[test]
+fn qere_sign_stays_on_yod_but_the_prefix_in_psalm_144_takes_segol() {
+    let text = "אֱלֹהִים יֱהֹוִה וַיֱהֹוִה";
+    assert_eq!(analyze(text).pointed, text);
+    let reference = "שֱׁיְהֹוָ֥ה";
+    let r = point("Ps.144.15", "שֶׁיֲהוָ֥ה", reference).unwrap();
+    assert_eq!(r.pointed, "שֶׁיְהֹוָ֥ה");
+    assert_eq!(r.words[0].original, "שֶׁיֲהוָ֥ה");
+    assert_eq!(analyze("שֱׁיְהֹוָ֥ה").pointed, "שֶׁיְהֹוָ֥ה");
+    assert_eq!(analyze("יֱ").pointed, "יְ");
+}
+
+#[test]
+fn local_hataf_evidence_for_resh_survives_a_mismatch_elsewhere() {
+    for (id, text, letter) in [("Gen.27.31", "תְּבָרֲכַ֥נִּי", 3), ("Neh.9.5", "בָּרֲכוּ֙", 2)]
+    {
+        let mut v = Verse {
+            id: id.into(),
+            perek: 1,
+            pasuk: 1,
+            segments: vec![(1, text.into())],
+        };
+        let r = audit(&v, None).unwrap();
+        check(&r, 1, letter, ShevaNa);
+        assert_eq!(r.words[0].original, text);
+        check(&analyze(text), 1, letter, ShevaUnresolved);
+        v.segments[0].1 = text.replace('ֲ', "ְ");
+        check(&audit(&v, None).unwrap(), 1, letter, ShevaUnresolved);
+    }
 }
 
 #[test]
@@ -254,7 +450,8 @@ fn alignment_and_rendering_are_lossless_for_unrelated_marks() {
     }
     let stacked = "לׅׄוּׅׄלֵׅ֗ׄאׅׄ יְרוּשָׁלִַ֗ם בְּ\u{034f}ֽרֵאשִׁית בֲ\u{200d}ֽ הַמַּ֙יִם֙";
     let r = analyze(stacked);
-    assert_eq!(r.pointed, stacked);
+    assert_eq!(r.words[3].original, "בֲ\u{200d}ֽ");
+    assert_eq!(r.pointed, stacked.replace("בֲ", "בְ"));
     assert_eq!(r.words[4].original, "הַמַּ֙יִם֙");
     let rich = r.display(Display::Unicode18);
     assert!(rich.contains("בּ\u{05c8}\u{034f}ֽ"));

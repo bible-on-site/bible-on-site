@@ -1,9 +1,12 @@
-# Local GPU transcription
+# Local and Google Colab GPU transcription
 
-Transcribe one audio/video file into an article candidate on a local NVIDIA GPU.
-The input is a local file or an exact `s3://bucket/key` object in the private
+Transcribe one or more audio/video files into article candidates on a local NVIDIA
+GPU (`--backend local`, the default) or an ephemeral Google Colab GPU runtime
+(`--backend colab`) driven by [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli).
+Each input is a local file or an exact `s3://bucket/key` object in the private
 archive being introduced by [#3277](https://github.com/bible-on-site/bible-on-site/pull/3277).
-Each invocation exports to a new directory; it does not create or publish an article.
+Each completed source exports to its own new directory; the tool does not create
+or publish an article.
 
 ## Setup
 
@@ -66,17 +69,344 @@ On Linux, set `LD_LIBRARY_PATH` to the installed wheels' corresponding
 `nvidia/cublas/lib`, `nvidia/cudnn/lib` and `nvidia/cuda_nvrtc/lib` directories
 before starting the command, as described in the backend's GPU instructions.
 
-Inference executes locally. The first run downloads the pinned public model
-from Hugging Face; audio is never uploaded for inference. Use `--model-cache PATH`
-to choose a model cache and `--offline` to require an already cached snapshot.
-This flag controls model downloads only; S3 input still requires an S3 connection.
-An entirely offline run uses a local input and a cached model.
+With `--backend local`, inference executes locally: the first run downloads the
+pinned public model from Hugging Face, and audio is never uploaded for inference.
+Use `--model-cache PATH` to choose a model cache and `--offline` to require an
+already cached snapshot. This flag controls model downloads only; S3 input still
+requires an S3 connection. An entirely offline run uses a local input and a
+cached model.
+
+## Google Colab GPU backend
+
+When local VRAM is constrained or no local NVIDIA GPU is present, pass
+`--backend colab` to execute the same pinned `LocalTranscriber` and strict PyAV
+decoder on a Google Colab GPU runtime under your own authenticated Google
+account:
+
+```powershell
+uv tool install --python 3.12 google-colab-cli
+colab sessions  # Complete one-time interactive Google OAuth sign-in
+
+python -m devops.transcription `
+  "C:/recordings/lesson-1.wav" "C:/recordings/lesson-2.wav" `
+  --backend colab --colab-gpu T4 --compute-type float16 `
+  --output-dir .outputs/transcription
+```
+
+With `--backend colab`, local Python does not need CUDA, PyAV or `faster-whisper`
+installed (only `boto3` if reading `s3://` inputs). Input files and `s3://`
+objects are materialized and hashed locally first, so AWS credentials never
+leave the local machine. Each recording snapshot is uploaded in bounded chunks
+to `/content/` on the Colab VM, verified against its SHA-256 digest before
+decoding, and deleted from the VM in a `finally` block after recognition.
+Review the recording's access policy before uploading audio to Google Colab.
+
+Passing multiple sources in one command allocates one Colab GPU session,
+installs the repository-pinned runtime (`requirements.txt` and Linux CUDA wheels
+from `requirements-cuda.txt`) into an isolated remote virtual environment once,
+keeps the loaded `WhisperModel` warm across all recordings in the batch, exports
+each completed recording atomically on the local machine, and stops the Colab VM
+automatically on exit so compute units are not leaked. Use `--colab-session NAME`
+with `--colab-keep` only when intentionally reusing a named session across
+separate commands, and stop it explicitly with `colab stop -s NAME` when done.
+Supported `--colab-gpu` accelerators are `T4` (default, 15 GiB VRAM — supports
+both `float16` and full `float32`), `L4`, `G4`, `H100` and `A100`.
+
+`ColabTranscriber` checks `colab usage` before allocation, after attaching and
+before each subsequent recording. It refuses to proceed without a verifiable
+balance and active usage rate. It reserves `--colab-min-compute-units` (default
+5 CU, minimum 1) and limits estimated spend to `--colab-max-compute-units`
+(default 20 CU). A local timer requests shutdown of a newly allocated VM
+before either limit, including during long jobs. Failures override
+`--colab-keep` for VMs created by the command.
+
+The CLI reports total account units and cannot distinguish purchased units
+from subscription units. The pipeline never buys units. These estimates cannot
+guarantee a billing cap if another job changes the rate, the process is killed
+or Colab fails to stop a VM. Existing sessions and intentionally retained
+sessions remain the owner's responsibility. Check `colab sessions` after an
+interruption and stop any unused session.
 
 Arrange an exclusive GPU window for full-precision validation. Concurrent model
 allocations can force Windows to use shared GPU memory and slow a run without
 an out-of-memory exception. Check all compute processes throughout the test;
 a measurement that overlaps another GPU workload does not establish this
 pipeline's standalone capacity or processing time.
+
+## Hebrew lessons with questions and answers
+
+For Hebrew lectures with one main speaker, add `--lesson-models DIR` to the
+local or Colab command. This option takes local recordings only. All lesson
+checks run locally after the entire Whisper batch exits, so the default Colab
+session has already been released. The command keeps the first export and
+prints the paths of the refined exports. No other remote service receives
+the recording or transcript.
+
+Install the optional dependencies in the active Python 3.12 environment.
+Download the pinned Hebrew model and two [sherpa-onnx speaker models](https://github.com/k2-fsa/sherpa-onnx/blob/master/python-api-examples/offline-speaker-diarization.py)
+once. The local pass checks the ONNX file digests before loading them.
+
+```powershell
+python -m pip install -r devops/transcription/requirements-lesson.txt
+hf download dicta-il/dictabert --revision 8884c6db002aba4002ee638fe4070c92e9ffbbf1 config.json tokenizer.json tokenizer_config.json vocab.txt model.safetensors
+$models = "$HOME/.cache/lesson-models"
+New-Item -ItemType Directory -Force -Path $models
+$release = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
+$segmenter = "sherpa-onnx-pyannote-segmentation-3-0"
+curl.exe -fSL "$release/speaker-segmentation-models/$segmenter.tar.bz2" -o "$models/segmenter.tar.bz2"
+tar -xf "$models/segmenter.tar.bz2" -C $models "$segmenter/model.onnx"
+Copy-Item "$models/$segmenter/model.onnx" "$models/segmentation.onnx"
+curl.exe -fSL "$release/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx" -o "$models/embedding.onnx"
+
+# Optional quotation matching and acoustic verification for Hebrew lessons
+python -m devops.transcription.build_references --lesson-models $models
+hf download ivrit-ai/whisper-large-v3-turbo-ct2 --revision 72ad623a37947395efcc3933132353790e5a12f5 --local-dir "$models/recheck" config.json preprocessor_config.json model.bin tokenizer.json vocabulary.json
+
+python -m devops.transcription lesson.wav --compute-type float16 --lesson-models $models
+```
+
+To repeat just the local pass, supply a completed export and its original
+recording. The command verifies the source hash and uses the same audio track.
+The manifest cannot direct the command to download or open another recording.
+
+```powershell
+python -m devops.transcription.refine path/to/transcript.json lesson.wav --lesson-models $models
+```
+
+The pass checks spelling, grammatical context across segment boundaries and
+common halakhic expressions. The cached DictaBERT masked language model
+ranks phonetic alternatives using up to two neighboring segments on each side.
+It receives a masked word in context without an instruction prompt. For
+unrecognized words, the pass considers final consonant devoicing and compares
+competing spellings. It checks unfamiliar abbreviations for letter names
+in reference contexts, protecting Hebrew numerals and known abbreviations.
+Close competing scores leave the original in place. The score cutoffs are
+heuristics and do not estimate transcription accuracy.
+
+Five local resources enable further checks. Each is optional. The lesson
+manifest records which ones ran and the source or model digests.
+
+- Build `references.txt` and `tanakh.tsv` once from the repository root with the command above.
+  It reads the app's Tanakh and historical Hebrew commentaries from the bundled
+  SQLite databases. The pass compares short clauses against verse openings
+  and word pairs in those sources. It keeps the observed number of words and
+  refuses ambiguous matches. The index stays local and can be regenerated
+  when the source pack changes. The second file keeps the complete qri
+  text of each verse with its book, chapter and verse number for the
+  whole-quotation search below.
+- With the pinned `recheck` directory present, the pass checks all five model
+  files and loads the second recognizer on CPU. It reconsiders suspect words
+  after a comma and ambiguous final consonants, including dictionary words.
+  DictaBERT proposes a reading. Whisper Turbo independently transcribes
+  the segment with seven seconds of surrounding audio on either side. No
+  suggested words or transcript are sent to this recognizer. An edit requires
+  the same word between the same immediate neighbors, without a competing
+  original reading.
+- To follow a book through interruptions, place one UTF-8, unpointed Hebrew
+  text in reading order at `$models/study/book.txt`. Any single `.txt` file
+  in that folder works. Use a separate model directory for another series,
+  or move the study text out of the folder before processing unrelated audio.
+  The aligner looks for clusters of exact words across segments. It only
+  corrects small gaps inside a segment, preserving omitted passages and
+  spoken interjections. A second listen can favor a spoken inflection over
+  the printed form. A printed reference can still be an imperfect match to
+  a paraphrase. Review the `study-text` changes against the recording.
+- For paragraph-level proofreading, install the trusted native
+  [llama.cpp build](https://github.com/ggml-org/llama.cpp/releases/tag/b13368)
+  for your system, including its matching libraries, in `$models/llama`.
+  The Windows CUDA build uses `llama/llama-server.exe`. Download the
+  [Qwen3.5 9B quantized weights](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF)
+  as shown below. Treat the model directory as executable code. Keep
+  operator-owned binaries separate from untrusted input files.
+
+```powershell
+hf download unsloth/Qwen3.5-9B-GGUF Qwen3.5-9B-Q4_K_M.gguf --revision 3885219b6810b007914f3a7950a8d1b469d598a5 --local-dir "$models/llm"
+```
+
+- For whole quotations, install [Dicta BEREL 3.0](https://huggingface.co/dicta-il/BEREL_3.0)
+  and run the archive builders once. The first downloads the public-domain Romm
+  edition of the Mishnah from [Sefaria](https://github.com/Sefaria/Sefaria-Export-Archive/tree/3f1013631fdfe452e953a93a2c5f921319e394ed/json/Mishnah).
+  The second downloads [Wikisource Talmud Bavli](https://he.wikisource.org/wiki/תלמוד_בבלי)
+  by Hebrew Wikisource contributors via the same pinned Sefaria archive.
+  Each verifies a digest of the entire collection before replacing its TSV.
+
+```powershell
+hf download dicta-il/BEREL_3.0 --revision 25dc07f2e622ba14eeea6c026eaa54f3586ceabf config.json tokenizer.json tokenizer_config.json vocab.txt model.safetensors
+python -m devops.transcription.build_mishnah --lesson-models $models
+python -m devops.transcription.build_bavli --lesson-models $models
+```
+
+The Bavli builder uses the Hebrew and Aramaic Wikisource edition of all 37
+tractates. Sefaria credits Koren Publishers for segmentation based on
+Steinsaltz Koren punctuation. The conversion removes markup, direction
+controls and vowel marks, normalizes whitespace and adds source coordinates.
+The normalized `bavli.tsv` retains [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
+Keep this credit and license with distributed copies or adaptations.
+
+The presence of `mishnah.tsv` enables a final quotation check with or
+without the paragraph model. [Tantivy](https://github.com/quickwit-oss/tantivy-py)
+builds separate in-memory indexes for the selected study text, all 63
+Mishnah tractates and any available `tanakh.tsv` and `bavli.tsv`. The batch
+builds each index once. BM25 searches both whole words and overlapping
+three-character sequences, retrieving up to 32 matches per collection.
+The study book has priority among eligible matches. Long texts are split
+into overlapping windows of up to 28 words within the source unit. Short
+readings are searchable. Automatic changes require at least six source words.
+
+To add another edition locally, place one UTF-8 TSV per collection in
+`$models/sources/`. Use a source coordinate, a tab and the unpointed Hebrew
+or Aramaic for each line. Include only editions you may use. Select the
+relevant collections for the series since each adds search time and can
+introduce competing readings. The lesson manifest identifies the search
+engine and the digest of each collection. Source coordinates use
+`tanakh:` for verses, `bavli:` for tractate, daf side and segment,
+and `extra:` plus the file stem for other editions.
+
+### Select extra references by lecture topic
+
+To enable topic selection, set up the paragraph model and whole-quotation
+search above. Run these commands once from the repository root. They create
+local TSVs under `$models/topics/`. Preparation downloads public texts and
+reads the bundled notes. Processing a lecture remains offline.
+
+```powershell
+python -m devops.transcription.build_topics --lesson-models $models
+python -m devops.transcription.build_commentaries --lesson-models $models
+```
+
+The first command accepts repeated `--source` options to prepare a subset
+such as `--source shulchan-arukh --source arukh-hashulchan`. The second
+reads 21 traditional works from the app's notes pack and keeps separate
+verse coordinates and attributions. That pack lacks per-edition license
+metadata. Check the relevant terms before distributing any of its text.
+
+With a recognized topic file present, the local Qwen model classifies each
+recording once. It sees the title and up to nine excerpts spread across the
+original speech, including both ends. A sustained second subject can add
+another group of sources. A passing reference is insufficient.
+
+| Subject | Additional collections |
+| --- | --- |
+| Halakha and practical questions | Mishneh Torah, Shulchan Arukh, Mishnah Berurah, Arukh HaShulchan |
+| Tanakh and the weekly portion | Verse commentaries and Midrash Rabbah |
+| Mussar and Jewish thought | Midrash Rabbah |
+| Other or unclear | None by default |
+
+The study book, Mishnah, Tanakh, Bavli and operator-selected `sources/` keep
+their own search budgets. Incomplete labels fall back to these collections.
+Each additional index is built only on first use in a batch. Every recording
+gets its own selection. Inspect `lesson.provenance` for `lesson_topics`
+(primary first), `topic_sources`, `missing_topic_sources`, the prompt digest
+and source digests. A match from a topic file carries the prefix `topic:`.
+For an excerpt inside a longer topic entry, the full spoken phrase must have
+at least nine words, the same number of words as the excerpt, two matching
+words at each end and at least 90% character similarity. These candidates
+go through the usual quotation safeguards below.
+
+The [pinned Sefaria archive](https://github.com/Sefaria/Sefaria-Export-Archive/tree/3f1013631fdfe452e953a93a2c5f921319e394ed)
+supplies named editions with verified digests. Direct downloads from Hebrew
+Wikisource fill Mishnah Berurah 1–186 and Bereshit Rabbah 88 using pinned
+revisions and digests. The source numbering is preserved, including gaps
+within a chapter. Midrash Rabbah covers
+Genesis, Exodus, Leviticus, Lamentations, Ecclesiastes, Ruth and Song of Songs.
+Arukh HaShulchan includes all four parts, with
+[gaps in the available editions](https://he.wikisource.org/wiki/AHS%3AYD#חלקים_חסרים)
+of Yoreh De'ah and Even HaEzer. The Hebrew Wikisource contributors' editions
+of [Mishneh Torah](https://he.wikisource.org/wiki/משנה_תורה_לרמב%22ם)
+and portions of [Arukh HaShulchan](https://he.wikisource.org/wiki/ערוך_השולחן),
+[Mishnah Berurah](https://he.wikisource.org/wiki/משנה_ברורה) and
+[Bereshit Rabbah](https://he.wikisource.org/wiki/בראשית_רבה) retain
+[CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/). The conversion
+normalizes unpointed text, strips markup and adds coordinates. Preserve
+the credits, licenses and revision references with copies or adaptations.
+
+### Verify quotation candidates
+
+[RapidFuzz](https://github.com/rapidfuzz/RapidFuzz)
+aligns whole source phrases with the transcript. For a short citation from the
+general collections (under nine words) embedded in a longer sentence, both
+boundary words must match to protect the surrounding explanation. The explicitly
+selected study text keeps its own alignment criteria. A passage can span
+consecutive speech segments. The changed words must fit within one segment.
+The checker skips audience turns and rejects overlaps with prior changes.
+DictaBERT can supply full spelling for restored words.
+[Minicons](https://github.com/kanishkamisra/minicons) compares the readings
+with BEREL using `within_word_l2r` pseudo-log-likelihood.
+The `quotation_evidence` entries retain the reference, similarity and
+both scores in input and candidate order. A study reference points to
+a one-based line number. Check quotations against the audio because a
+printed phrase can differ from a deliberate paraphrase.
+
+An `llm` subdirectory enables paragraph review. The runner verifies the weights,
+starts an offline, loopback-only server for one recording, checks the server
+identity and closes the child on exit. It requests full GPU offload with
+an 8192-token context and disables the extra RAM cache. The Hebrew prompt in `contextual.py` asks for short
+corrections to specific words based on the surrounding discussion. Each request
+includes neighboring lines and, when available, relevant excerpts retrieved
+from the study book. The response must identify the original segment and
+exact words. Ambiguous, overlapping and out-of-bounds proposals are rejected,
+as are changes to already corrected spans. Truncated responses are discarded
+and retried on smaller groups of lines.
+
+The runner also proposes competing readings from the Hebrew vocabulary and
+short parallel passages in the book. It compares each suggestion to the
+original in context using DictaBERT, even if a word splits into several
+tokens. Recognizable prefixes can be scored separately from their stems.
+A match of three consecutive words protects a reading that already agrees
+with the book. Check `study-context` edits for short parallel readings
+and `paragraph-context` edits for other suggestions. The scores are
+heuristics. A plausible suggestion can still be wrong.
+
+The book aligner protects negations. When the second recognizer is present,
+the pass checks for a spurious `לא` after a personal pronoun. Removing it
+requires the same affirmative sequence with both two and seven seconds of
+padding, plus agreement from at least one of the three- and four-second
+windows. A qualifying reading must match the subject and three following
+words without competing or repeated speech. These windows share audio and
+a recognizer. Check `audio-consensus` edits carefully because they
+reverse meaning. The manifest lists the exact windows for review.
+
+To run the optional regression cases against the pinned model offline, set
+`$env:TRANSCRIPTION_TEST_HEBREW = "1"` and run
+`python -m unittest devops.transcription.test_proofread devops.transcription.test_contextual`.
+
+For the offline BEREL integration test, also set
+`$env:TRANSCRIPTION_TEST_RABBINIC = "1"` and run
+`python -m unittest devops.transcription.test_refine`.
+
+### Checking accuracy on human-reviewed speech
+
+Keep reference excerpts in a private UTF-8 JSON array. Each object contains
+`start` (inclusive) and `stop` (exclusive) zero-based ASR segment indices
+plus `text` with the expected speech. Use non-overlapping ranges and
+keep review material separate from model inputs.
+
+```powershell
+python -m devops.transcription.evaluate path/to/transcript.json reviewed.json --fail-on-regression
+```
+
+The [JiWER](https://github.com/jitsi/jiwer) report counts substitutions,
+insertions and deletions in raw and refined text without speaker labels.
+It pools errors across excerpts, reports every regression separately and
+exits with status 2 on regression when the flag is set. It excludes speech
+and filenames from the report. Use fresh recordings for an independent
+estimate of word error rate.
+
+### Speaker labels and source data
+
+The `lesson` section in the new manifest links to the first run and records
+the changes, acoustic turns and display passages. Edit offsets refer to the
+normalized source segment. Raw `transcription.segments` remain unchanged.
+
+The majority voice by speaking time is treated as the rabbi. With no majority
+the pass leaves roles unlabeled. Other voices start a paragraph labeled
+`שואל (זהות לא ידועה):`, and the return to the lecturer is labeled
+`תשובת הרב:`. Speaker numbers are anonymous and local to one recording.
+Question marks alone cannot create a speaker. Within a mixed segment the
+pass estimates phrase positions from text length and acoustic overlap.
+Review short interruptions, crosstalk and quoted speech against the recording.
+This mode assumes audience interventions are questions. It cannot identify
+individuals, reconstruct missed speech or reliably separate simultaneous voices.
 
 ## Private archive input
 
@@ -247,10 +577,12 @@ source names and recognized speech and are created with mode 0600 where supporte
 ## Pipeline design and future drafts
 
 `sources.materialize_source` owns input retrieval and provenance.
-`model.LocalTranscriber` owns pinned CUDA inference. `pipeline.build_article`
-produces an `ArticleCandidate(title, content)` independently of the destination.
-`pipeline.run` orchestrates those stages and returns `ExportResult(directory,
-article)`. Only the filesystem export is connected today.
+`model.LocalTranscriber` owns pinned CUDA inference, and `colab.ColabTranscriber`
+executes that same pinned worker on an authenticated Google Colab GPU runtime.
+`pipeline.build_article` produces an `ArticleCandidate(title, content)`
+independently of the destination. `pipeline.run` and `pipeline.run_batch`
+orchestrate those stages and return `ExportResult(directory, article)` items.
+Only the filesystem export is connected today.
 
 When article drafts exist, a separate authenticated draft sink can consume the
 candidate and its versioned provenance after the same validation. That work will

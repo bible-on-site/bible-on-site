@@ -1,5 +1,6 @@
 """Keep speech letters separate from model-emitted direction controls."""
 
+import sys
 import unicodedata
 
 
@@ -13,6 +14,13 @@ _BIDI_TRANSLATION = str.maketrans({character: None for character in BIDI_CONTROL
 def strip_direction_controls(text: str) -> str:
     """Remove direction overrides from derived text, leaving every letter intact."""
     return text.translate(_BIDI_TRANSLATION)
+
+
+def configure_output() -> None:
+    """Keep Hebrew paths and errors printable on legacy Windows pipes."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 
 def comparison_text(text: str) -> str:

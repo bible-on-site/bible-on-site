@@ -13,11 +13,14 @@ pub enum Kind {
     Shuruq,
     Mappiq,
     Qadma,
+    QadmaUnresolved,
+    Metiga,
     PashtaMilra,
     PashtaMilel,
     PashtaEcho,
     PashtaUnresolved,
     QamatsQatan,
+    MetegLetteris,
 }
 
 use Kind::*;
@@ -35,7 +38,7 @@ pub struct Finding {
 }
 
 impl Finding {
-    fn new(letter: usize, kind: Kind, rule: &'static str) -> Self {
+    pub(crate) fn new(letter: usize, kind: Kind, rule: &'static str) -> Self {
         let legacy_split_feature = match kind {
             ShevaNa => Some("ss04"),
             DageshHazak => Some("ss05"),
@@ -88,6 +91,7 @@ pub struct Context<'a> {
     pub previous: &'a str,
     pub separator: &'a str,
     pub ending: &'a str,
+    pub metiga: bool,
     pub referenced: bool,
 }
 
@@ -95,9 +99,16 @@ struct Atom<'a> {
     ctx: &'a Context<'a>,
     spelling: String,
     letters: Vec<Letter<'a>>,
+    source: &'a str,
 }
 
 impl Atom<'_> {
+    // The input and reference have identical consonants by construction.
+    // Only segment the source when the mark occurs in the word.
+    fn source_has(&self, i: usize, mark: char) -> bool {
+        self.source.contains(mark) && letters(self.source)[i].has(mark)
+    }
+
     fn initial_dot(&self) -> Verdict {
         let ctx = self.ctx;
         let prev = letters(ctx.previous);
@@ -184,6 +195,9 @@ impl Atom<'_> {
 
     fn stressed(&self, i: usize) -> bool {
         let here = self.letters[i];
+        if here.has(QADMA) && (self.ctx.metiga || here.sheva()) {
+            return false;
+        }
         // Meteg and silluq share a code point. Ambiguous multiple marks
         // should not be resolved simply by picking the last one.
         if here.has(METEG) && self.ctx.ending.contains('׃') {
@@ -235,6 +249,9 @@ impl Atom<'_> {
         if l.vowel() || self.spelling.ends_with("יהוה") {
             return (ShevaUnresolved, "multiple_readings");
         }
+        if self.source_has(i, HATAF_SEGOL) {
+            return (ShevaNa, "non_guttural_hataf_segol");
+        }
         let Some(next) = self.letters.get(i + 1) else {
             return (ShevaNah, "word_final");
         };
@@ -260,14 +277,16 @@ impl Atom<'_> {
         if self.stressed(i - 1) {
             return (ShevaNah, "after_stress");
         }
+        // An initial shuruq gives the same silent reading whether its
+        // vertical stroke is a meteg or a silluq. Keep the twin-letter rule.
+        if i == 1 && prev.shuruq() && l.base != next.base {
+            return (ShevaNah, "initial_shuruq");
+        }
         if prev.has(METEG) && self.ctx.ending.contains('׃') {
             return (ShevaUnresolved, "ambiguous_silluq");
         }
         if l.base == next.base {
             return (ShevaNa, "repeated_consonant");
-        }
-        if prev.shuruq() && i == 1 {
-            return (ShevaNah, "initial_shuruq");
         }
         if prev
             .marks
@@ -289,6 +308,15 @@ impl Atom<'_> {
             return (ShevaNah, "after_stress");
         }
         if prev.has(QAMATS) && !self.ctx.referenced {
+            // MAM explicitly marks the resh mobile here. These two verses
+            // can fail alignment elsewhere. Require the local hataf too.
+            if matches!(
+                (self.ctx.id, self.spelling.as_str(), i),
+                ("Gen.27.31", "תברכני", 2) | ("Neh.9.5", "ברכו", 1)
+            ) && self.source_has(i, HATAF_PATAH)
+            {
+                return (ShevaNa, "mam_mobile_resh");
+            }
             return (ShevaUnresolved, "ambiguous_qamats");
         }
         if !aramaic(self.ctx.id)
@@ -316,7 +344,13 @@ impl Atom<'_> {
         let mut add = |letter, kind, rule| out.push(Finding::new(letter, kind, rule));
         if p.is_empty() {
             for i in q {
-                add(i, Qadma, "qadma");
+                if self.ctx.metiga {
+                    add(i, Metiga, "before_zaqef_qatan");
+                } else if self.letters[i - 1].sheva() {
+                    add(i, QadmaUnresolved, "qadma_on_sheva");
+                } else {
+                    add(i, Qadma, "qadma");
+                }
             }
             return;
         }
@@ -344,11 +378,12 @@ impl Atom<'_> {
     }
 }
 
-pub fn analyze(ctx: &Context<'_>, word: &str) -> Vec<Finding> {
+pub fn analyze(ctx: &Context<'_>, word: &str, source: &str) -> Vec<Finding> {
     let atom = Atom {
         ctx,
         spelling: bare(word),
         letters: letters(word),
+        source,
     };
     let mut out = vec![];
     for (i, l) in atom.letters.iter().enumerate() {
@@ -361,10 +396,14 @@ pub fn analyze(ctx: &Context<'_>, word: &str) -> Vec<Finding> {
         }
         if l.has(QATAN) {
             let ruled = mazuz(ctx.id, &atom.spelling) == Some((i + 1, ShevaNah));
-            add((
-                QamatsQatan,
-                if ruled { MAZUZ_SHORT } else { "explicit_qatan" },
-            ));
+            let rule = if ruled {
+                MAZUZ_SHORT
+            } else if atom.source_has(i, HATAF_QAMATS) {
+                "non_guttural_hataf_qamats"
+            } else {
+                "explicit_qatan"
+            };
+            add((QamatsQatan, rule));
         }
     }
     atom.pashta(&mut out);

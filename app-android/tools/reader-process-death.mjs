@@ -8,8 +8,9 @@ import { setTimeout as delay } from "node:timers/promises";
 //   node app-android/tools/reader-process-death.mjs
 const pkg = "com.tanah.daily929.dev.internal";
 const activity = `${pkg}/com.tanah.daily929.dev.MainActivity`;
-const runner = `${pkg}.test/androidx.test.runner.AndroidJUnitRunner`;
+const runner = `${pkg}.test/com.tanah.daily929.dev.AnalyticsSuppressingTestRunner`;
 const deviceTest = "com.tanah.daily929.dev.ReaderProcessDeathUiAutomatorTest";
+const markerTest = "com.tanah.daily929.dev.AnalyticsSuppressionMarkerTest";
 const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
 const adb = sdk ? path.join(sdk, "platform-tools", "adb") : "adb";
 
@@ -74,6 +75,8 @@ function probe(phase, before) {
 
 async function main() {
 	assert.equal(shell(["getprop", "ro.build.version.sdk"]), "35", "Use an API 35 emulator");
+	const markerProbe = shell(["am", "instrument", "-w", "-r", "-e", "class", markerTest, runner]);
+	assert.match(markerProbe, /^INSTRUMENTATION_STATUS_CODE: 0$/m, markerProbe);
 	const launcher = ["am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"];
 	shell(["am", "force-stop", pkg]);
 	shell([...launcher, "-f", "0x10008000", "-n", activity]);

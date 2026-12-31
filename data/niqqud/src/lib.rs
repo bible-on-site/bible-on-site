@@ -1,6 +1,8 @@
 //! Offline, reviewable Hebrew pointing. Text and display projections never
 //! write back to the source corpus or change its segment coordinates.
 pub mod corpus;
+mod geayot;
+pub mod letteris;
 pub mod mam;
 mod rules;
 mod word;
@@ -117,6 +119,25 @@ pub fn audit(verse: &corpus::Verse, reference: Option<&str>) -> anyhow::Result<R
     process(&verse.id, &text, reference, &indices)
 }
 
+struct Boundaries<'a> {
+    before: &'a str,
+    after: &'a str,
+}
+
+// A maqaf can place the zaqef qatan in a later atom, as in Gen.41.12.
+fn metiga(words: &[Word], boundaries: &[Boundaries<'_>]) -> bool {
+    if !words[0].pointed.contains(QADMA) {
+        return false;
+    }
+    let joined = boundaries.iter().take_while(|b| b.after == "־").count();
+    words
+        .iter()
+        .take(1 + joined)
+        .flat_map(|word| word.pointed.chars())
+        .filter(|&c| accent(c))
+        .eq([QADMA, '\u{0594}'])
+}
+
 fn process(
     id: &str,
     text: &str,
@@ -141,6 +162,7 @@ fn process(
             "{id}: mismatched Hebrew spelling or word boundaries"
         );
     }
+    let mut boundaries = Vec::new();
     let mut words: Vec<Word> = Vec::new();
     let mut result = String::new();
     for (i, &original) in targets.iter().enumerate() {
@@ -156,23 +178,43 @@ fn process(
             Some((j, _)) if original.chars().all(consonant) => (&source_parts, *j),
             _ => (&targets, i),
         };
-        let ctx = Context {
+        let after = context.get(pos + 1).copied().unwrap_or("");
+        boundaries.push(Boundaries {
+            before: if pos > 0 { context[pos - 1] } else { "" },
+            after,
+        });
+        let linked =
+            after == "־" || source.is_some_and(|(j, _)| source_parts.get(j + 1) == Some(&"־"));
+        let pointed = reader_vowels(project(
             id,
-            previous: words.last().map_or("", |w| &w.pointed),
-            separator: if pos > 0 { context[pos - 1] } else { "" },
-            ending: context.get(pos + 1).copied().unwrap_or(""),
-            referenced: source.is_some(),
-        };
-        let pointed = project(id, original, source.map(|(_, word)| **word));
-        let findings = rules::analyze(&ctx, &pointed);
+            original,
+            source.map(|(_, word)| **word),
+            linked,
+        ));
         result.push_str(&pointed);
         words.push(Word {
             index: index + 1,
             segment: segments.get(index).copied(),
             original: original.to_owned(),
             pointed,
-            findings,
+            findings: Vec::new(),
         });
+    }
+    // In a partly pointed compound the next word may receive its accents
+    // from either edition. Inspect the actual reading after projection.
+    for (i, boundary) in boundaries.iter().enumerate() {
+        let ctx = Context {
+            id,
+            previous: if i > 0 { &words[i - 1].pointed } else { "" },
+            separator: boundary.before,
+            ending: boundary.after,
+            metiga: metiga(&words[i..], &boundaries[i..]),
+            referenced: reference.is_some(),
+        };
+        let vowels = sources
+            .get(i)
+            .map_or(words[i].original.as_str(), |(_, w)| **w);
+        words[i].findings = rules::analyze(&ctx, &words[i].pointed, vowels);
     }
     Ok(Reading {
         pointed: result,
@@ -186,7 +228,7 @@ fn points(marks: &str, select: impl Fn(char) -> bool) -> Vec<char> {
     v
 }
 
-fn project(id: &str, word: &str, source: Option<&str>) -> String {
+fn project(id: &str, word: &str, source: Option<&str>, linked: bool) -> String {
     let spelling = bare(word);
     let short = mazuz(id, &spelling).filter(|(_, kind)| *kind == Kind::ShevaNah);
     // A bare word takes the reference accents too. For existing readings
@@ -207,13 +249,25 @@ fn project(id: &str, word: &str, source: Option<&str>) -> String {
         && reference.contains([PASHTA, QADMA])
         && simple(word)
         && simple(reference);
-    let select = |c| word::point(c) || (pashta && matches!(c, PASHTA | QADMA));
+    let input = letters(word);
+    let target = letters(reference);
+    // 2Chr.6.16 and Ezek.13.19. Move only a sole qadma stranded on
+    // a projected sheva, to the vowel explicitly marked by the reference.
+    let lone_qadma = |s: &str| s.chars().filter(|&c| accent(c)).eq([QADMA]);
+    let move_qadma = !linked
+        && lone_qadma(word)
+        && lone_qadma(reference)
+        && input
+            .iter()
+            .zip(&target)
+            .any(|(l, r)| l.has(QADMA) && r.sheva())
+        && target
+            .iter()
+            .any(|r| r.has(QADMA) && !r.sheva() && (r.vowel() || r.shuruq()));
+    let select =
+        |c| word::point(c) || (pashta && matches!(c, PASHTA | QADMA)) || (move_qadma && c == QADMA);
     let mut projected = String::new();
-    for (i, (l, r)) in letters(word)
-        .into_iter()
-        .zip(letters(reference))
-        .enumerate()
-    {
+    for (i, (l, r)) in input.into_iter().zip(target).enumerate() {
         projected.push(l.base);
         let mut marks = if bare_input {
             r.marks.to_owned()

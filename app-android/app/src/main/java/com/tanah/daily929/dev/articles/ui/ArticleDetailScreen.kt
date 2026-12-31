@@ -21,6 +21,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -38,6 +39,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.analytics.AnalyticsScreen
+import com.tanah.daily929.dev.analytics.AnalyticsScreens
+import com.tanah.daily929.dev.analytics.AnalyticsVisit
 import com.tanah.daily929.dev.articles.ArticleRepository
 import com.tanah.daily929.dev.articles.readableBlockEnds
 import com.tanah.daily929.dev.navigation.ShellRoute
@@ -69,6 +73,7 @@ internal fun ArticleDetailScreen(
     val header = snapshot?.articles?.firstOrNull { it.id == route.articleId }
     var detail by remember(route) { mutableStateOf<ArticleDetail?>(null) }
     var failed by remember(route) { mutableStateOf(false) }
+    var missing by remember(route) { mutableStateOf(false) }
     var attempt by remember(route) { mutableIntStateOf(0) }
     var progress by remember(route) { mutableFloatStateOf(0f) }
     val context = LocalContext.current
@@ -78,18 +83,24 @@ internal fun ArticleDetailScreen(
     val scrollPositions = rememberSaveable(saver = ArticleDetailScrollPositions.saver) {
         ArticleDetailScrollPositions()
     }
+    ArticleDetailAnalytics(route, data, detail, missing)
     LaunchedEffect(route, attempt, header?.revision) {
         failed = false
-        val loaded = withContext(Dispatchers.IO) { loadArticle(repository, route, header?.revision) }
-        if (loaded == null) failed = true else detail = loaded
+        missing = false
+        when (val loaded = withContext(Dispatchers.IO) { loadArticle(repository, route, header?.revision) }) {
+            is ArticleLoadOutcome.Loaded -> detail = loaded.detail
+            ArticleLoadOutcome.Missing -> {
+                failed = true
+                missing = true
+            }
+            ArticleLoadOutcome.Failure -> failed = true
+        }
     }
     Column(modifier.fillMaxSize()) {
         val canonicalPerek = detail?.perekId ?: header?.perekId ?: route.perekId
         ArticleTopBar(
             title.ifBlank { "מאמר" }, "ArticleDetailMenuButton", actions.back,
-            share = if (title.isNotBlank() && author != null) {
-                { shareArticle(context, route.copy(perekId = canonicalPerek), title, author.name) }
-            } else null,
+            share = articleShareAction(context, route, canonicalPerek, title, author),
         )
         ArticleMetadata(author, metric, detail?.progressUnits.orEmpty().isNotEmpty(), progress, actions.openAuthor)
         if (failed) ArticleLoadFailure("לא ניתן לטעון את המאמר", { attempt++ })
@@ -101,6 +112,67 @@ internal fun ArticleDetailScreen(
             scrollPositions = scrollPositions,
             callbacks = ArticleBodyCallbacks(actions.openLink, { progress = it }, actions.wheelOverflow),
         )
+    }
+}
+
+/** One resolution state of an article-detail visit: unresolved fallback or canonical detail metadata. */
+internal data class ArticleDetailAnalyticsKey(
+    val route: ShellRoute.ArticleDetail,
+    val resolved: Boolean,
+)
+
+/** A resolved analytics state and the exactly-once key representing that visible state. */
+internal data class ArticleDetailAnalyticsReport(
+    val key: ArticleDetailAnalyticsKey,
+    val screen: AnalyticsScreen,
+)
+
+/** Resolves delayed detail metadata without consuming the visit for a transient fetch failure. */
+internal fun articleDetailAnalyticsReport(
+    route: ShellRoute.ArticleDetail,
+    detail: ArticleDetail?,
+    missing: Boolean,
+    perekSource: (Int) -> String?,
+): ArticleDetailAnalyticsReport? {
+    val resolved = detail?.takeIf { it.id == route.articleId }
+    return when {
+        resolved != null -> ArticleDetailAnalyticsReport(
+            key = ArticleDetailAnalyticsKey(route, resolved = true),
+            screen = AnalyticsScreens.forArticle(
+                resolved.id,
+                articleAnalyticsTitle(resolved.name, resolved.abstract),
+                resolved.perekId,
+                resolved.perekId.takeIf { it > 0 }?.let(perekSource),
+            ),
+        )
+        missing || detail != null -> ArticleDetailAnalyticsReport(
+            key = ArticleDetailAnalyticsKey(route, resolved = false),
+            // Only resolved article metadata proves the canonical perek. A terminal absence or
+            // inconsistent payload therefore keeps the stable app family instead of fabricating a web row.
+            screen = AnalyticsScreens.forArticle(route.articleId, null, null, null),
+        )
+        else -> null
+    }
+}
+
+/** Reports the article only when its canonical detail metadata or terminal absence is known. */
+@Composable
+private fun ArticleDetailAnalytics(
+    route: ShellRoute.ArticleDetail,
+    data: ArticleDetailData,
+    detail: ArticleDetail?,
+    missing: Boolean,
+) {
+    val analyticsVisit = remember(route) { AnalyticsVisit<ArticleDetailAnalyticsKey>() }
+    DisposableEffect(analyticsVisit) {
+        analyticsVisit.begin()
+        onDispose { analyticsVisit.end() }
+    }
+    val analyticsReport = articleDetailAnalyticsReport(route, detail, missing, data.perekSource)
+    LaunchedEffect(analyticsVisit, analyticsReport) {
+        analyticsReport?.let { report ->
+            analyticsVisit.report(report.key) { report.screen }
+        }
     }
 }
 
@@ -124,16 +196,55 @@ private fun ArticleMetadata(
     }
 }
 
+/** Distinguishes a terminal absent article from a transient fetch failure for analytics exactly-once semantics. */
+private sealed interface ArticleLoadOutcome {
+    data class Loaded(val detail: ArticleDetail) : ArticleLoadOutcome
+    data object Missing : ArticleLoadOutcome
+    data object Failure : ArticleLoadOutcome
+}
+
 private fun loadArticle(
     repository: ArticleRepository,
     route: ShellRoute.ArticleDetail,
     revision: Int?,
-): ArticleDetail? = try {
+): ArticleLoadOutcome = try {
     repository.open(route.articleId, revision, route.searchPhrase != null || route.searchExcerpt != null)
+        ?.let(ArticleLoadOutcome::Loaded)
+        ?: ArticleLoadOutcome.Missing
 } catch (_: IOException) {
-    null
+    ArticleLoadOutcome.Failure
 } catch (_: GraphQLOperationException) {
-    null
+    ArticleLoadOutcome.Failure
+}
+
+/** The public article title, with the heading/abstract fallback the MAUI analytics contract uses. */
+internal fun articleAnalyticsTitle(name: String?, abstract: String?): String? =
+    name?.takeIf { it.isNotBlank() } ?: shortArticleAbstract(abstract)
+
+private fun shortArticleAbstract(html: String?): String? {
+    if (html.isNullOrBlank()) return null
+    val headingStart = html.indexOf("<H1>", ignoreCase = true)
+    val headingEnd = html.indexOf("</H1>", ignoreCase = true)
+    val content = if (headingStart >= 0 && headingEnd > headingStart) {
+        html.substring(headingStart + H1_OPEN_LENGTH, headingEnd)
+    } else {
+        html
+    }
+    return HTML_TAGS.replace(content, "").trim().takeIf { it.isNotBlank() }
+}
+
+private const val H1_OPEN_LENGTH = 4
+private val HTML_TAGS = Regex("<[^>]+>")
+
+private fun articleShareAction(
+    context: Context,
+    route: ShellRoute.ArticleDetail,
+    canonicalPerekId: Int,
+    title: String,
+    author: ReaderAuthor?,
+): (() -> Unit)? {
+    if (title.isBlank() || author == null) return null
+    return { shareArticle(context, route.copy(perekId = canonicalPerekId), title, author.name) }
 }
 
 private fun shareArticle(context: Context, route: ShellRoute.ArticleDetail, title: String, author: String) {

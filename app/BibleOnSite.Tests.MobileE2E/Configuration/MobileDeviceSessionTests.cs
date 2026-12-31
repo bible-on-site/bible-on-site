@@ -93,7 +93,7 @@ public sealed class MobileDeviceSessionTests
         original.FailLaunch(new WebDriverArgumentException(
             "Error Domain=XCTDaemonErrorDomain Code=5 \"Timed out attempting to launch app.\""));
 
-        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false));
+        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: true));
 
         Assert.Equal(2, original.Launches.Count);
         Assert.Equal(1, original.Quits);
@@ -112,10 +112,147 @@ public sealed class MobileDeviceSessionTests
         original.FailLaunch(new WebDriverArgumentException("App is not installed."));
 
         Assert.Throws<WebDriverArgumentException>(() =>
-            session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false)));
+            session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: true)));
 
         Assert.Single(original.Launches);
         Assert.Single(factory.Executors);
+    }
+
+    [Fact]
+    public async Task ConsecutiveIdOnlyScenariosShareOneProcessThroughSoftReset()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        await using var session = CreateSession(factory);
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+        var executor = Assert.Single(factory.Executors);
+        // The previous scenario ended inside the startup reader — one page
+        // deep off home, the dominant end state across the suite.
+        executor.NavigationDepth = 1;
+
+        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false));
+
+        Assert.Equal(0, executor.Terminations);
+        Assert.Empty(executor.Launches);
+        Assert.Single(factory.Options);
+        Assert.Equal(1, executor.BackPresses);
+        Assert.Equal(0, executor.NavigationDepth);
+        Assert.True(session.LastAcquireSoftReset);
+    }
+
+    [Fact]
+    public async Task SoftResetAtHomeSkipsBackPressesEntirely()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        await using var session = CreateSession(factory);
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+        var executor = Assert.Single(factory.Executors);
+
+        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false));
+
+        Assert.Equal(0, executor.BackPresses);
+        Assert.Equal(0, executor.Terminations);
+        Assert.Empty(executor.Launches);
+        Assert.True(session.LastAcquireSoftReset);
+    }
+
+    [Fact]
+    public async Task SoftResetScrollsAScrolledDownHomeBackIntoView()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        await using var session = CreateSession(factory);
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+        var executor = Assert.Single(factory.Executors);
+        // The previous scenario ended on home but scrolled down — the daily
+        // tile rides above the viewport where presence passes and hit-tests
+        // fail (the #4584 shard evidence: y=-944).
+        executor.HomeTileY = -944;
+
+        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false));
+
+        Assert.True(session.LastAcquireSoftReset);
+        Assert.Equal(0, executor.BackPresses);
+        Assert.Equal(1, executor.ScrollGestures);
+        Assert.Equal(10, executor.HomeTileY);
+        Assert.Equal(0, executor.Terminations);
+        Assert.Empty(executor.Launches);
+    }
+
+    [Fact]
+    public async Task SoftResetFallsBackToTheProvenRestartWhenHomeWillNotScrollUp()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        await using var session = CreateSession(factory);
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+        var executor = Assert.Single(factory.Executors);
+        executor.HomeTileY = -944;
+        // The surface ignores the gesture: bounded scrolls exhaust and the
+        // reset declines rather than handing startup a home it cannot use.
+        executor.ScrollsEffective = false;
+
+        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false));
+
+        Assert.False(session.LastAcquireSoftReset);
+        Assert.Equal(4, executor.ScrollGestures);
+        Assert.Equal(0, executor.BackPresses);
+        Assert.Equal(1, executor.Terminations);
+        Assert.Single(executor.Launches);
+    }
+
+    [Fact]
+    public async Task SoftResetThatCannotReachHomeFallsBackToTheProvenRestart()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        await using var session = CreateSession(factory);
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+        var executor = Assert.Single(factory.Executors);
+        executor.NavigationDepth = 1;
+        // Dropped taps: the gestures land but navigation never pops, so the
+        // bounded loop exhausts instead of confirming home.
+        executor.BacksEffective = false;
+
+        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false));
+
+        Assert.False(session.LastAcquireSoftReset);
+        Assert.Equal(2, executor.BackPresses);
+        Assert.Equal(1, executor.Terminations);
+        var environment = Assert.Single(executor.Launches);
+        Assert.Equal(NextLaunchId, environment[ReaderStartupReadiness.LaunchIdEnvironmentVariable]);
+    }
+
+    [Fact]
+    public async Task DeeperThanBudgetNavigationFallsBackToTheProvenRestart()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        await using var session = CreateSession(factory);
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+        var executor = Assert.Single(factory.Executors);
+        // Three pages deep exceeds the two-press budget: deeper states pay
+        // the restart rather than a press sequence approaching its cost.
+        executor.NavigationDepth = 3;
+
+        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false));
+
+        Assert.False(session.LastAcquireSoftReset);
+        Assert.Equal(2, executor.BackPresses);
+        Assert.Equal(1, executor.Terminations);
+        Assert.Single(executor.Launches);
+    }
+
+    [Fact]
+    public async Task InvalidatedProcessEnvironmentRestartsDespiteMatchingSignature()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        await using var session = CreateSession(factory);
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+        var executor = Assert.Single(factory.Executors);
+
+        session.InvalidateProcessEnvironment();
+        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false));
+
+        Assert.False(session.LastAcquireSoftReset);
+        Assert.Equal(0, executor.BackPresses);
+        Assert.Equal(1, executor.Terminations);
+        Assert.Single(executor.Launches);
     }
 
     [Fact]
@@ -207,7 +344,7 @@ public sealed class MobileDeviceSessionTests
         var failure = new InvalidOperationException("Could not prove fresh app data.");
         factory.PreparationFailure = failure;
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
-            session.Acquire(ScenarioEnvironment(NextLaunchId, false))));
+            session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: true))));
         Assert.Equal(1, original.Quits);
         Assert.Equal(2, factory.Preparations.Count);
         Assert.Single(factory.Executors);
@@ -223,10 +360,10 @@ public sealed class MobileDeviceSessionTests
         original.FailTermination(new WebDriverTimeoutException("The old launch did not answer."));
         original.FailQuit(new UnknownErrorException("DELETE /session teardown was not confirmed."));
 
-        Assert.Throws<UnknownErrorException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, false)));
+        Assert.Throws<UnknownErrorException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: true)));
         Assert.Single(factory.Preparations);
         Assert.Single(factory.Executors);
-        var blocked = Assert.Throws<InvalidOperationException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, false)));
+        var blocked = Assert.Throws<InvalidOperationException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: true)));
         Assert.Contains("teardown was not confirmed", blocked.InnerException!.Message);
         Assert.Single(factory.Preparations);
     }
@@ -242,10 +379,10 @@ public sealed class MobileDeviceSessionTests
         var failure = new InvalidOperationException("Executor resources could not be released.");
         original.FailDisposal(failure);
 
-        var disposal = Assert.Throws<InvalidOperationException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, false)));
+        var disposal = Assert.Throws<InvalidOperationException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: true)));
         Assert.Same(failure, disposal.InnerException);
         Assert.Null(session.Driver);
-        var blocked = Assert.Throws<InvalidOperationException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, false)));
+        var blocked = Assert.Throws<InvalidOperationException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: true)));
         Assert.Same(disposal, blocked.InnerException);
         Assert.Single(factory.Preparations);
         Assert.Single(factory.Executors);
@@ -263,10 +400,10 @@ public sealed class MobileDeviceSessionTests
         var disposal = new UnknownErrorException("invalid session id during executor disposal");
         original.FailQuit(teardown);
         original.FailDisposal(disposal);
-        var failure = Assert.Throws<AggregateException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, false)));
+        var failure = Assert.Throws<AggregateException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: true)));
         Assert.Equal([teardown, disposal], failure.InnerExceptions);
         Assert.Null(session.Driver);
-        var blocked = Assert.Throws<InvalidOperationException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, false)));
+        var blocked = Assert.Throws<InvalidOperationException>(() => session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: true)));
         Assert.Same(failure, blocked.InnerException);
         Assert.Single(factory.Preparations);
     }
@@ -396,6 +533,20 @@ public sealed class MobileDeviceSessionTests
         public int Activations { get; private set; }
         public int Quits { get; private set; }
         public int ConfirmedQuitRegistrations { get; private set; }
+        // The simulated navigation stack: zero means the home screen shows.
+        // Any pointer-action sequence inside the reset loop is a back
+        // navigation — the button tap and the edge swipe both pop — so one
+        // counter honestly models either gesture landing.
+        public int NavigationDepth { get; set; }
+        public bool BacksEffective { get; set; } = true;
+        public int BackPresses { get; private set; }
+        // The home tile's vertical tree position: negative models a scenario
+        // that ended scrolled down — the page sits below the viewport top and
+        // its first card rides above it. A scroll-up gesture at home raises
+        // it back into view when effective.
+        public int HomeTileY { get; set; } = 10;
+        public bool ScrollsEffective { get; set; } = true;
+        public int ScrollGestures { get; private set; }
         public void FailTermination(WebDriverException exception) => _terminationFailure = exception;
         public void FailLaunch(WebDriverException exception) => _launchFailure = exception;
         public void FailQuit(WebDriverException exception) => _quitFailure = exception;
@@ -422,6 +573,16 @@ public sealed class MobileDeviceSessionTests
             }
             _commands.Clear();
         }
+        private static Dictionary<string, object> SimulatedElement(string id) => new()
+        {
+            ["element-6066-11e4-a52e-4f735466cecf"] = id,
+            ["displayed"] = true,
+            ["enabled"] = true,
+            ["rect"] = new Dictionary<string, object>
+            {
+                ["x"] = 10, ["y"] = 10, ["width"] = 40, ["height"] = 40
+            }
+        };
         public Response Execute(Command command) => ExecuteAsync(command).GetAwaiter().GetResult();
         public Task<Response> ExecuteAsync(Command command)
         {
@@ -465,6 +626,69 @@ public sealed class MobileDeviceSessionTests
             else if (command.Name == "getOrientation")
             {
                 value = "PORTRAIT";
+            }
+            else if (command.Name == DriverCommand.GetWindowRect)
+            {
+                value = new Dictionary<string, object>
+                {
+                    ["x"] = 0, ["y"] = 0, ["width"] = 390, ["height"] = 844
+                };
+            }
+            else if (command.Name == DriverCommand.FindElements)
+            {
+                var locator = (string)command.Parameters["value"]!;
+                var elements = new List<object>();
+                if (locator == "HomeDailyPerek" && NavigationDepth == 0)
+                {
+                    elements.Add(SimulatedElement("home"));
+                }
+                if (locator == "TopBarBackButton" && NavigationDepth > 0)
+                {
+                    elements.Add(SimulatedElement("back"));
+                }
+                value = elements.ToArray();
+            }
+            else if (command.Name == DriverCommand.IsElementDisplayed
+                || command.Name == DriverCommand.IsElementEnabled)
+            {
+                value = true;
+            }
+            else if (command.Name == DriverCommand.GetElementAttribute
+                && (string)command.Parameters["name"]! == "hittable")
+            {
+                value = "true";
+            }
+            else if (command.Name == DriverCommand.GetElementRect)
+            {
+                var elementId = command.Parameters?["id"] as string;
+                value = new Dictionary<string, object>
+                {
+                    ["x"] = 10,
+                    ["y"] = elementId == "home" ? HomeTileY : 10,
+                    ["width"] = 40,
+                    ["height"] = 40
+                };
+            }
+            else if (command.Name == DriverCommand.Actions)
+            {
+                if (NavigationDepth == 0 && HomeTileY < 0)
+                {
+                    // At home with the tile above the viewport the gesture is
+                    // the scroll-up the reset issues — not a back press.
+                    ScrollGestures++;
+                    if (ScrollsEffective)
+                    {
+                        HomeTileY = 10;
+                    }
+                }
+                else
+                {
+                    BackPresses++;
+                    if (BacksEffective && NavigationDepth > 0)
+                    {
+                        NavigationDepth--;
+                    }
+                }
             }
             else if (command.Name == DriverCommand.Quit || command.Name == "bibleConfirmedQuit")
             {

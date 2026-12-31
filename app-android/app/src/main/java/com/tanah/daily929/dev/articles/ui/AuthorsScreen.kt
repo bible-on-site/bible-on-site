@@ -66,7 +66,7 @@ internal fun AuthorsScreen(
     }
     Column(
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
-            .padding(top = if (capsuleVisible) 64.dp else 20.dp),
+            .padding(top = if (capsuleVisible) 80.dp else 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = contentMaxWidthDp.dp).fillMaxWidth()) {

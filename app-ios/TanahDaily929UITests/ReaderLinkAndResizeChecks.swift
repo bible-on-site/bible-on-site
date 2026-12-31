@@ -83,6 +83,25 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
+    func testRepeatedExternalPasukLinkReplaysAfterScrollingAway() throws {
+        let url = try XCTUnwrap(URL(string: "tanah929://929/1?pasuk=19"))
+        let app = launchIsolatedApp(initialURL: url)
+        let reader = app.descendants(matching: .any).matching(identifier: "ReaderPrimaryPane").firstMatch
+        assertPasukAtReadingEdge(19, reader: reader)
+        let firstPasuk = reader.staticTexts["ReaderFirstPasuk"].firstMatch
+
+        for _ in 0..<8 where !firstPasuk.isHittable {
+            app.swipeDown(velocity: .fast)
+        }
+        let scrolledToTop = NSPredicate { _, _ in firstPasuk.isHittable }
+        expectation(for: scrolledToTop, evaluatedWith: firstPasuk)
+        waitForExpectations(timeout: 5)
+
+        app.open(url)
+        assertPasukAtReadingEdge(19, reader: reader)
+    }
+
+    @MainActor
     func testLiveResizePreservesScrolledPasuk() throws {
         let device = XCUIDevice.shared
         device.orientation = .portrait

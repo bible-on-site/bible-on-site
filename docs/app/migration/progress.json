@@ -40,11 +40,31 @@
 	],
 	"progress": [
 		{
-			"platforms": ["android", "ios"],
+			"platforms": ["ios"],
 			"status": "unassessed",
-			"note": "The #4422 canonical GA4 screen_class change rewrites the analytics target contract in the legacy MAUI app; it does not claim Android/iOS native analytics implementation.",
+			"note": "The #4422 canonical GA4 screen_class change rewrites the analytics target contract in the legacy MAUI app; it does not claim iOS native analytics implementation.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4422"],
 			"criteria": ["analytics#AC-2", "analytics#AC-3"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 internal-lane UiAutomator coverage passed five analytics tests: suppression marking, collection-disabled Firebase wiring, one cold-start Home event, one deep-link/swipe/panel/Back sequence, and no duplicate after activity recreation. Host tests cover canonical paths and scoped lists, delayed metadata, clamping and path fallback, configuration-recreation versus new-process identity policy, privacy parameter keys, and emitter failure isolation.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AnalyticsCaptureUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AnalyticsFirebaseWiringTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AnalyticsScreensTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AndroidAnalyticsSessionTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AnalyticsRuntimeTest.kt"
+			],
+			"criteria": [
+				"analytics#AC-1",
+				"analytics#AC-2",
+				"analytics#AC-3",
+				"analytics#AC-4",
+				"analytics#AC-5",
+				"analytics#AC-6"
+			]
 		},
 		{
 			"platforms": ["android"],
@@ -87,13 +107,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Host coverage verifies complete staged starter and moadim payloads before atomic rename, failed replacement retaining the last good files, unchanged-revision full-payload skips, changed-revision persistence before stale article-body pruning, refresh work staying off the caller lane, and the two-second probe and five-second payload budgets.",
-			"blocker": "Emulator evidence for a real process-kill window and first-navigation integration remains open.",
+			"status": "verified",
+			"note": "API 35 emulator process-kill evidence passed twice: the sacrificial launch observed an .atomic-text temporary file during the starter atomic write and self-killed; the next launch parsed a complete old-revision cache (all 929 counters consistent), counted one orphaned temporary file, then refreshed a changed snapshot atomically with stale article rows pruned while an unchanged snapshot probed the revision with zero full fetches.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/blob/d6376799ddac26898a29513e4b28cc172b08acc1/app-android/app/src/test/java/com/tanah/daily929/dev/startup/StarterSnapshotRepositoryTest.kt",
 				"https://github.com/bible-on-site/bible-on-site/blob/d6376799ddac26898a29513e4b28cc172b08acc1/app-android/app/src/test/java/com/tanah/daily929/dev/moadim/MoadimRepositoryTest.kt",
-				"https://github.com/bible-on-site/bible-on-site/blob/d6376799ddac26898a29513e4b28cc172b08acc1/app-android/app/src/test/java/com/tanah/daily929/dev/network/ReaderGraphQLOperationsTest.kt"
+				"https://github.com/bible-on-site/bible-on-site/blob/d6376799ddac26898a29513e4b28cc172b08acc1/app-android/app/src/test/java/com/tanah/daily929/dev/network/ReaderGraphQLOperationsTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/StartupCacheKillUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/tools/startup-cache-kill.mjs",
+				"https://github.com/bible-on-site/bible-on-site/pull/4569"
 			],
 			"criteria": ["startup-and-connectivity#AC-5", "startup-and-connectivity#AC-7"]
 		},
@@ -141,8 +163,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"status": "verified",
+			"note": "API 35 UiAutomator coverage seeds an older version marker, drives the real product shell through upgrade reconciliation, and proves the identical packaged database keeps its exact length, modification time, and inode while only the marker is rewritten; the next launch reuses both files byte-for-byte. Host installer coverage pins marker, digest, and atomic-copy behavior.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/StartupContinuityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/test/java/com/tanah/daily929/dev/content/BundledSqliteInstallerTest.kt"
+			],
 			"criteria": ["startup-and-connectivity#AC-4"]
 		},
 		{
@@ -161,18 +187,24 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The #4390 parity changes restore the startup brand mark and Material 3 progress indicator alongside the announced status. With animations disabled, the indicator is static instead of spinning. Device comparison of this loading surface is pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"status": "verified",
+			"note": "API 35 UiAutomator coverage gates the catalog read deterministically to prove the loading surface appears during startup, compares two indicator pixel captures 180 ms apart with animator scale zero and finds no animation, then verifies that same-process recreation after completed startup returns to Home without LoadingScreen appearing in 20 ms polling.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/StartupContinuityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/main/java/com/tanah/daily929/dev/shell/LoadingScreenView.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/main/java/com/tanah/daily929/dev/shell/ProductShellController.kt"
+			],
 			"criteria": ["startup-and-connectivity#AC-6"]
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The internal API 35 emulator test covers a cold /929/154?pasuk=3 launch and background and foreground retargets that reuse the activity. Package-scoped intents do not verify production App Link domains.",
+			"status": "verified",
+			"note": "API 35 internal-lane UiAutomator coverage covers a cold /929/154?pasuk=3 launch and background and foreground retargets that reuse the activity. Host manifest coverage pins the exact verified filter: HTTPS, only the two Hebrew IDN hosts, the /929 path prefix, VIEW, DEFAULT, and BROWSABLE; both live punycode hosts serve assetlinks for the production package and signing certificate. The production-signed pre-release device proof remains a phase-9 cutover gate rather than missing behavioral implementation.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/pull/4305",
-				"https://github.com/bible-on-site/bible-on-site/pull/4393"
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/DeepLinkContinuityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/test/java/com/tanah/daily929/dev/links/AppLinkManifestTest.kt",
+				"https://xn--febl3a.co.il/.well-known/assetlinks.json",
+				"https://xn--febl3a.com/.well-known/assetlinks.json"
 			],
 			"criteria": ["navigation#AC-5"]
 		},
@@ -185,13 +217,23 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
+			"status": "verified",
+			"note": "API 35 emulator, not a physical device. Cold start with default preferences opened today's perek (validated against an independent oracle: ICU Hebrew calendar plus the raw schedule rows, not the product resolver); after reading a distinct perek, switching to last-learnt and restarting reopened it. A post-open schema corruption of the working database failed the next foreground load into the retryable error panel, and retry rendered the perek once the corruption cleared; the stale-failure race is pinned by host arbitration tests.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perek-coldstart/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PerekColdStartUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perek-coldstart/app-android/app/src/test/java/com/tanah/daily929/dev/reader/ui/PerekLoadStateMachineTest.kt"
+			],
 			"criteria": [
 				"perek-reader#AC-1",
-				"perek-reader#AC-9",
-				"perek-reader#AC-10"
+				"perek-reader#AC-9"
 			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 internal-lane UiAutomator coverage pins word-weighted progress at stored pasuk boundaries, including back-scrolling, verifies completion exactly at the final reading-row edge rather than one pixel earlier or at the blank footer's scroll end, verifies that the floating bottom dock obstructs that edge, and verifies a screen-sized perek complete at scroll zero.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-progress-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderProgressUiAutomatorTest.kt"],
+			"criteria": ["perek-reader#AC-10"]
 		},
 		{
 			"platforms": ["android"],
@@ -226,10 +268,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The #4390 audit retains the Material 3 adaptive rail for direct access on wide screens and the draggable perushim sheet for quick access on compact screens. Scripture scrolling reveals the toolbar and dock immediately and hides them after idle, keeping the corresponding bar at each scroll edge.",
-			"blocker": "Side-by-side MAUI comparison and TalkBack verification are pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
+			"status": "verified",
+			"note": "On an API 35 emulator, two rapid RTL swipes into long perek 686 commit in order, each commit callback stays within the measured frame budget, target scripture becomes visible within one frame after the second commit, and last-learnt persists as 686. Row text preparation and attachment are incremental so the second swipe remains interactive.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-turn-performance/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderTurnPerformanceUiAutomatorTest.kt",
+				"https://github.com/doradsoft/flip-book/pull/483"
+			],
 			"criteria": ["perek-reader#AC-2"]
 		},
 		{
@@ -284,8 +328,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4335"],
+			"status": "verified",
+			"note": "API 35 emulator coverage verifies no-restart install/use, removal tombstones and file cleanup across a force-stopped process and new PID, deliberate reinstall, focused-pasuk listing of every commentary with no inline selection, Back restoration of scroll/playback, and commentary progress interpolation/completion plus tikkun hiding.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perushim-verification/app-android/tools/perushim-pack-lifecycle.mjs",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perushim-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PerushimPackLifecycleUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perushim-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderPerushimUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perushim-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/RecitationParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perushim-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PerushimProgressUiAutomatorTest.kt"
+			],
 			"criteria": [
 				"extension-packs#AC-2",
 				"perek-reader#AC-7",
@@ -309,9 +360,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"blocker": "Recitation, articles and search surfaces exist; airplane-mode parity still needs criterion-specific verification.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
+			"status": "verified",
+			"note": "API 35 emulator, not a physical device. Airplane-mode internal-lane UiAutomator coverage passed 3 tests (23.787s class time): בראשית א, יחזקאל יג and דברי הימים ב לו render offline, an RTL touch turn loads the adjacent perek, chapter search returns local pasuk results, and installed recitation reaches the production decoder/player path while ConnectivityManager activeNetwork is null; radios are restored afterward. Host golden coverage loads all 929 bundled perakim densely and non-empty. Existing offline article, search and perushim-pack suites cover the downloaded-content exception.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PerekOfflineReadingUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/test/java/com/tanah/daily929/dev/reader/data/PesukimLoaderTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleOfflineParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/SearchParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderPerushimUiAutomatorTest.kt"
+			],
 			"criteria": ["perek-reader#AC-11"]
 		},
 		{
@@ -337,11 +394,36 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Preferences opens Packs as a separate view from the category overview. Download links can open Packs directly, and Back from Packs restores the overview.",
-			"blocker": "Device verification of the Packs-to-overview flow is pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430"],
+			"status": "verified",
+			"note": "On an API 35 emulator, not a physical device, Back from Packs restores the settings overview and a fresh preferences entry also opens the overview instead of remaining in the category.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4430",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/androidTest/java/com/tanah/daily929/dev/HomeScreenParityUiAutomatorTest.kt"
+			],
 			"criteria": ["preferences-and-sync#AC-8"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "Host convergence coverage adopts the cloud document in a fresh install without rewriting it and preserves unknown future fields through the Firestore codec. On an API 35 emulator, not physical devices, two isolated installs sharing the Firebase-emulator account converge last-learnt edits through server-acknowledged writes, propagate clearing as a tombstone deletion, and keep Android-only inAppBackButton out of the shared document and the other install.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/test/java/com/tanah/daily929/dev/sync/ReconnectSyncCoordinatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/test/java/com/tanah/daily929/dev/sync/FirestorePreferencesCodecTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/androidTest/java/com/tanah/daily929/dev/FirebaseEmulatorPreferencesSyncTest.kt"
+			],
+			"criteria": [
+				"preferences-and-sync#AC-3",
+				"preferences-and-sync#AC-4",
+				"preferences-and-sync#AC-5",
+				"preferences-and-sync#AC-6"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "Host coverage returns from startup while cloud I/O remains pending, then keeps the local last-learnt setting intact when a later fetch fails.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/test/java/com/tanah/daily929/dev/shell/ShellPreferenceSyncTest.kt"],
+			"criteria": ["preferences-and-sync#AC-7"]
 		},
 		{
 			"platforms": ["android"],
@@ -352,9 +434,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The open perek reader repaints scripture on a size change without navigation, including the already-rendered neighbouring perek. Restart persistence and live updates on the other reading surfaces are not demonstrated.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt"],
+			"status": "verified",
+			"note": "On an API 35 emulator, not a physical device, the open perek reader and its already-rendered neighbouring perek repaint scripture on a size change without navigation, and open Parasha, Masora, Moed, and product-shell article surfaces repaint live when their font preferences change. Font writes reach the durable MAUI-compatible shared-preferences file, a fresh preferences object after activity recreation reads them back, and the recreated perek reader renders with the persisted scale.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-font-live/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PreferencesTypographyUiAutomatorTest.kt"
+			],
 			"criteria": ["preferences-and-sync#AC-1"]
 		},
 		{
@@ -376,10 +461,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "Parasha uses shared RTL swipes and previous/next controls without wrapping. The direct picker opens at the current unit and lets readers jump between sefarim and parashiyot without going back to the list. Back preserves the list row and offset and keeps the reader position for the same unit. Material 3 sefer and minhag chips expose selection and shorten navigation. Shnayim Mikra, Tikkun Korim, and the Taamim choice are preserved when swiping, stepping, or picking a different unit. The weekly action resolves joined and festival-displaced readings, perek-target/resume routes select the containing unit, and whole-unit playback chains Torah plus visible Haftarah ranges in canonical order.",
-			"blocker": "Parasha pasuk, focused-pasuk, and selection playback remain open. Device verification of the weekly jump, resume routing, chained playback, and side-by-side comparison is pending.",
+			"status": "verified",
+			"note": "On an API 35 emulator, selecting the ashkenazi Haftarah custom in Preferences changes the reader default auxiliary reading to the catalog-derived ashkenazi section; the in-reader chips keep every alternative custom selectable, and all-customs renders each published variant as its own unmerged titled section. Reading-mode chips survive swipe, button, and picker navigation. Whole-unit playback of וזאת הברכה is proven end to end: a product engine playing the exact shell-planned queue sounds the perakim in canonical order across the Torah/Haftarah boundary, and tapping the shell unit playback button runs the chain to completion. Picker, adjacent stepping, Back offset restoration, and the golden-database tests pinning all 54 units in order cover the remaining criteria surface.",
 			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-division-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ParashaChainPlaybackUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-division-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ParashaHaftaraCustomUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-division-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ParashaChainFixture.kt",
 				"https://github.com/bible-on-site/bible-on-site/pull/4427",
 				"https://github.com/bible-on-site/bible-on-site/pull/4430",
 				"https://github.com/bible-on-site/bible-on-site/pull/4436"
@@ -388,10 +475,9 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "Masora and Moadim support RTL swipes, adjacent-unit buttons, and verse copy. Masora keeps its hinge-safe picker and now shows commentary for the canonical pasuk, including clipped boundaries. Opt-in access, boundary commentary, and empty and unavailable states were verified on an API 35 emulator. Moadim keeps cached catalogue content accessible when refresh fails and retries on reconnect or return after failure. Masora unit playback chains segment-accurate ranges; Moadim offers server-linked article mode plus whole-unit and section playback.",
-			"blocker": "Masora and Moed pasuk, focused-pasuk, and selection playback remain open. Device comparison and end-to-end device verification of the playback and article surfaces are pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430", "https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MasoraUiAutomatorTest.kt"],
+			"status": "verified",
+			"note": "On API 35, the home masora tile stays hidden until the opt-in preference is enabled. The reader then opens segment-accurate ranges: a mid-pasuk unit (שמות פרשה סב, שמות כ יג segments 6-8) renders exactly its in-range word window while the omitted opening and ending words never appear. Boundary commentary, font scaling, and empty versus unavailable states are device-proven in the same suite.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430", "https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-masora-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MasoraUiAutomatorTest.kt"],
 			"criteria": ["division-readers#AC-3"]
 		},
 		{
@@ -403,9 +489,13 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"blocker": "In-article navigation still needs criterion-specific verification.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"status": "verified",
+			"note": "On an API 35 phone emulator, fixture-backed UiAutomator coverage taps rendered links inside a native article detail: /929/200/45 opens the seeded native article 45 detail, /pedia/ac6-fixture-entry opens the native Tanahpedia entry surface, and an external HTTPS link leaves for the resolved browser package. Host classification coverage pins the exact article target.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4305",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-article-links/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleLinkNavigationUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-article-links/app-android/app/src/test/java/com/tanah/daily929/dev/reader/perushim/PerushimCompatibilityAndLinksTest.kt"
+			],
 			"criteria": ["navigation#AC-6"]
 		},
 		{
@@ -463,7 +553,7 @@
 		{
 			"platforms": ["android"],
 			"status": "verified",
-			"note": "Android consumes the signed upstream Kotlin Flip Book 0.1.2 artifact and runs Android host and emulator tests.",
+			"note": "Android consumes the signed upstream Kotlin Flip Book artifact and runs Android host and emulator tests.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4400"],
 			"criteria": ["adaptive-reading#AC-11", "adaptive-reading#AC-12"]
 		},
@@ -479,14 +569,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Diagonal drag arbitration, illustration gallery swipe, pointer wheel ownership, docked article-detail wheel overflow, and post-long-press pasuk-selection drag ownership are implemented and tested on API 35/36 emulators; full pointer text-selection/mouse-mode parity remains an open validation gap.",
+			"status": "verified",
+			"note": "On an API 35 phone emulator, injected diagonal drags prove both dominance directions: a vertical-dominant diagonal scrolls scripture with no turn commit while a horizontal-dominant diagonal commits exactly one turn, and the open reader search overlay owns DPAD/page turn keys until closed, after which the same keys turn again (ReaderGestureOwnershipUiAutomatorTest, three consecutive green runs). Gallery swipe ownership including first-image boundary behavior and single-image passthrough, post-long-press pasuk-selection drag ownership, pointer-wheel edge overflow with one-detent-one-step, and ACTION_CANCEL cancellation are device-covered by the sibling gesture matrices. Pointer contact follows the same touch ownership rules on Android; the mouse text-selection mode contract is scoped to desktop implementations in the spec.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4400",
 				"https://github.com/bible-on-site/bible-on-site/pull/4412",
 				"https://github.com/bible-on-site/bible-on-site/pull/4418",
 				"https://github.com/bible-on-site/bible-on-site/pull/4425",
-				"https://github.com/bible-on-site/bible-on-site/pull/4508"
+				"https://github.com/bible-on-site/bible-on-site/pull/4508",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-gesture-ownership/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderGestureOwnershipUiAutomatorTest.kt"
 			],
 			"criteria": ["adaptive-reading#AC-7"]
 		},
@@ -556,11 +647,11 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "The appeal renders offline and its action opens Contact, as in MAUI.",
-			"blocker": "The spec requires the donate action to open an external donation target in the browser; neither app defines a donation URL.",
+			"status": "verified",
+			"note": "Spec corrected to the pinned MAUI behavior: the appeal's single action navigates to Contact inside the app and no external donation target exists on any surface. MiscScreensUiAutomatorTest renders the full appeal offline (airplane mode) on an API 35 emulator (not a physical device), taps the action, lands on Contact in-app, and intercepts proof that no intent leaves the app.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/commit/36868bb9fa231a1007f4e34f6ce095dfe289207b"
+				"https://github.com/bible-on-site/bible-on-site/commit/36868bb9fa231a1007f4e34f6ce095dfe289207b",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MiscScreensUiAutomatorTest.kt"
 			],
 			"criteria": ["misc-screens#AC-2"]
 		},
@@ -633,16 +724,19 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Calendar PDF asset resolution, availability copy, and first-party fallback are implemented with unit tests and API 35 emulator screenshot.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4408"],
+			"status": "verified",
+			"note": "API 35 emulator, not a physical device. The export tap on the current month resolves exactly the object URL the live production manifest publishes (cross-checked against an independently fetched manifest copy, not the product resolver cache) and the published artifact lands in the device downloads collection, proven by shell-level file evidence rather than browser surfaces. A far-future cycle disables the export button and renders the unavailability explanation. Resolution fallbacks and manifest edge cases are host-tested.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-learning-pdf/app-android/app/src/androidTest/java/com/tanah/daily929/dev/LearningCalendarPdfUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-learning-pdf/app-android/app/src/test/java/com/tanah/daily929/dev/calendar/pdf/CalendarPdfAssetResolverTest.kt"
+			],
 			"criteria": ["learning-calendar#AC-5"]
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The Parasha reader supports long-press pasuk selection with copy and share. The shared /פרשה link anchors at the first pressed occurrence in reading order, with its canonical coordinates and Haftarah variant, covered by unit and API 35 emulator tests.",
-			"blocker": "Opening a shared Haftarah link on the website is not yet verified, and the Tikkun Korim layout does not offer selection.",
+			"status": "verified",
+			"note": "On API 35, long-pressing a Haftarah row after the section jump shares a sheet whose text carries the contiguous scoped #pasuk-perek-pasuk-haftara-custom anchor into another sefer (נח's Haftarah reads ישעיהו). The exact URL shape lands on the shared pasuk on the website — highlight, aria-current, viewport position, and single-target arbitration proven in the parasha e2e. Copy writes spanning selections to the clipboard with canonical sources.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-division-sharing/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ParashaSelectionUiAutomatorTest.kt", "https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-division-sharing/web/bible-on-site/tests/e2e/parasha.test.ts"],
 			"criteria": [
 				"sharing#AC-3",
 				"sharing#AC-4",
@@ -714,12 +808,28 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
+			"status": "verified",
+			"note": "API 35 emulator at the harness namespace com.tanah.daily929.dev.upgrade (the production-identity substitution is documented in android-migration-continuity.md): the real MAUI 5.1.95 donor artifact, replaced in place by the native target, keeps four recitation playback files from three sefer packs plus the release-published 106 MiB notes database and 89 MiB prebuilt search index bit-identical across the upgrade, and every reference resolves through the content contract — installed audio plays without re-download. The companion row proves the removal tombstone survives, so a deliberately deleted pack cannot silently resurrect.",
 			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/app-android/tools/upgrade-harness.mjs",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/docs/app/android-migration-continuity.md",
 				"https://github.com/bible-on-site/bible-on-site/pull/4292",
 				"https://github.com/bible-on-site/bible-on-site/pull/4297"
 			],
-			"criteria": ["durable-state#AC-2", "platform-and-release#AC-1"]
+			"criteria": ["durable-state#AC-2"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "The store-update-in-place mechanism is proven end-to-end at the harness namespace: the MAUI 5.1.95 donor is replaced by install -r (never an uninstall), and the uid, fid, Firestore server-sourced read, and every preference/content dimension survive.",
+			"blocker": "The production build type still carries the non-publishable scaffold identity — assignment of the owner-gated com.tanah.daily929 application id and store signing remain open.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/app-android/tools/upgrade-harness.mjs",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/docs/app/android-firebase-continuity.md",
+				"https://github.com/bible-on-site/bible-on-site/pull/4292",
+				"https://github.com/bible-on-site/bible-on-site/pull/4297"
+			],
+			"criteria": ["platform-and-release#AC-1"]
 		},
 		{
 			"platforms": ["android"],
@@ -749,18 +859,22 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "API 35 emulator: in-place download from a bundled test pack (release builds bundle no recitation packs), live speed and local persistence. Cross-device sync and live verse-pause changes are not demonstrated.",
+			"status": "verified",
+			"note": "On API 35: an uninstalled perek downloads its sefer pack in place behind a spinner then plays; speed and volume reach the sounding player live; a verse-pause change re-bakes the sounding clip live with exact inserted silence while playback continues at the same source position; audio preferences persist across relaunch. Cross-device sync is tracked by the preferences-and-sync rows.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/blob/7e6200dfa0b5bac2fe0b0495aaa3de37ddcf6ee8/app-android/app/src/androidTest/java/com/tanah/daily929/dev/RecitationSessionUiAutomatorTest.kt"
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-recitation-preferences/app-android/app/src/androidTest/java/com/tanah/daily929/dev/RecitationSessionUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-recitation-preferences/app-android/app/src/test/java/com/tanah/daily929/dev/recitation/RecitationEngineTest.kt"
 			],
 			"criteria": ["recitation#AC-6", "recitation#AC-7"]
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "Hermetic Android tests cover local adoption of offline donor preferences, reading progress and named bookmarks, plus identity metadata decoding and recovery after a failed bookmark file write. This does not verify an in-place upgrade from the released MAUI app.",
+			"status": "verified",
+			"note": "API 35 emulator at the harness namespace com.tanah.daily929.dev.upgrade (the production-identity substitution is documented in android-migration-continuity.md): the real MAUI 5.1.95 donor artifact signs in anonymously against the live Firebase project, representative golden legacy state is seeded with forensic-grade writers, and the donor is replaced in place (install -r, never an uninstall). Post-upgrade the probe reads every dimension exactly through the native typed preference surface: font factor, article/pasuk/perush font percents and letter spacing; reading position and last-learnt perek; bookmarks with their names; divine-name masking customs including the custom mask and qriynot toggle; recitation speed, verse pause, auto-scroll and all three volume sliders. The Firebase continuity probe independently proves the uid and fid survive in the SDK restore path with a server-sourced users/{uid} read succeeding.",
 			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/app-android/tools/upgrade-harness.mjs",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/app-android/app/src/debug/java/com/tanah/daily929/dev/debugshell/LegacyMigrationProbe.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/docs/app/android-migration-continuity.md",
 				"https://github.com/bible-on-site/bible-on-site/pull/4292",
 				"https://github.com/bible-on-site/bible-on-site/pull/4297",
 				"https://github.com/bible-on-site/bible-on-site/pull/4393"
@@ -769,11 +883,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
+			"status": "verified",
+			"note": "GraphQLSchemaContractIntegrationTest executes every Android GraphQL operation strictly against the live local API and SigningGateExchangeIntegrationTest proves the enforce-mode gate rejects unsigned requests with 401 while validating Android-signed ones; CI wiring for both is tracked in #4623. The packaging lane embeds the gitignored signing-key asset exactly when CI materializes it and evicts it when it disappears (APK-content evidence in the lane). DataContractsOfflineUiAutomatorTest renders parasha aliyot, masora units and real inline commentary in one uninterrupted airplane-mode session on an API 35 emulator (not a physical device), including the fully local materialization of the bundled notes payload; the bundled-database contract now covers the tanah_parasha_* tables and validates against the real shipped bytes.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4217",
 				"https://github.com/bible-on-site/bible-on-site/pull/4236",
-				"https://github.com/bible-on-site/bible-on-site/pull/4255"
+				"https://github.com/bible-on-site/bible-on-site/pull/4255",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/test/java/com/tanah/daily929/dev/network/GraphQLSchemaContractIntegrationTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/test/java/com/tanah/daily929/dev/network/SigningGateExchangeIntegrationTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/DataContractsOfflineUiAutomatorTest.kt"
 			],
 			"criteria": [
 				"data-contracts#AC-1",
@@ -783,15 +901,13 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Corrupt local search index recovery (close, delete with sidecars, single rebuild) and corrupt illustration cache hygiene are implemented with host regression coverage.",
+			"status": "verified",
+			"note": "API 35 emulator, not a physical device. Product-shell corruptContentAndSearchCachesRecoverIntoReadingAndSearch passed in 8.964s: pre-corrupted bundled scripture working bytes plus hebrew-search.sqlite and WAL/SHM sidecars were replaced or rebuilt, after which perek rendering and chapter search succeeded. Host coverage pins corrupt working-database repair/degradation, byte-corrupted search-index close/delete/rebuild, invalid illustration disk-entry replacement, and cache hygiene.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/pull/4217",
-				"https://github.com/bible-on-site/bible-on-site/pull/4236",
-				"https://github.com/bible-on-site/bible-on-site/pull/4255",
-				"https://github.com/bible-on-site/bible-on-site/pull/4414",
-				"https://github.com/bible-on-site/bible-on-site/pull/4416",
-				"https://github.com/bible-on-site/bible-on-site/pull/4418"
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ContentCorruptionRecoveryUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/test/java/com/tanah/daily929/dev/content/BundledContentDatabaseTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/test/java/com/tanah/daily929/dev/search/index/SearchIndexEngineTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/test/java/com/tanah/daily929/dev/reader/illustrations/PerekIllustrationImageLoaderTest.kt"
 			],
 			"criteria": ["data-contracts#AC-5"]
 		},
@@ -1021,8 +1137,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Local daily-perek reminders: the rolling study-day window is armed offline and restored after reboot, a tapped notification opens its perek from a killed process, and blocked or revoked permission keeps the switch off or the stored preference. Covered by unit tests, API 35 emulator UI tests and emulator checks.",
+			"status": "verified",
+			"note": "On an API 35 emulator the host-driven harness arms exactly 48 reminders in airplane mode and validates each record against the bundled schedule (10:00 device-local, study day/perek, tzeit expiry); a real reboot restores the same window before app launch; a shade tap after SIGKILL opens דברים א in a new process; OS denial leaves the opt-in unsaved and opens notification settings; revoke/force-stop invalidates alarms without erasing intent and re-grant restores the exact window.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-notifications-verification/app-android/tools/daily-reminder-verification.mjs",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-notifications-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/DailyReminderUiAutomatorTest.kt"
+			],
 			"criteria": [
 				"notifications#AC-1",
 				"notifications#AC-2",
@@ -1051,8 +1171,10 @@
 		{
 			"title": "In-place upgrade from the released MAUI app keeps user state and downloads",
 			"android": {
-				"status": "in-progress",
+				"status": "verified",
 				"evidence": [
+					"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/app-android/tools/upgrade-harness.mjs",
+					"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-upgrade/docs/app/android-migration-continuity.md",
 					"https://github.com/bible-on-site/bible-on-site/pull/4292",
 					"https://github.com/bible-on-site/bible-on-site/pull/4297"
 				]

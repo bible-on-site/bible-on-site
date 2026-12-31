@@ -437,16 +437,16 @@ describe("ReadingProgress", () => {
 		// unit a (40 words) fully read, unit b's first line at its top edge
 		// → 40/100 words.
 		await scroll(scroller, 400);
-		expect(fill.style.width).toBe("40%");
+		expect(fill.style.transform).toBe("scaleX(0.4)");
 		expect(bar?.getAttribute("aria-valuenow")).toBe("40");
 
 		// Back-scrolling lowers the position — not a completion record.
 		await scroll(scroller, 0);
-		expect(fill.style.width).toBe("0%");
+		expect(fill.style.transform).toBe("scaleX(0)");
 
 		// Fully scrolled → every counted word passed.
 		await scroll(scroller, 800);
-		expect(fill.style.width).toBe("100%");
+		expect(fill.style.transform).toBe("scaleX(1)");
 	});
 
 	it.each([16, 96])(
@@ -532,7 +532,7 @@ describe("ReadingProgress", () => {
 		const fill = container.querySelector(
 			'[role="progressbar"] > div',
 		) as HTMLElement;
-		expect(fill.style.width).toBe("50%");
+		expect(fill.style.transform).toBe("scaleX(0.5)");
 	});
 
 	it("treats a keyed unit with a null key as a zero-height unit", async () => {
@@ -561,7 +561,7 @@ describe("ReadingProgress", () => {
 		const fill = container.querySelector(
 			'[role="progressbar"] > div',
 		) as HTMLElement;
-		expect(fill.style.width).toBe("50%");
+		expect(fill.style.transform).toBe("scaleX(0.5)");
 	});
 
 	it("resolves an empty {k2} part for colon-less unit keys", async () => {
@@ -588,7 +588,7 @@ describe("ReadingProgress", () => {
 		const fill = container.querySelector(
 			'[role="progressbar"] > div',
 		) as HTMLElement;
-		expect(fill.style.width).toBe("100%");
+		expect(fill.style.transform).toBe("scaleX(1)");
 	});
 
 	it("skips degenerate line rects by width as well as height", async () => {
@@ -617,11 +617,11 @@ describe("ReadingProgress", () => {
 		const fill = container.querySelector(
 			'[role="progressbar"] > div',
 		) as HTMLElement;
-		expect(fill.style.width).toBe("0%");
+		expect(fill.style.transform).toBe("scaleX(0)");
 		// scrollTop 200 of range 800 → anchor 25 = the surviving line's
 		// midpoint → half the unit's 10 words.
 		await scroll(scroller, 200);
-		expect(fill.style.width).toBe("50%");
+		expect(fill.style.transform).toBe("scaleX(0.5)");
 	});
 
 	it("splits colon keys into {k1}/{k2} selector parts", async () => {
@@ -652,7 +652,7 @@ describe("ReadingProgress", () => {
 		const fill = container.querySelector(
 			'[role="progressbar"] > div',
 		) as HTMLElement;
-		expect(fill.style.width).toBe("100%");
+		expect(fill.style.transform).toBe("scaleX(1)");
 	});
 
 	it("segments the content root positionally without a unitSelector", async () => {
@@ -683,7 +683,7 @@ describe("ReadingProgress", () => {
 		await scroll(scroller, 200);
 		const bar = container.querySelector('[role="progressbar"]') as HTMLElement;
 		const fill = bar.firstElementChild as HTMLElement;
-		expect(fill.style.width).toBe("25%");
+		expect(fill.style.transform).toBe("scaleX(0.25)");
 		expect(bar.dataset.positioning).toBe("blocks");
 	});
 
@@ -715,7 +715,7 @@ describe("ReadingProgress", () => {
 		await scroll(scroller, 200);
 		const bar = container.querySelector('[role="progressbar"]') as HTMLElement;
 		const fill = bar.firstElementChild as HTMLElement;
-		expect(fill.style.width).toBe("25%");
+		expect(fill.style.transform).toBe("scaleX(0.25)");
 		expect(bar.dataset.positioning).toBe("fallback");
 	});
 
@@ -754,7 +754,7 @@ describe("ReadingProgress", () => {
 		const fill = container.querySelector(
 			'[role="progressbar"] > div',
 		) as HTMLElement;
-		expect(fill.style.width).toBe("100%");
+		expect(fill.style.transform).toBe("scaleX(1)");
 	});
 
 	it("uses the scope element itself when it matches the content selector", async () => {
@@ -868,7 +868,7 @@ describe("ReadingProgress", () => {
 		const fill = container.querySelector(
 			'[role="progressbar"] > div',
 		) as HTMLElement;
-		expect(fill.style.width).toBe("0%");
+		expect(fill.style.transform).toBe("scaleX(0)");
 	});
 
 	it("does not remeasure per paint when the content root is the scroller", async () => {

@@ -1,20 +1,22 @@
 import { toLetters } from "gematry";
 import type { CSSProperties, ReactNode } from "react";
-import { DivineNameText } from "@/app/929/[number]/components/DivineNameText";
 import {
+	renderReadingText,
 	TaamimVariantSpace,
 	TaamimVariantText,
 } from "@/app/929/[number]/components/TaamimSegmentText";
-import type {
-	ScrollColumn as Column,
-	ScrollRow,
-	ScrollWord,
+import {
+	type ScrollColumn as Column,
+	SCROLL_COLUMN_COUNT,
+	type ScrollRow,
+	type ScrollWord,
 } from "@/data/parasha/torah-scroll";
 import { getPerekByPerekId } from "@/data/perek-dto";
 import { containsDivineName } from "@/lib/divine-name-masking";
 import { isTaamimSegment } from "@/lib/taamim";
 import { UNIT_START_ANCHOR } from "@/lib/tiqqun";
 import styles from "../tiqqun.module.css";
+import { AliyahLabels, TiqqunScroll } from "./TiqqunReader";
 import { WrittenName } from "./WrittenName";
 
 const MAX_LETTER_STRETCH = 1.12;
@@ -49,14 +51,14 @@ function PointedWord({ word, isLast }: { word: ScrollWord; isLast: boolean }) {
 		const props = { perekId, pasuk, segmentIndex, value };
 		return (
 			<>
-				<TaamimVariantText {...props} />
+				<TaamimVariantText {...props} flags={word.flags} />
 				{!isLast && <TaamimVariantSpace {...props} />}
 			</>
 		);
 	}
 	return (
 		<>
-			{containsDivineName(value) ? <DivineNameText value={value} /> : value}
+			{renderReadingText(value, word.flags)}
 			{isLast || value.endsWith("־") ? null : " "}
 		</>
 	);
@@ -100,13 +102,15 @@ function Block({ words, side }: { words: ScrollWord[]; side: Side }) {
 	);
 }
 
+/** The pesukim opening on a row, as aliyot are looked up by them. */
+const rowStarts = (row: ScrollRow) =>
+	row.pesukim.map(({ perekId, pasuk }) => `${perekId}:${pasuk}`);
+
 /** Perek and pasuk letters beside the row, as printed tiqqunim place them. */
 function RowMargin({ row }: { row: ScrollRow }) {
 	return (
 		<span className={styles.margin}>
-			{row.aliyot.map((label) => (
-				<b key={label}>{label}</b>
-			))}
+			<AliyahLabels starts={rowStarts(row)} />
 			{row.pesukim
 				.map(({ perekId, pasuk }) =>
 					pasuk === 1
@@ -132,7 +136,15 @@ function letterStretch(row: ScrollRow, column: Column): number {
 	return Math.min(column.width / width, MAX_LETTER_STRETCH);
 }
 
-function Rows({ column, side }: { column: Column; side: Side }) {
+function Rows({
+	column,
+	side,
+	isAnchored,
+}: {
+	column: Column;
+	side: Side;
+	isAnchored: boolean;
+}) {
 	return (
 		<div className={styles[side]} data-side={side}>
 			{column.rows.map((row, index) => (
@@ -140,16 +152,19 @@ function Rows({ column, side }: { column: Column; side: Side }) {
 					// biome-ignore lint/suspicious/noArrayIndexKey: rows are positional
 					key={index}
 					style={
-						side === "written"
-							? ({
-									"--stretch": letterStretch(row, column).toFixed(3),
-								} as CSSProperties)
-							: undefined
+						{
+							"--row": index + 1,
+							...(side === "written" && {
+								"--stretch": letterStretch(row, column).toFixed(3),
+							}),
+						} as CSSProperties
 					}
 					className={styles.row}
 					data-row={index + 1}
+					data-starts={rowStarts(row).join(" ") || undefined}
+					data-opening={index === column.unitStartRow ? "" : undefined}
 					id={
-						index === column.unitStartRow
+						isAnchored && index === column.unitStartRow
 							? `${side}-${UNIT_START_ANCHOR}`
 							: undefined
 					}
@@ -171,21 +186,54 @@ function Rows({ column, side }: { column: Column; side: Side }) {
 	);
 }
 
+/** The columns of one Torah scroll, between its rollers. */
+export function ScrollStage({
+	columns,
+	index = 0,
+	titleOffset,
+}: {
+	columns: Column[];
+	index?: number;
+	titleOffset?: number;
+}) {
+	return (
+		<TiqqunScroll
+			index={index}
+			titleOffset={titleOffset}
+			rolledBefore={(columns[0].number - 1) / SCROLL_COLUMN_COUNT}
+			rolledAfter={1 - columns[columns.length - 1].number / SCROLL_COLUMN_COUNT}
+		>
+			{columns.map((column) => (
+				<ScrollColumn key={column.number} column={column} scroll={index} />
+			))}
+		</TiqqunScroll>
+	);
+}
+
 /** One scroll column: the vocalized side facing the scroll side. */
-export function ScrollColumn({ column }: { column: Column }) {
+export function ScrollColumn({
+	column,
+	scroll = 0,
+}: {
+	column: Column;
+	/** Place of its scroll on the page; the first one holds the anchors. */
+	scroll?: number;
+}) {
+	const isAnchored = scroll === 0;
+	const titleId = `column-${isAnchored ? "" : `${scroll}-`}${column.number}`;
 	return (
 		<section
 			className={styles.column}
 			data-seam={column.number % COLUMNS_PER_SHEET === 0 ? "" : undefined}
 			style={{ "--column-ems": column.width.toFixed(2) } as CSSProperties}
-			aria-labelledby={`column-${column.number}`}
+			aria-labelledby={titleId}
 		>
-			<h2 id={`column-${column.number}`} className={styles.columnTitle}>
+			<h2 id={titleId} className={styles.columnTitle}>
 				עמוד {toLetters(column.number)}
 			</h2>
 			<div className={styles.sides}>
-				<Rows column={column} side="pointed" />
-				<Rows column={column} side="written" />
+				<Rows column={column} side="pointed" isAnchored={isAnchored} />
+				<Rows column={column} side="written" isAnchored={isAnchored} />
 			</div>
 		</section>
 	);

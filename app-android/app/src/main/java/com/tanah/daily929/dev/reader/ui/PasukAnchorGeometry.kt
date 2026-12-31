@@ -27,6 +27,7 @@ internal data class PasukLandingTarget(
     val scrollY: Int,
     val contentTop: Float,
     val contentHeight: Float,
+    val maxScrollClamped: Boolean,
 )
 
 /** Row-mode geometry for measuring and restoring canonical intra-pasuk reading positions. */
@@ -193,6 +194,7 @@ internal class PasukLandingTargetResolver(
         val occurrence = occurrenceUnit.occurrence
         val rowTop = occurrence.cell.top + rowsColumn.top + column.top
         val targetOffset = rowGeometry.lineOffset(occurrenceUnit, anchor.intraPasukFractionMilli)
+        val desiredScrollY = rowTop + targetOffset - topInsetPx.coerceAtLeast(0)
         PasukLandingTarget(
             row = occurrence.cell,
             scrollY = PasukAnchorProgression.clampedScrollTarget(
@@ -203,6 +205,7 @@ internal class PasukLandingTargetResolver(
             ),
             contentTop = (rowTop + targetOffset).toFloat(),
             contentHeight = occurrence.scripture.height.toFloat(),
+            maxScrollClamped = desiredScrollY > maxScrollPx.coerceAtLeast(0),
         )
     }
 
@@ -218,6 +221,7 @@ internal class PasukLandingTargetResolver(
     )?.let { target ->
         val flowTop = flow.top + column.top
         val targetOffset = ceil(target.topPx).toInt()
+        val desiredScrollY = flowTop + targetOffset - topInsetPx.coerceAtLeast(0)
         PasukLandingTarget(
             row = null,
             scrollY = PasukAnchorProgression.clampedScrollTarget(
@@ -228,6 +232,7 @@ internal class PasukLandingTargetResolver(
             ),
             contentTop = flowTop + target.topPx,
             contentHeight = target.heightPx,
+            maxScrollClamped = desiredScrollY > maxScrollPx.coerceAtLeast(0),
         )
     }
 }

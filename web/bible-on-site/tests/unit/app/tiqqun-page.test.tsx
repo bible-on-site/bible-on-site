@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 jest.mock("next/navigation", () => ({
 	notFound: () => {
@@ -27,6 +27,10 @@ import TiqqunLanding, {
 } from "@/app/tiqqun/page";
 import { DEFAULT_DIVINE_NAME_MASKING } from "@/lib/divine-name-masking";
 import { saveDivineNameMaskingSettings } from "@/lib/divine-name-settings";
+import {
+	DEFAULT_READER_SETTINGS,
+	setStoredReaderSettings,
+} from "@/lib/reader-settings";
 import { DEFAULT_TIQQUN_SETTINGS, saveTiqqunSettings } from "@/lib/tiqqun";
 
 const params = (unit: string) => Promise.resolve({ unit });
@@ -54,18 +58,36 @@ beforeEach(() => {
 });
 
 describe("תיקון קוראים hub", () => {
-	it("lists the 54 parashot by sefer", async () => {
+	it("lists the 54 parashot by sefer, then the special days", async () => {
 		render(<TiqqunLanding />);
-		expect(screen.getAllByRole("listitem")).toHaveLength(54);
+		expect(screen.getAllByRole("listitem")).toHaveLength(54 + 46);
 		expect(
 			screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
 		).toEqual([
+			expect.stringMatching(/^השבת הקרובה, /),
 			"ספר בראשית",
 			"ספר שמות",
 			"ספר ויקרא",
 			"ספר במדבר",
 			"ספר דברים",
+			"ימים מיוחדים",
 		]);
+		expect(
+			screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+		).toEqual([
+			"תשרי",
+			"חנוכה וארבע פרשיות",
+			"פסח ושבועות",
+			"צומות",
+			"ראש חודש ושבתות מיוחדות",
+		]);
+		expect(screen.getByRole("link", { name: /^שבת הגדול/ })).toHaveTextContent(
+			"הפטרה",
+		);
+		// Not the scroll of ראש חודש, which some years precedes it.
+		expect(screen.getByRole("link", { name: /^שבת שקלים/ })).toHaveTextContent(
+			"שמות ל יא-טז",
+		);
 		expect(screen.getByRole("link", { name: /פרשת נח/ })).toHaveAttribute(
 			"href",
 			"/תיקון-קוראים/נח",
@@ -75,9 +97,36 @@ describe("תיקון קוראים hub", () => {
 	});
 });
 
+describe("the weekly parasha on the hub", () => {
+	afterEach(() => {
+		delete process.env.MOCK_DATE;
+	});
+
+	it.each([
+		["one parasha", "2026-12-30T09:00:00Z", 'כ"ג טבת', ["שמות"]],
+		["a joined pair", "2020-03-18T09:00:00Z", 'כ"ה אדר', ["ויקהל", "פקודי"]],
+	])("opens with %s", (_, now, date, slugs) => {
+		process.env.MOCK_DATE = now;
+		render(<TiqqunLanding />);
+		const card = screen.getByRole("region", { name: /^השבת הקרובה/ });
+		expect(card).toHaveTextContent(date);
+		const hrefs = slugs.map((slug) => `/תיקון-קוראים/${slug}`);
+		expect(
+			within(card)
+				.getAllByRole("link")
+				.map((link) => link.getAttribute("href")),
+		).toEqual(hrefs);
+		expect(
+			Array.from(document.querySelectorAll("[aria-current]"), (link) =>
+				link.getAttribute("href"),
+			),
+		).toEqual(hrefs);
+	});
+});
+
 describe("תיקון קוראים parasha metadata", () => {
 	it("prerenders the canonical slugs and keeps them canonical", async () => {
-		expect(generateStaticParams()).toHaveLength(54);
+		expect(generateStaticParams()).toHaveLength(54 + 46);
 		const metadata = await generateMetadata({
 			params: params(encodeURIComponent("לך-לך")),
 		});
@@ -187,13 +236,68 @@ describe("תיקון קוראים parasha page", () => {
 		fireEvent.click(view.getByRole("radio", { name: "זה מול זה" }));
 		expect(stage).toHaveAttribute("data-view", "both");
 		expect(stage).toHaveAttribute("data-casing", "rollers");
+		expect(stage).not.toHaveTextContent("וזאת התורה אשר שם משה");
 		fireEvent.click(screen.getByRole("radio", { name: "תיק" }));
 		expect(stage).toHaveAttribute("data-casing", "tik");
+		expect(stage).toHaveTextContent("וזאת התורה אשר שם משה");
+		expect(stage).toHaveTextContent("תורה צוה לנו משה מורשה קהלת יעקב");
 		expect(toStart).toHaveAttribute("href", "#pointed-parasha-start");
 		expect(JSON.parse(localStorage.getItem("tiqqunSettings") ?? "")).toEqual({
 			view: "both",
 			casing: "tik",
 		});
+	});
+
+	it("follows the chosen and the saved division of the aliyot", async () => {
+		await renderUnit("ויגש");
+		const select = screen.getByRole("combobox", { name: "חלוקת העליות" });
+		const list = within(screen.getByRole("region", { name: "עליות" }));
+		const fourth = () => list.getByRole("button", { name: /^רביעי/ });
+		const marked = () =>
+			document
+				.querySelector('[data-side="pointed"] [data-starts~="45:28"] b')
+				?.textContent?.trim();
+		expect(fourth()).toHaveTextContent("בראשית מה יט-כז");
+		expect(marked()).toBe("חמישי");
+		act(() =>
+			setStoredReaderSettings({
+				...DEFAULT_READER_SETTINGS,
+				aliyahCustom: 'חב"ד',
+			}),
+		);
+		expect(select).toHaveDisplayValue('שבת - חב"ד');
+		expect(fourth()).toHaveTextContent("בראשית מה כח - מו ז");
+		expect(marked()).toBe("רביעי");
+		fireEvent.change(select, { target: { value: "Vayigash:weekday" } });
+		expect(list.getAllByRole("button")).toHaveLength(3);
+		act(() => setStoredReaderSettings(DEFAULT_READER_SETTINGS));
+	});
+
+	it("goes to the row of an aliyah, on the side shown", async () => {
+		await renderUnit("מטות");
+		const scrollIntoView = jest.fn(function (this: Element) {
+			return this.closest("[data-side]")?.getAttribute("data-side");
+		});
+		Element.prototype.scrollIntoView = scrollIntoView;
+		fireEvent.click(screen.getByRole("button", { name: /^שני/ }));
+		expect(scrollIntoView).toHaveLastReturnedWith("written");
+		fireEvent.click(screen.getByRole("radio", { name: "זה מול זה" }));
+		fireEvent.click(screen.getByRole("button", { name: /^שני/ }));
+		expect(scrollIntoView).toHaveLastReturnedWith("pointed");
+		// The end of a joined reading lies in the next parasha.
+		fireEvent.change(screen.getByRole("combobox"), {
+			target: { value: "Matot-Masei:shabbat" },
+		});
+		expect(screen.getByRole("button", { name: /^שביעי/ })).toBeDisabled();
+	});
+
+	it("shows the haftarah of every custom below the scroll", async () => {
+		await renderUnit("בראשית");
+		expect(
+			screen
+				.getAllByRole("heading", { level: 3, name: /^הפטרה/ })
+				.map((heading) => heading.textContent),
+		).toEqual(["הפטרה - ספרדים", "הפטרה - אשכנזים", "הפטרה - תימנים"]);
 	});
 
 	it("rolls one column per press and stops at the ends", async () => {
@@ -238,6 +342,173 @@ describe("תיקון קוראים parasha page", () => {
 		);
 	});
 
+	describe("peeking at a row", () => {
+		const peeked = () =>
+			Array.from(document.querySelectorAll("[data-peek]"), (row) =>
+				row.getAttribute("data-row"),
+			);
+		beforeEach(() => {
+			Element.prototype.scrollIntoView = jest.fn();
+		});
+
+		it("shows the vocalized row over the pressed one, one at a time", async () => {
+			await renderUnit("בראשית");
+			const written = rows(1, "written");
+			fireEvent.click(written[2]);
+			expect(peeked()).toEqual(["3"]);
+			expect(rows(1, "pointed")[2]).toHaveAttribute("data-peek");
+			fireEvent.click(written[4]);
+			expect(peeked()).toEqual(["5"]);
+			fireEvent.click(rows(1, "pointed")[4]);
+			expect(peeked()).toEqual([]);
+			fireEvent.click(screen.getByRole("region", { name: "עמודי ספר התורה" }));
+			expect(peeked()).toEqual([]);
+		});
+
+		it("walks down the rows with Enter and closes with Escape", async () => {
+			await renderUnit("נח");
+			const parchment = screen.getByRole("region", {
+				name: "עמודי ספר התורה",
+			});
+			const start = document.getElementById("pointed-parasha-start");
+			fireEvent.keyDown(parchment, { key: "a" });
+			expect(peeked()).toEqual([]);
+			fireEvent.keyDown(parchment, { key: "Enter" });
+			expect(start).toHaveAttribute("data-peek");
+			fireEvent.keyDown(parchment, { key: "Enter" });
+			expect(start?.nextElementSibling).toHaveAttribute("data-peek");
+			fireEvent.keyDown(parchment, { key: "Escape" });
+			expect(peeked()).toEqual([]);
+		});
+
+		it("leaves selected text and the vocalized views alone", async () => {
+			await renderUnit("בראשית");
+			const [row] = rows(1, "written");
+			getSelection()?.selectAllChildren(row);
+			fireEvent.click(row);
+			expect(peeked()).toEqual([]);
+			getSelection()?.removeAllRanges();
+			fireEvent.click(row);
+			fireEvent.click(screen.getByRole("radio", { name: "ניקוד וטעמים" }));
+			expect(peeked()).toEqual([]);
+			fireEvent.click(rows(1, "pointed")[0]);
+			fireEvent.keyDown(row, { key: "Enter" });
+			expect(peeked()).toEqual([]);
+		});
+	});
+
+	describe("keeping the reader's place", () => {
+		const rect = (top: number) => () => new DOMRect(0, top, 100, 20);
+
+		it("opens on the first row of the parasha when it is off the screen", async () => {
+			const scrollIntoView = jest.fn();
+			Element.prototype.scrollIntoView = scrollIntoView;
+			const visible = jest.fn(function (this: Element) {
+				return this.id === "written-parasha-start";
+			});
+			Element.prototype.checkVisibility = visible;
+			const measure = jest
+				.spyOn(Element.prototype, "getBoundingClientRect")
+				.mockImplementation(rect(5000));
+			await renderUnit("נח");
+			await new Promise(requestAnimationFrame);
+			expect(scrollIntoView.mock.contexts).toEqual([
+				document.getElementById("written-parasha-start"),
+			]);
+			measure.mockRestore();
+			Reflect.deleteProperty(Element.prototype, "checkVisibility");
+		});
+
+		it("stays at a linked row, and where it is below the last one", async () => {
+			const hash = window.location.hash;
+			try {
+				window.location.hash = "#written-parasha-start";
+				// A short parasha still renders complete scroll columns.
+				await renderUnit("וילך");
+				const start = document.getElementById("written-parasha-start");
+				if (!start) throw new Error("Missing linked row");
+				start.scrollIntoView = jest.fn();
+				start.checkVisibility = jest.fn(() => true);
+				start.getBoundingClientRect = rect(5000);
+				await new Promise(requestAnimationFrame);
+				expect(start.checkVisibility).toHaveBeenCalled();
+				expect(start.scrollIntoView).not.toHaveBeenCalled();
+			} finally {
+				window.location.hash = hash;
+			}
+
+			// Every row is above the toolbar. Scope the measurements to this scroll.
+			for (const row of document.querySelectorAll<HTMLElement>("[data-row]")) {
+				row.getBoundingClientRect = rect(-90);
+			}
+			const view = within(screen.getByRole("group", { name: "תצוגה" }));
+			const scrollBy = jest.spyOn(window, "scrollBy").mockReturnValue();
+			try {
+				fireEvent.click(view.getByRole("radio", { name: "ספר תורה" }));
+				const both = view.getByRole("radio", { name: "זה מול זה" });
+				fireEvent.click(both);
+				expect(both).toBeChecked();
+				expect(scrollBy).not.toHaveBeenCalled();
+			} finally {
+				scrollBy.mockRestore();
+			}
+		});
+
+		it("holds the top row where it was when the view changes", async () => {
+			await renderUnit("נח");
+			const scrollBy = jest.spyOn(window, "scrollBy").mockReturnValue();
+			const column = Number(
+				document
+					.querySelector("section[aria-labelledby]")
+					?.getAttribute("aria-labelledby")
+					?.replace("column-", ""),
+			);
+			rows(column, "written").forEach((row, index) => {
+				row.getBoundingClientRect = rect(index * 20 - 45);
+			});
+			rows(column, "pointed").forEach((row, index) => {
+				row.getBoundingClientRect = rect(index * 50);
+			});
+			fireEvent.click(screen.getByRole("radio", { name: "זה מול זה" }));
+			// The fourth row was 15px down and is now 150px down. The toolbar has
+			// no height here.
+			expect(scrollBy).toHaveBeenLastCalledWith({
+				top: 135,
+				behavior: "instant",
+			});
+			scrollBy.mockRestore();
+		});
+	});
+
+	it("fills the screen and leaves it, where the browser can", async () => {
+		await renderUnit("נח");
+		expect(screen.queryByRole("button", { name: "מסך מלא" })).toBeNull();
+		const define = (name: string, value: unknown) =>
+			Object.defineProperty(document, name, { configurable: true, value });
+		define("fullscreenEnabled", true);
+		const exitFullscreen = jest.fn().mockResolvedValue(undefined);
+		define("exitFullscreen", exitFullscreen);
+		const requestFullscreen = jest.fn().mockRejectedValue(new Error("denied"));
+		Element.prototype.requestFullscreen = requestFullscreen;
+		act(() => {
+			document.dispatchEvent(new Event("fullscreenchange"));
+		});
+		fireEvent.click(screen.getByRole("button", { name: "מסך מלא" }));
+		expect(requestFullscreen).toHaveBeenCalledTimes(1);
+		define("fullscreenElement", document.body);
+		act(() => {
+			document.dispatchEvent(new Event("fullscreenchange"));
+		});
+		fireEvent.click(screen.getByRole("button", { name: "יציאה ממסך מלא" }));
+		expect(exitFullscreen).toHaveBeenCalledTimes(1);
+		for (const name of [
+			"fullscreenEnabled",
+			"exitFullscreen",
+			"fullscreenElement",
+		])
+			Reflect.deleteProperty(document, name);
+	});
+
 	it("sews the sheets together every fourth column", async () => {
 		await renderUnit("נח");
 		const seams = Array.from(
@@ -245,5 +516,79 @@ describe("תיקון קוראים parasha page", () => {
 			(column) => column.getAttribute("aria-labelledby"),
 		);
 		expect(seams).toEqual(["column-8", "column-12"]);
+	});
+});
+
+describe("תיקון קוראים special days", () => {
+	const scrollTitles = () =>
+		screen
+			.queryAllByRole("heading", { level: 2, name: /^ספר / })
+			.map((heading) => heading.textContent);
+
+	it("takes out a scroll for each place read", async () => {
+		await renderUnit("שמחת-תורה");
+		expect(
+			screen.getByRole("heading", { level: 1, name: "שמחת תורה" }),
+		).toBeInTheDocument();
+		expect(scrollTitles()).toEqual(["ספר ראשון", "ספר שני", "ספר שלישי"]);
+		expect(
+			screen.getByRole("button", { name: /^חתן בראשית/ }),
+		).toHaveTextContent("בראשית א א - ב ג");
+		// Only the first scroll holds the anchors.
+		expect(document.querySelectorAll("#written-parasha-start")).toHaveLength(1);
+		const metadata = await generateMetadata({ params: params("שמחת-תורה") });
+		expect(metadata.alternates?.canonical).toBe("/תיקון-קוראים/שמחת-תורה");
+		expect(metadata.description).toContain("ההפטרה לפי מנהגי העדות");
+	});
+
+	it("peeks and keeps the reader's place in a later scroll", async () => {
+		Element.prototype.scrollIntoView = jest.fn();
+		await renderUnit("ראש-השנה-יום-א");
+		const second = screen.getByRole("region", { name: "עמודי ספר שני" });
+		fireEvent.keyDown(second, { key: "Enter" });
+		expect(second.querySelector("[data-peek]")).toHaveAttribute("data-opening");
+
+		// The first scroll is above the screen and the second one begins on it.
+		const rowsIn = (index: number, side: string) =>
+			document.querySelectorAll(
+				`[data-scroll="${index}"] [data-side="${side}"] [data-row]`,
+			);
+		const at = (top: number) => () => new DOMRect(0, top, 100, 20);
+		for (const row of rowsIn(0, "written"))
+			row.getBoundingClientRect = at(-500);
+		for (const row of rowsIn(1, "written")) row.getBoundingClientRect = at(30);
+		for (const row of rowsIn(1, "pointed")) row.getBoundingClientRect = at(90);
+		const scrollBy = jest.spyOn(window, "scrollBy").mockReturnValue();
+		fireEvent.click(screen.getByRole("radio", { name: "זה מול זה" }));
+		expect(scrollBy).toHaveBeenLastCalledWith({ top: 60, behavior: "instant" });
+		scrollBy.mockRestore();
+	});
+
+	it("adds the scroll of ראש חודש only when it is chosen", async () => {
+		await renderUnit("שבת-שקלים");
+		expect(screen.getByText(/בספר הראשון קוראים את פרשת השבוע/)).toBeVisible();
+		expect(scrollTitles()).toEqual(["ספר שני"]);
+		fireEvent.change(screen.getByRole("combobox"), {
+			target: { value: "rosh-chodesh" },
+		});
+		expect(scrollTitles()).toEqual(["ספר שני", "ספר שלישי"]);
+	});
+
+	it("shows a day whose haftarah alone is special", async () => {
+		await renderUnit("שבת-הגדול");
+		expect(screen.queryByRole("region", { name: "עליות" })).toBeNull();
+		expect(screen.getByRole("heading", { name: "הפטרה" })).toBeVisible();
+		const metadata = await generateMetadata({ params: params("שבת-הגדול") });
+		expect(metadata.description).not.toContain("קריאת התורה");
+	});
+
+	it("shows a day without a haftarah", async () => {
+		await renderUnit("פורים");
+		expect(scrollTitles()).toEqual([]);
+		expect(screen.queryByRole("heading", { name: "הפטרה" })).toBeNull();
+		expect(screen.queryByRole("combobox")).toBeNull();
+		expect(document.getElementById("written-parasha-start")).toHaveTextContent(
+			"עמלק",
+		);
 	});
 });

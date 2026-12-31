@@ -1,5 +1,6 @@
 import Foundation
 import TanahCore
+
 #if canImport(OSLog)
 import OSLog
 #endif
@@ -61,28 +62,36 @@ public enum TaamimVariants {
         canonical: String,
         mode: TaamimMode
     ) -> String {
-        guard mode != .meshulav, isPassagePerek(perekID),
+        reading(perekID: perekID, pasuk: pasuk, segmentIndex: segmentIndex, canonical: canonical, mode: mode).text
+    }
+
+    static func reading(
+        perekID: Int, pasuk: Int, segmentIndex: Int, canonical: String, mode: TaamimMode, qri: Bool = true
+    ) -> NiqqudReading {
+        if mode != .meshulav, isPassagePerek(perekID),
             let variant = segments["\(perekID):\(pasuk):\(segmentIndex)"]
-        else {
-            return canonical
+        {
+            return NiqqudReading(mode == .tachton ? variant.tachton : variant.elyon)
         }
-        return mode == .tachton ? variant.tachton : variant.elyon
+        guard qri else { return NiqqudReading(canonical) }
+        return NiqqudReading.at(perekID: perekID, pasuk: pasuk, segment: segmentIndex, canonical: canonical)
     }
 }
 
 struct PasukDisplayText: Equatable, Sendable {
-    let canonical: String
-    private let tachton: String?
-    private let elyon: String?
+    let combined: NiqqudReading
+    var canonical: String { combined.text }
+    private let tachton: NiqqudReading?
+    private let elyon: NiqqudReading?
 
     init(canonical: String) {
-        self.canonical = canonical
+        combined = NiqqudReading(canonical)
         tachton = nil
         elyon = nil
     }
 
-    init(perekID: Int, render: (TaamimMode) -> String) {
-        canonical = render(.meshulav)
+    init(perekID: Int, render: (TaamimMode) -> NiqqudReading) {
+        combined = render(.meshulav)
         if TaamimVariants.isPassagePerek(perekID) {
             tachton = render(.tachton)
             elyon = render(.elyon)
@@ -92,13 +101,15 @@ struct PasukDisplayText: Equatable, Sendable {
         }
     }
 
-    func formatted(preferences: ShellPreferenceSnapshot, verse: (perekID: Int, pasukNumber: Int)?) -> String {
-        let text: String
+    func formatted(
+        preferences: ShellPreferenceSnapshot, verse: (perekID: Int, pasukNumber: Int)?
+    ) -> NiqqudReading {
+        let reading: NiqqudReading
         switch TaamimMode(rawValue: preferences.taamimMode) ?? .meshulav {
-        case .meshulav: text = canonical
-        case .tachton: text = tachton ?? canonical
-        case .elyon: text = elyon ?? canonical
+        case .meshulav: reading = combined
+        case .tachton: reading = tachton ?? combined
+        case .elyon: reading = elyon ?? combined
         }
-        return DivineNameMasking.maskText(text, enabled: preferences.divineNameMaskingEnabled, verse: verse)
+        return reading.masked(enabled: preferences.divineNameMaskingEnabled, verse: verse)
     }
 }

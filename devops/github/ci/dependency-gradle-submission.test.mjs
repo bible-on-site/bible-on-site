@@ -60,14 +60,34 @@ const runBlock = (step) => {
 	return lines.join("\n");
 };
 
+// The submission actions run as filtered subprocesses rather than `uses`
+// steps; this parses `--input key=value` flags (quoted or bare) out of a run
+// block after joining its line continuations.
+const inputEntries = (script) => {
+	const joined = script.replace(/\\\n\s+/g, " ");
+	const entries = [];
+	for (const match of joined.matchAll(/--input\s+(?:"([^"\n]+)"|(\S+))/g)) {
+		const token = match[1] ?? match[2];
+		const eq = token.indexOf("=");
+		entries.push([token.slice(0, eq), token.slice(eq + 1)]);
+	}
+	return entries;
+};
+
 const gradleStep = stepByName(submission, "Submit Gradle dependencies");
 
 test("Gradle submission uses the official action with immutable provenance and no cache provider", () => {
+	const script = runBlock(gradleStep);
 	assert.equal(
-		submission.match(/uses: gradle\/actions\/dependency-submission@v6/g)?.length,
-		1,
+		script.includes("$RUNNER_TEMP/gradle-actions/dist/dependency-submission/main/index.js"),
+		true,
+		"the official gradle/actions dependency-submission bundle must run",
 	);
-	assert.equal(stepScalar(gradleStep, "uses"), "gradle/actions/dependency-submission@v6");
+	assert.equal(
+		submission.match(/gradle\/actions\/archive\/e8fca55a592a1b6a1217db26eec54c8faaf5aceb/g)?.length,
+		1,
+		"the bundle is fetched exactly once, pinned by commit SHA",
+	);
 	assert.equal(
 		stepScalar(gradleStep, "if"),
 		"steps.gradle-root.outputs.scaffold == 'true'",
@@ -76,36 +96,66 @@ test("Gradle submission uses the official action with immutable provenance and n
 		["GITHUB_DEPENDENCY_GRAPH_JOB_CORRELATOR", "gradle"],
 		["GITHUB_DEPENDENCY_GRAPH_SHA", "${{ env.SNAPSHOT_SHA }}"],
 		["GITHUB_DEPENDENCY_GRAPH_REF", "${{ env.SNAPSHOT_REF }}"],
+		["GITHUB_TOKEN", "${{ secrets.GITHUB_TOKEN }}"],
 	]);
-	assert.deepEqual(nestedEntries(gradleStep, "with"), [
+	assert.deepEqual(inputEntries(script), [
+		["github-token", "$GITHUB_TOKEN"],
 		["build-root-directory", "app-android"],
 		["dependency-graph", "generate-and-submit"],
 		["dependency-graph-report-dir", "dependency-graph-reports"],
 		["dependency-resolution-task", "${{ steps.gradle-root.outputs.resolution-task }}"],
 		["cache-disabled", "true"],
 		["validate-wrappers", "true"],
-		["additional-arguments", '"--no-daemon"'],
+		["additional-arguments", "--no-daemon"],
+		// The rest replicate action.yml defaults the `uses:` runner would
+		// inject; subprocess execution does not apply them, and empty enum or
+		// JSON values crash input parsing (cache-cleanup, workflow-job-context).
+		["dependency-graph-continue-on-failure", "false"],
+		["cache-provider", "enhanced"],
+		["cache-read-only", "true"],
+		["cache-write-only", "false"],
+		["cache-overwrite-existing", "false"],
+		["cache-cleanup", "on-success"],
+		["add-job-summary", "always"],
+		["add-job-summary-as-pr-comment", "never"],
+		["build-scan-publish", "false"],
+		["allow-snapshot-wrappers", "false"],
+		["gradle-home-cache-strict-match", "false"],
+		["workflow-job-context", "{}"],
 	]);
 	assert.equal(
-		gradleStep.includes("dependency-graph-continue-on-failure"),
-		false,
+		inputEntries(script).find(([key]) => key === "dependency-graph-continue-on-failure")?.[1],
+		"false",
 		"dependency generation/submission failures must fail the job",
 	);
 	assert.equal(
-		gradleStep.includes("workflow-job-context"),
-		false,
+		inputEntries(script).find(([key]) => key === "workflow-job-context")?.[1],
+		"{}",
 		"the matrix leg must not become part of the stable correlator",
 	);
 });
 
 test("Gradle and NuGet graphs keep separate stable correlators and snapshot metadata", () => {
 	const nuget = stepByName(submission, "Submit NuGet dependencies");
-	const nugetInputs = new Map(nestedEntries(nuget, "with"));
+	const nugetInputs = new Map(inputEntries(runBlock(nuget)));
 	const gradleEnvironment = new Map(nestedEntries(gradleStep, "env"));
+	assert.equal(
+		submission.match(
+			/component-detection-dependency-submission-action\/archive\/9887d3a4295305f4e7b03a1cfdb2099d44cadf52/g,
+		)?.length,
+		1,
+		"the component-detection bundle is fetched exactly once, pinned by commit SHA",
+	);
 	assert.equal(nugetInputs.get("detectorsCategories"), "NuGet");
+	assert.equal(nugetInputs.get("fail-on-empty"), "true");
 	assert.equal(nugetInputs.get("correlator"), "nuget");
-	assert.equal(nugetInputs.get("snapshot-sha"), "${{ env.SNAPSHOT_SHA }}");
-	assert.equal(nugetInputs.get("snapshot-ref"), "${{ env.SNAPSHOT_REF }}");
+	assert.equal(nugetInputs.get("snapshot-sha"), "$SNAPSHOT_SHA");
+	assert.equal(nugetInputs.get("snapshot-ref"), "$SNAPSHOT_REF");
+	assert.equal(
+		nestedEntries(nuget, "env").find(([key]) => key === "INPUT_TOKEN")?.[1],
+		"${{ secrets.GITHUB_TOKEN }}",
+		"the toolkit token input must not fall back to OIDC",
+	);
 	assert.equal(
 		gradleEnvironment.get("GITHUB_DEPENDENCY_GRAPH_JOB_CORRELATOR"),
 		"gradle",
@@ -163,7 +213,7 @@ test("strict-lock drift fails graph generation without resolving artifacts", () 
 	assert.notEqual(validated, -1);
 	assert.ok(validated > pluginOnly, "the strict-resolution validator must run before extraction");
 	assert.equal(
-		nestedEntries(gradleStep, "with").find(([key]) => key === "dependency-resolution-task")?.[1],
+		inputEntries(runBlock(gradleStep)).find(([key]) => key === "dependency-resolution-task")?.[1],
 		"${{ steps.gradle-root.outputs.resolution-task }}",
 	);
 });

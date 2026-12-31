@@ -196,22 +196,19 @@ export const NavBar = ({ version }: { version: string }) => {
 		return () => document.removeEventListener("keydown", onKeyDown);
 	}, [open]);
 
-	// Sub items are always external store links (appPlatforms).
+	// Sub items are always external store links (appPlatforms). Only the logo
+	// shows; the store name stays in the link for assistive technology.
 	const subLink = (sub: NavSubItem) => (
 		<a
 			href={sub.href || undefined} // nosemgrep -- repo-owned appPlatforms store links, not user input
 			target="_blank"
 			rel="noopener noreferrer"
 			title={sub.title}
-			className={`${styles.itemLink} ${styles.storeLink}`}
+			className={styles.storeLink}
 		>
-			<span className={styles.itemIcon}>
-				<Image src={sub.icon} alt="" unoptimized width={16} height={16} />
-			</span>
-			<span className={styles.itemText}>
-				<span className={styles.storeName} dir="ltr">
-					{sub.label}
-				</span>
+			<Image src={sub.icon} alt="" unoptimized width={22} height={22} />
+			<span className={styles.srOnly} lang="en" dir="ltr">
+				{sub.label}
 			</span>
 		</a>
 	);
@@ -276,9 +273,7 @@ export const NavBar = ({ version }: { version: string }) => {
 										<Link
 											href={item.href}
 											prefetch={open ? null : false}
-											aria-current={
-												item.href === current ? "page" : undefined
-											}
+											aria-current={item.href === current ? "page" : undefined}
 											className={styles.itemLink}
 										>
 											<span className={styles.itemIcon}>
@@ -302,9 +297,7 @@ export const NavBar = ({ version }: { version: string }) => {
 										{item.sub && (
 											<ul className={styles.storeList}>
 												{item.sub.map((sub) => (
-													<li key={sub.label} className={styles.storeItem}>
-														{subLink(sub)}
-													</li>
+													<li key={sub.label}>{subLink(sub)}</li>
 												))}
 											</ul>
 										)}

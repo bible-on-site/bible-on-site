@@ -58,8 +58,9 @@ public sealed class HomeReaderDestinationTests(ITestOutputHelper output, MobileD
         Page.WaitForStartup();
         Assert.Equal(lastLearntSource, Page.Source);
 
-        // Connect relaunches with the same app data and opens the Home card.
-        Connect();
+        // A real process replacement with the same app data proves the
+        // preference and the last-learnt record live in storage, not memory.
+        ReconnectWithFreshProcess();
         Assert.Equal(lastLearntSource, Page.Source);
         Page.ReturnHome();
         WaitForHomePerek(lastLearntSource);

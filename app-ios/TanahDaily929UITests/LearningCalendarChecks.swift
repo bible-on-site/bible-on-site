@@ -69,6 +69,7 @@ extension TanahDaily929UITests {
         let cycle = try XCTUnwrap(period.label.split(separator: " ").dropFirst().first.flatMap { Int($0) })
         let download = app.buttons["CalendarDownloadPdf"]
         XCTAssertTrue(download.isEnabled)
+        captureScreenshot(name: "learning-calendar-pdf-export-ready")
         download.tap()
         let opened = app.staticTexts["CalendarPdfOpenedURL"]
         XCTAssertTrue(opened.waitForExistence(timeout: 5))
@@ -82,6 +83,7 @@ extension TanahDaily929UITests {
         app.buttons["CalendarDownloadPdf"].tap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.staticTexts["קובץ ה-PDF לתקופה זו טרם פורסם"].waitForExistence(timeout: 5))
+        captureScreenshot(name: "learning-calendar-pdf-unavailable-explained")
         XCTAssertFalse(app.staticTexts["CalendarPdfOpenedURL"].exists)
         alert.buttons["פתיחה באתר"].tap()
         let opened = app.staticTexts["CalendarPdfOpenedURL"]
@@ -98,6 +100,7 @@ extension TanahDaily929UITests {
         let alert = app.alerts.firstMatch
         let message = alert.staticTexts["לא ניתן לבדוק את זמינות קובץ ה-PDF כרגע"]
         XCTAssertTrue(message.waitForExistence(timeout: 5))
+        captureScreenshot(name: "learning-calendar-pdf-network-failure")
         alert.buttons["סגירה"].tap()
         XCTAssertTrue(download.isEnabled)
         download.tap()

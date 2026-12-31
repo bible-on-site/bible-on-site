@@ -10,6 +10,7 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants } from "node:zlib";
+import { attachNiqqud } from "../src/lib/tanach/niqqud.ts";
 import { stripRuntimeRecitationData } from "./compress-canonical-data.mjs";
 
 // Derive browser metadata and individual books from the existing canonical source.
@@ -31,6 +32,8 @@ const booksDirectory = fileURLToPath(
 	new URL("../public/generated/sefarim/", import.meta.url),
 );
 const sefarim = JSON.parse(readFileSync(source, "utf8"));
+const edition = new URL("../../shared/niqqud/reading.json", import.meta.url);
+attachNiqqud(sefarim, JSON.parse(readFileSync(edition, "utf8")));
 const volumes = sefarim.flatMap((sefer) =>
 	(sefer.perakim ? [sefer] : sefer.additionals).map(
 		({ name, letter, perekFrom, perakim }) => ({

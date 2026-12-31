@@ -4,6 +4,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.perushim.PerushProgressUnits
 import com.tanah.daily929.dev.reader.perushim.PerushimReaderController
 import com.tanah.daily929.dev.reader.ui.HairlineProgressBar
@@ -28,6 +29,7 @@ internal class PerushimProgressHairline(
     val view = HairlineProgressBar(surface.context)
 
     private var pasukNums = emptyList<Int>()
+    private var renderedPesukim: List<Pasuk>? = null
     private var anchorPasukNum = 1
     private var contentEndVisible = false
 
@@ -50,15 +52,18 @@ internal class PerushimProgressHairline(
     /** Navigation resets the axis inputs before the next chapter measurement. */
     fun reset() {
         pasukNums = emptyList()
+        renderedPesukim = null
         anchorPasukNum = 1
         contentEndVisible = false
+        view.visibility = View.GONE
     }
 
     /** Rebuilds the pure commentary axis after a scripture payload renders. */
     fun payloadRendered(payload: PerekReaderController.PerekPayload) {
-        if (payload.perekId != surface.displayedPerekId) {
+        if (payload.perekId != surface.displayedPerekId || renderedPesukim === payload.pesukim) {
             return
         }
+        renderedPesukim = payload.pesukim
         pasukNums = payload.pesukim.map { it.pasukNum }
         rebuildProgress()
     }

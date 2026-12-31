@@ -289,7 +289,7 @@ export function ReadingProgress({
 			frame = 0;
 			if (!fillRef.current || !barRef.current) return;
 			if (positioned.length === 0) {
-				fillRef.current.style.width = "0%";
+				fillRef.current.style.transform = "scaleX(0)";
 				barRef.current.setAttribute("aria-valuenow", "0");
 				return;
 			}
@@ -330,7 +330,7 @@ export function ReadingProgress({
 			);
 			const fraction = progressFraction(anchor, positioned, totalWords);
 			const percent = Math.round(fraction * 1000) / 10;
-			fillRef.current.style.width = `${percent}%`;
+			fillRef.current.style.transform = `scaleX(${percent / 100})`;
 			barRef.current.setAttribute("aria-valuenow", String(percent));
 		};
 

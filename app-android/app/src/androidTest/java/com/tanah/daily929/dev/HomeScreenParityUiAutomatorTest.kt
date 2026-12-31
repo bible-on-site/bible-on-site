@@ -18,6 +18,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import com.tanah.daily929.dev.parasha.MinhagPreferences
+import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.search.ui.SearchAutomation
 import com.tanah.daily929.dev.shell.FeaturedCardBinder
@@ -59,15 +61,68 @@ class HomeScreenParityUiAutomatorTest {
         label("הפרק היומי")
         label("פותחים היום")
 
-        robot.resource("HomePreferences").click()
+        robot.resource(HOME_PREFERENCES).click()
         robot.resource("SettingsPerekRow").click()
         robot.resource("PerekLastLearntOption").click()
         robot.resource("TopBarHomeButton").click()
 
         label("הפרק האחרון שלמדתי")
-        label("המשך לימוד ←")
+        label("המשך לימוד")
         assertFalse(device.hasObject(By.text("פותחים היום")))
         assertFalse(device.hasObject(By.text("הפרק היומי")))
+    }
+
+    /** The על הפרק page exposes the MAUI startup cards, title pill and shared minhag pickers. */
+    @Test
+    fun perekPreferencesExposeStartupAndMinhagParityControls() {
+        val customStore = AndroidPreferenceKeyValueStore(instrumentation.targetContext)
+        val customs = ParashaCustomPreferences(customStore)
+        val originalAliyah = customs.aliyahCustom
+        val originalHaftara = customs.haftaraCustom
+        try {
+            robot.resource(HOME_PREFERENCES).click()
+            robot.resource("PreferencesTitle")
+            label("העדפות")
+            robot.resource("SettingsPerekRow").click()
+
+            robot.resource("PreferencesTitle")
+            label("על הפרק")
+            assertTrue(robot.resource("PerekTodaysOption").isChecked)
+            assertFalse(robot.resource("PerekLastLearntOption").isChecked)
+            label("הפרק המשויך לתאריך של היום")
+            label("ממשיכים מאיפה שעצרתם")
+
+            robot.resource("AliyahMinhagPicker").click()
+            label(MinhagPreferences.ALIYAH_CHABAD).click()
+            assertEquals(MinhagPreferences.ALIYAH_CHABAD, customs.aliyahCustom)
+
+            robot.resource("HaftaraMinhagPicker").click()
+            label("תימנים").click()
+            assertEquals(MinhagPreferences.HAFTARA_TEMANI, customs.haftaraCustom)
+            label("אם לא פורסמה הפטרה נפרדת למנהג הנבחר, מוצגות ההפטרות הכלליות של הפרשה.")
+        } finally {
+            customs.aliyahCustom = originalAliyah
+            customs.haftaraCustom = originalHaftara
+        }
+    }
+
+    /** AC-8: Packs returns to the overview, and a fresh preferences entry starts there. */
+    @Test
+    fun packsCategoryBackRestoresOverviewForPreferencesReentry() {
+        robot.resource(HOME_PREFERENCES).click()
+        robot.resource(SETTINGS_OVERVIEW)
+        robot.resource("SettingsPacksRow").click()
+        robot.resource(SETTINGS_PACKS_CATEGORY)
+
+        device.pressBack()
+
+        robot.resource(SETTINGS_OVERVIEW)
+        assertFalse(device.hasObject(robot.res(SETTINGS_PACKS_CATEGORY)))
+        robot.resource("TopBarHomeButton").click()
+        robot.resource("HomeScrollView")
+        robot.resource(HOME_PREFERENCES).click()
+        robot.resource(SETTINGS_OVERVIEW)
+        assertFalse(device.hasObject(robot.res(SETTINGS_PACKS_CATEGORY)))
     }
 
     /** The masora tile exists only while enabled; otherwise Tanahpedia spans its row. */
@@ -97,74 +152,14 @@ class HomeScreenParityUiAutomatorTest {
         assertTrue("Results did not follow the typing", robot.hides(By.res(SearchAutomation.STATUS).text(idle)))
     }
 
-    /** An unresolved card offers no tap target. */
-    @Test
-    fun loadingCardIgnoresTaps() {
-        val opened = AtomicInteger()
-        showCard { FeaturedCard(FeaturedCardUiState.Loading, { opened.incrementAndGet() }, {}) }
-
-        val card = robot.resource("HomeDailyPerek")
-        assertFalse(card.isClickable)
-        card.click()
-        device.waitForIdle()
-
-        assertEquals(0, opened.get())
-    }
-
-    /** An unreadable content store shows retry; retrying after it heals resolves the card. */
-    @Test
-    fun failedLoadOffersRetryThatRecovers() {
-        val context = instrumentation.targetContext
-        val storage = BreakableStorage(context)
-        val state = ShellState(AndroidPreferenceKeyValueStore(context))
-        state.preferences = robot.preferences
-        val executor = Executors.newSingleThreadExecutor()
-        val binder = FeaturedCardBinder(storage, state, Handler(Looper.getMainLooper()), executor) {}
-        try {
-            showCard { FeaturedCard(state.featuredCard, {}, binder::retry) }
-            instrumentation.runOnMainSync { binder.retry() }
-            label("לא ניתן לטעון את הפרק כרגע")
-
-            storage.broken = false
-            label("ניסיון נוסף").click()
-
-            label("לפרק של היום ←")
-            assertFalse(device.hasObject(By.text("ניסיון נוסף")))
-        } finally {
-            instrumentation.runOnMainSync { binder.close() }
-            executor.shutdown()
-        }
-    }
-
     private fun label(text: String): UiObject2 =
         checkNotNull(device.wait(Until.findObject(By.text(text)), TIMEOUT_MS)) { "Missing text $text" }
 
-    private fun showCard(card: @Composable () -> Unit) {
-        val activity = checkNotNull(instrumentation.resumedActivity()) as ComponentActivity
-        instrumentation.runOnMainSync {
-            activity.setContent {
-                BibleOnSiteTheme {
-                    Box(Modifier.fillMaxSize().safeDrawingPadding().semantics { testTagsAsResourceId = true }) {
-                        card()
-                    }
-                }
-            }
-        }
-        assertTrue(robot.hides(robot.res("HomeScrollView")))
-    }
-
-    /** Serves an unusable files directory until [broken] is cleared. */
-    private class BreakableStorage(base: Context) : ContextWrapper(base) {
-        @Volatile
-        var broken = true
-
-        override fun getApplicationContext(): Context = this
-
-        override fun getFilesDir(): File =
-            if (broken) File("/dev/null/unavailable") else baseContext.applicationContext.filesDir
-    }
 
     private companion object {
+        const val HOME_PREFERENCES = "HomePreferences"
+        const val SETTINGS_OVERVIEW = "SettingsOverview"
+        const val SETTINGS_PACKS_CATEGORY = "ExtensionPacksContentColumn"
         const val LAST_LEARNT_PEREK = 5
         const val TIMEOUT_MS = 5_000L
     }

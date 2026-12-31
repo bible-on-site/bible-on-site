@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Explicitly opt out of Advertising ID and Privacy Sandbox ad measurement — this app does not use ads. -->
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
 
     <application
         android:allowBackup="true"
@@ -16,11 +20,14 @@
         android:theme="@style/AppTheme">
         <!-- Privacy and notification defaults matching the Play Store release manifest. -->
         <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="${firebaseAnalyticsCollectionDeactivated}" />
         <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
         <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
         <meta-data android:name="google_analytics_automatic_screen_reporting_enabled" android:value="false" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/notification_book" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="system_alerts" />
+        <property android:name="android.adservices.AD_SERVICES_CONFIG" tools:node="remove" />
+        <uses-library android:name="android.ext.adservices" tools:node="remove" />
         <activity
             android:name=".MainActivity"
             android:configChanges="screenSize|orientation|uiMode|screenLayout|smallestScreenSize|density|fontScale"

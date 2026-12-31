@@ -23,6 +23,10 @@ public struct MasoraPasukRow: Equatable, Identifiable, Sendable {
     }
 
     public func displayText(preferences: ShellPreferenceSnapshot) -> String {
+        reading(preferences: preferences).text
+    }
+
+    public func reading(preferences: ShellPreferenceSnapshot) -> NiqqudReading {
         display.formatted(preferences: preferences, verse: (perekID, pasukNumber))
     }
 }
@@ -135,42 +139,41 @@ public enum MasoraUnitTextFactory {
 
     private static func displayText(
         for segments: ArraySlice<TanahPasukSegment>, perekID: Int, pasuk: Int, mode: TaamimMode
-    ) -> String {
-        var text = ""
-        var suppressNextSeparator = false
+    ) -> NiqqudReading {
+        var result = NiqqudReading()
+        var suppressSpace = true
         for index in segments.indices {
             let segment = segments[index]
-            let value =
-                segment.type == .ktiv || segment.type == .qri
-                ? TaamimVariants.displayValue(
-                    perekID: perekID, pasuk: pasuk, segmentIndex: index + 1, canonical: segment.value, mode: mode
-                )
-                : segment.value
-            let token: String
+            var token: NiqqudReading
+            var endsInMaqaf = false
             switch segment.type {
             case .ktiv:
-                token = value
+                token = NiqqudReading(segment.value)
+                endsInMaqaf = segment.value.hasSuffix("\u{05BE}")
             case .qri:
-                token = segment.pairedOffset == nil ? value : "(קְרִי: \(value))"
+                let value = TaamimVariants.reading(
+                    perekID: perekID, pasuk: pasuk, segmentIndex: index + 1, canonical: segment.value, mode: mode
+                )
+                endsInMaqaf = value.text.hasSuffix("\u{05BE}")
+                if segment.pairedOffset != nil {
+                    token = NiqqudReading("(קְרִי: ")
+                    token.append(value)
+                    token.append(NiqqudReading(")"))
+                } else {
+                    token = value
+                }
             case .ptuha:
-                token = " {פ} "
+                token = NiqqudReading("{פ}")
             case .stuma:
-                token = " {ס} "
+                token = NiqqudReading("{ס}")
             }
-            guard !token.isEmpty else {
-                continue
+            guard !token.text.isEmpty else { continue }
+            if !suppressSpace || (!result.text.isEmpty && (segment.type == .ptuha || segment.type == .stuma)) {
+                result.append(NiqqudReading(" "))
             }
-            if !text.isEmpty,
-                !suppressNextSeparator,
-                !text.hasSuffix(" "),
-                !token.hasPrefix(" ")
-            {
-                text += " "
-            }
-            text += token
-            suppressNextSeparator =
-                (segment.type == .ktiv || segment.type == .qri) && value.hasSuffix("\u{05BE}")
+            result.append(token)
+            suppressSpace = endsInMaqaf
         }
-        return text.trimmingCharacters(in: .whitespaces)
+        return result
     }
 }

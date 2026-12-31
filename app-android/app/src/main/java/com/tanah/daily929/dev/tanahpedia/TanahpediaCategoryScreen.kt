@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,6 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.tanah.daily929.dev.analytics.AnalyticsScreens
+import com.tanah.daily929.dev.analytics.AnalyticsVisit
 
 internal class PediaNavigationActions(
     val back: () -> Unit,
@@ -51,6 +54,17 @@ internal fun TanahpediaCategoryScreen(
 ) {
     val route = browsing.route
     var sub by rememberSaveable(route) { mutableStateOf(route.sub) }
+    val analyticsVisit = remember(route) { AnalyticsVisit<PediaCategorySelection>() }
+    DisposableEffect(analyticsVisit) {
+        analyticsVisit.begin()
+        onDispose { analyticsVisit.end() }
+    }
+    val selection = PediaCategorySelection(route.entityType, sub)
+    LaunchedEffect(analyticsVisit, selection) {
+        analyticsVisit.report(selection) {
+            AnalyticsScreens.forPediaCategory(selection.sub ?: selection.type)
+        }
+    }
     if (search.open) {
         TanahpediaSearchPanel(
             repository,
@@ -62,7 +76,7 @@ internal fun TanahpediaCategoryScreen(
     } else {
         PediaCategoryContent(
             repository = repository,
-            selection = PediaCategorySelection(route.entityType, sub),
+            selection = selection,
             actions = PediaCategoryActions(navigation, { search.show(true) }, { sub = it }),
             modifier = modifier,
             listing = browsing.forFilter(sub),

@@ -16,6 +16,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val ROW_ID = "ParashaPasukRow"
+private const val HAFTARA_CHIP = "הפטרה"
+private const val HAFTARA_ROW_INDEX = 2
+private val SCOPED_ANCHOR_PATTERN = java.util.regex.Pattern.compile("""(?s).*#pasuk-\d+-\d+-haftara-\S+.*""")
 private const val BAR_ID = "ParashaSelectionBar"
 private const val COUNT_ID = "ParashaSelectionCount"
 
@@ -34,7 +37,7 @@ class ParashaSelectionUiAutomatorTest {
         val home = UiScrollable(UiSelector().resourceId("$ADAPTIVE_AUTOMATION_PACKAGE:id/HomeScrollView"))
         assertTrue(home.scrollIntoView(UiSelector().resourceId("$ADAPTIVE_AUTOMATION_PACKAGE:id/HomeParasha")))
         resource("HomeParasha").click()
-        await(By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaListItem").hasDescendant(By.text("בראשית"))).click()
+        await(By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaRow").hasDescendant(By.text("בראשית"))).click()
         resource("ParashaReaderScreen")
     }
 
@@ -65,6 +68,23 @@ class ParashaSelectionUiAutomatorTest {
             copied = (clipboard as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
         }
         assertTrue(copied, copied.startsWith("פרשת בראשית\n\nבראשית א א. "))
+    }
+
+    /** A selection anchored in the Haftarah shares a scoped link into the jump target. */
+    @Test
+    fun haftarahSelectionSharesTheScopedAnchorLink() {
+        await(By.text(HAFTARA_CHIP)).click()
+        resource(ROW_ID)
+        device.waitForIdle()
+        val row = rows()[HAFTARA_ROW_INDEX]
+        row.longClick()
+        awaitCount(1)
+
+        resource("ParashaSelectionShareButton").click()
+        await(By.text(SCOPED_ANCHOR_PATTERN))
+        device.pressBack()
+
+        awaitCount(1)
     }
 
     /** Share opens the system sheet and keeps the selection behind it. */

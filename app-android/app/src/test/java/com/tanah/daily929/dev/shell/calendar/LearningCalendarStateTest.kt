@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.shell.calendar
 
+import androidx.compose.ui.graphics.Color
 import com.tanah.daily929.dev.calendar.learning.CalendarMonth
 import com.tanah.daily929.dev.calendar.learning.CalendarSelection
 import com.tanah.daily929.dev.calendar.learning.CalendarViewMode
@@ -108,5 +109,47 @@ class LearningCalendarStateTest {
         state.layOut(0)
         assertEquals(0, state.listState.firstVisibleItemIndex)
         assertEquals(0, state.listState.firstVisibleItemScrollOffset)
+    }
+
+    /** Month and grouped-mini-month cells keep the distinct MAUI dimensions and typography. */
+    @Test
+    fun `month and mini month visual metrics follow the reference grid`() {
+        val month = calendarGridMetrics(CalendarGridStyle.MONTH)
+        assertEquals(58, month.cellHeightDp)
+        assertEquals(6, month.cornerDp)
+        assertEquals(2, month.innerPaddingDp)
+        assertEquals(14, month.weekdayFontSp)
+        assertEquals(15, month.dayFontSp)
+        assertEquals(10, month.sourceFontSp)
+        assertEquals(9, month.reviewFontSp)
+
+        val mini = calendarGridMetrics(CalendarGridStyle.MINI)
+        assertEquals(26, mini.cellHeightDp)
+        assertEquals(4, mini.cornerDp)
+        assertEquals(1, mini.innerPaddingDp)
+        assertEquals(9, mini.weekdayFontSp)
+        assertEquals(11, mini.dayFontSp)
+        assertEquals(9, mini.sourceFontSp)
+        assertEquals(8, mini.reviewFontSp)
+    }
+
+    /** The cell surfaces and state strokes use the exact MAUI light and dark palette. */
+    @Test
+    fun `calendar palette follows the reference light and dark colors`() {
+        val light = learningCalendarPalette(dark = false)
+        assertEquals(Color(0xFFF8FAFC), light.learningSurface)
+        assertEquals(Color(0xFFACACAC), light.outline)
+        assertEquals(Color(0xFF1552AC), light.today)
+        assertEquals(Color(0xFF212121), light.text)
+        assertEquals(Color(0xFF4A4A4A), light.secondaryText)
+        assertEquals(Color(0xFF6E6E6E), light.reviewText)
+
+        val dark = learningCalendarPalette(dark = true)
+        assertEquals(Color(0xFF1A1F2E), dark.learningSurface)
+        assertEquals(Color(0xFF4A4A4A), dark.outline)
+        assertEquals(Color(0xFFAACBFF), dark.today)
+        assertEquals(Color(0xFFE1E1E1), dark.text)
+        assertEquals(Color(0xFFACACAC), dark.secondaryText)
+        assertEquals(Color(0xFF919191), dark.reviewText)
     }
 }

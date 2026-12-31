@@ -24,9 +24,7 @@ public static class TikkunKorimTextBuilder
     /// <summary>
     /// Removes Hebrew niqqud and taamim while preserving letters, maqaf, sof pasuq,
     /// and all spacing/word order.
-    /// Stripped: U+0591–U+05BD (taamim/accents), U+05BF–U+05C2 (niqqud),
-    /// U+05C4–U+05C5 (marks), U+05C7 (qamats qatan).
-    /// Kept: U+05BE maqaf and U+05C3 sof pasuq — punctuation, not vocalization.
+    /// Hide point ordering controls and the paseq with the cantillation layer.
     /// </summary>
     public static string StripMarks(string? text)
     {
@@ -36,18 +34,12 @@ public static class TikkunKorimTextBuilder
         }
 
         var builder = new System.Text.StringBuilder(text.Length);
-        foreach (var c in text.Where(c => !IsMark(c)))
+        foreach (var c in text.Where(c => c != '\u05c0' && !NiqqudReading.IsMark(c)))
         {
             builder.Append(c);
         }
         return builder.ToString();
     }
-
-    private static bool IsMark(char c) =>
-        c is >= (char)0x0591 and <= (char)0x05BD   // cantillation accents (taamim)
-            or >= (char)0x05BF and <= (char)0x05C2 // niqqud
-            or >= (char)0x05C4 and <= (char)0x05C5 // upper/lower dots
-            or (char)0x05C7;                       // qamats qatan
 
     /// <summary>
     /// Builds the word sequence for the whole perek — pesukim flow inline, each
@@ -99,7 +91,7 @@ public static class TikkunKorimTextBuilder
         {
             var segment = pasuk.Segments[i];
             var reciting = pasuk.RecitingSegment == i + 1;
-            var displayValue = TaamimVariants.SegmentDisplayValue(pasuk, i);
+            var reading = NiqqudReading.ForSegment(pasuk, i);
             switch (segment.Type)
             {
                 case SegmentType.Ptuha:
@@ -113,18 +105,18 @@ public static class TikkunKorimTextBuilder
                 case SegmentType.Qri when segment.IsQriDifferentThanKtiv:
                     // Qri differs from ktiv: "(קְרִי: value)" with note styling —
                     // the note label pieces glue to the value (no space before ")").
-                    AppendText(words, "(קְרִי: ", QriNoteColor, NoteFontScale, bold: false,
+                    AppendText(words, new("(קְרִי: "), QriNoteColor, NoteFontScale, bold: false,
                         joinPrevious, pasuk.PasukNum);
-                    AppendText(words, DivineNameMasking.MaskText(displayValue), reciting ? RecitingColor : QriNoteColor,
+                    AppendText(words, reading, reciting ? RecitingColor : QriNoteColor,
                         1f, bold: false, glueToPrevious: false, pasukNum: pasuk.PasukNum);
-                    AppendText(words, ")", QriNoteColor, NoteFontScale, bold: false,
+                    AppendText(words, new(")"), QriNoteColor, NoteFontScale, bold: false,
                         glueToPrevious: true, pasukNum: pasuk.PasukNum);
                     break;
 
                 case SegmentType.Ktiv:
                 case SegmentType.Qri: // same-as-ktiv qri — plain text
                     // הסתר שם השם applies at display time only — segments stay canonical.
-                    AppendText(words, DivineNameMasking.MaskText(displayValue), reciting ? RecitingColor : null,
+                    AppendText(words, reading, reciting ? RecitingColor : null,
                         1f, bold: false, joinPrevious, pasuk.PasukNum);
                     break;
 
@@ -133,7 +125,7 @@ public static class TikkunKorimTextBuilder
                         "Unknown verse segment type");
             }
 
-            joinPrevious = displayValue.EndsWith('־');
+            joinPrevious = reading.Text.EndsWith('־');
         }
     }
 
@@ -142,24 +134,38 @@ public static class TikkunKorimTextBuilder
     /// previous word when <paramref name="glueToPrevious"/> is set (maqaf runs and
     /// the closing ")" of a qri note); empty pieces emit nothing.
     /// </summary>
-    private static void AppendText(List<TikkunWord> words, string? text, Color? color,
+    private static void AppendText(List<TikkunWord> words, NiqqudReading reading, Color? color,
         float scale, bool bold, bool glueToPrevious, int pasukNum)
     {
-        if (string.IsNullOrEmpty(text))
-        {
-            return;
-        }
-
+        var text = reading.Text;
+        var mask = reading.Ranges == null ? string.Empty :
+            string.Create(text.Length, reading.Ranges, static (digits, ranges) =>
+            {
+                digits.Fill('0');
+                foreach (var range in ranges)
+                {
+                    digits.Slice(range.Start, range.Length).Fill((char)('0' + (int)range.Features));
+                }
+            });
         var glue = glueToPrevious;
-        foreach (var piece in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var range in text.AsSpan().Split(' '))
         {
+            var piece = text[range];
+            if (piece.Length == 0) { continue; }
+            var features = mask.Length == 0 ? string.Empty : mask[range];
             if (glue && words.Count > 0 && words[^1].Kind == TikkunWordKind.Text)
             {
-                words[^1] = words[^1] with { Text = words[^1].Text + piece };
+                var previous = words[^1];
+                words[^1] = previous with
+                {
+                    Text = previous.Text + piece,
+                    FeatureMask = previous.FeatureMask.Length == 0 && features.Length == 0 ? string.Empty :
+                        previous.FeatureMask.PadRight(previous.Text.Length, '0') + features.PadRight(piece.Length, '0')
+                };
             }
             else
             {
-                words.Add(new TikkunWord(piece, color, scale, bold, PasukNum: pasukNum));
+                words.Add(new TikkunWord(piece, color, scale, bold, PasukNum: pasukNum) { FeatureMask = features });
             }
             glue = false;
         }

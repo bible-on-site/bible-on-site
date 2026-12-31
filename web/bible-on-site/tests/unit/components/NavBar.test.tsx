@@ -253,9 +253,8 @@ describe("NavBar", () => {
 			expect(store).toHaveAttribute("target", "_blank");
 			expect(store.getAttribute("href")).toMatch(/^https:/);
 			expect(store.querySelector("img")).toBeInTheDocument();
-			expect(store.querySelector("[dir='ltr']")).toHaveTextContent(
-				store.textContent ?? "",
-			);
+			expect(store).toHaveAccessibleName(store.textContent ?? "");
+			expect(store).toHaveAccessibleDescription(/^יישומון תנ"ך על הפרק ל/);
 		}
 	});
 

@@ -99,7 +99,8 @@ test.describe("מועדים על הפרק", () => {
 		// rendered through the shared unit text with pedia entity refs.
 		const section = page.getByRole("region", { name: "סעיף בדיקה" });
 		await expect(
-			section.getByRole("link", { name: "א-להים" }).first(),
+			// The hidden name keeps its vowels and taamim.
+			section.getByRole("link", { name: /א\p{M}+-ל\p{M}+ה\p{M}+ים/u }).first(),
 		).toBeVisible();
 		// The stored range ends at pasuk 3 — pasuk 4's anchor never renders.
 		// The trailing hyphen binds the pasuk number so the prefix cannot
@@ -145,9 +146,7 @@ test.describe("מועדים על הפרק", () => {
 	// #3381 — a stored date label already carries the month: the header
 	// shows the date alone, and the catalogue index drops its standalone
 	// month chip. `hebrew_month` still feeds the wheel's month band.
-	test("detail date line drops the repeated month label", async ({
-		page,
-	}) => {
+	test("detail date line drops the repeated month label", async ({ page }) => {
 		await page.goto(`${MOADIM_ROOT}/${encodeURIComponent("צום-גדליה")}`);
 		await expect(
 			page.getByRole("heading", { name: "צום גדליה", level: 1 }),
@@ -158,9 +157,7 @@ test.describe("מועדים על הפרק", () => {
 
 		// Multi-day ranges keep their full label with no month prefix.
 		await page.goto(`${MOADIM_ROOT}/${encodeURIComponent("ראש-השנה")}`);
-		await expect(
-			page.getByText("א'-ב' בתשרי", { exact: true }),
-		).toBeVisible();
+		await expect(page.getByText("א'-ב' בתשרי", { exact: true })).toBeVisible();
 	});
 
 	test("index drops the standalone month chip the date already names", async ({
@@ -202,9 +199,7 @@ test.describe("מועדים על הפרק", () => {
 	test("a moed with no matching entry renders no introduction or link", async ({
 		page,
 	}) => {
-		await page.goto(
-			`${MOADIM_ROOT}/${encodeURIComponent("מועד-בדיקה-קישור")}`,
-		);
+		await page.goto(`${MOADIM_ROOT}/${encodeURIComponent("מועד-בדיקה-קישור")}`);
 		await expect(
 			page.getByRole("heading", { name: "מועד בדיקה קישור", level: 1 }),
 		).toBeVisible();
@@ -216,9 +211,7 @@ test.describe("מועדים על הפרק", () => {
 				exact: true,
 			}),
 		).toHaveCount(0);
-		expect(await page.content()).not.toContain(
-			"מועד לבדיקת קישור ידני בלבד",
-		);
+		expect(await page.content()).not.toContain("מועד לבדיקת קישור ידני בלבד");
 	});
 
 	// Regression for #3160 — the owner's editorial correction: the

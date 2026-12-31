@@ -19,6 +19,7 @@
 		AA4327990000000000000007 /* ReaderRecitationControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327990000000000000008 /* ReaderRecitationControllerTests.swift */; };
 		AA4327990000000000000009 /* ReaderRecitationChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432799000000000000000A /* ReaderRecitationChecks.swift */; };
 		AA432799000000000000000B /* recitation.sqlite in Resources */ = {isa = PBXBuildFile; fileRef = AA432799000000000000000C /* recitation.sqlite */; };
+		AA459000000000000000000B /* reading.json in Resources */ = {isa = PBXBuildFile; fileRef = AA459000000000000000000C /* reading.json */; };
 		362E233B429DF5A07C266227 /* ShellComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21CB2BD5DB2F1EB2552E187 /* ShellComposition.swift */; };
 		EB085C968037748FD9C404AB /* ShellNavigationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B677E2DB87C99E7F0CF89E72 /* ShellNavigationController.swift */; };
 		2F8831E7B86BDDA1561C760A /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EF3E604705FB831F4F57996 /* HomeView.swift */; };
@@ -122,6 +123,7 @@
 		AA4327990000000000000008 /* ReaderRecitationControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderRecitationControllerTests.swift; sourceTree = "<group>"; };
 		AA432799000000000000000A /* ReaderRecitationChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderRecitationChecks.swift; sourceTree = "<group>"; };
 		AA432799000000000000000C /* recitation.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../data/recitation/recitation.sqlite"; sourceTree = "<group>"; };
+		AA459000000000000000000C /* reading.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../web/shared/niqqud/reading.json"; sourceTree = "<group>"; };
 		C21CB2BD5DB2F1EB2552E187 /* ShellComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellComposition.swift; sourceTree = "<group>"; };
 		B677E2DB87C99E7F0CF89E72 /* ShellNavigationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellNavigationController.swift; sourceTree = "<group>"; };
 		5EF3E604705FB831F4F57996 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
@@ -232,8 +234,8 @@
 				A4384000000000000000000D /* AlHeperek-license.txt */,
 			);
 			name = Fonts;
-			path = Resources/Fonts;
-			sourceTree = "<group>";
+			path = "../web/shared/branding/fonts";
+			sourceTree = SOURCE_ROOT;
 		};
 		538211CEC0971B9785AAB39C = {
 			isa = PBXGroup;
@@ -345,6 +347,7 @@
 				9ADEEA67B8E14E8A89C333B1 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite */,
 				FF245F8A7371496FA3BCEFAA /* sefaria-dump-5784-sivan-4.perushim_catalog.sqlite */,
 				AA432799000000000000000C /* recitation.sqlite */,
+				AA459000000000000000000C /* reading.json */,
 			);
 			name = BundledContent;
 			sourceTree = "<group>";
@@ -482,6 +485,7 @@
 				2A73DE29D07948A5BBC3A125 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite in Resources */,
 				103B0D375566423C81059365 /* sefaria-dump-5784-sivan-4.perushim_catalog.sqlite in Resources */,
 				AA432799000000000000000B /* recitation.sqlite in Resources */,
+				AA459000000000000000000B /* reading.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

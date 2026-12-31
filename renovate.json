@@ -5,6 +5,7 @@
 		":dependencyDashboard"
 	],
 	"minimumReleaseAge": "1 day",
+	"rebaseWhen": "conflicted",
 	"packageRules": [
 		{
 			"description": "Maven Central 429s the Mend-hosted app's shared egress IPs despite its internal Redis cache. Route ordinary Central-bound lookups through Google's byte-fresh GCS mirror and keep AndroidX on Google Maven; neither registry redirects back to Central. Mend's transparent Central proxy lands 2027-01-19 for all hosted users — this override can be reverted (or harmlessly kept) after that.",
@@ -74,7 +75,8 @@
 				"mysql",
 				"node",
 				"oven/bun",
-				"rust"
+				"rust",
+				"swift"
 			],
 			"minimumReleaseAgeBehaviour": "timestamp-optional"
 		},
