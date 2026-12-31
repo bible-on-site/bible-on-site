@@ -94,13 +94,33 @@ class RecitationEngineTest : RecitationEngineHarness() {
         assertEquals(2f, player.rate)
     }
 
+    /** Resetting an idle engine is a no-op rather than a fabricated playback change. */
+    @Test
+    fun resettingAnIdleEngineDoesNotPublishAChange() {
+        assertFalse(engine.reset())
+        assertEquals(0, listener.changes)
+    }
+
+    /** Resetting audible playback still publishes the real state transition once. */
+    @Test
+    fun resettingPlaybackPublishesTheRealStateTransitionOnce() {
+        started()
+        val before = listener.changes
+
+        assertTrue(engine.reset())
+        assertEquals(before + 1, listener.changes)
+    }
+
     /** Reset cancels a pending download so nothing starts. */
     @Test
     fun resetCancelsAPendingDownloadSoNothingStarts() {
         engine.play(RecitationRequest(CHAPTER, 1, RecitationFixtures.pasukim), downloadIfMissing = true)
-        engine.reset()
+        val before = listener.changes
+
+        assertTrue(engine.reset())
         lane.drain()
 
+        assertEquals(before + 1, listener.changes)
         assertNull(player.opened)
         assertNull(engine.downloadingPerekId)
         assertTrue(listener.failures.isEmpty())

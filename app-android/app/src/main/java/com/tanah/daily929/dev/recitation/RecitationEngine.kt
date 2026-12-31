@@ -259,15 +259,22 @@ class RecitationEngine(
     fun applySettings() = deck.applySettings()
 
     /** Leaving the reader or switching perek: drops playback, bookmark, download and focus. */
-    fun reset() {
+    fun reset(): Boolean {
+        val hadDownload = downloads.perekId != null
+        val hadSession = active != null || cursor.playingKey != null || cursor.bookmark != null ||
+            deck.state != RecitationState.IDLE || focus.active || hadDownload
         downloads.cancel()
         queue.clear()
         queuePrefetch.clear()
+        if (!hadSession) {
+            return false
+        }
         deck.halt()
         active = null
         cursor.reset()
         focus.release()
         listener?.onRecitationChanged()
+        return true
     }
 
     /** Cancels a download the focused pasuk's play button started. */

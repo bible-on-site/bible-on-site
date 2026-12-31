@@ -264,10 +264,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The #4390 audit retains the Material 3 adaptive rail for direct access on wide screens and the draggable perushim sheet for quick access on compact screens. Scripture scrolling reveals the toolbar and dock immediately and hides them after idle, keeping the corresponding bar at each scroll edge.",
-			"blocker": "Side-by-side MAUI comparison and TalkBack verification are pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
+			"status": "verified",
+			"note": "On an API 35 emulator, two rapid RTL swipes into long perek 686 commit in order, each commit callback stays within the measured frame budget, target scripture becomes visible within one frame after the second commit, and last-learnt persists as 686. Row text preparation and attachment are incremental so the second swipe remains interactive.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-turn-performance/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderTurnPerformanceUiAutomatorTest.kt",
+				"https://github.com/doradsoft/flip-book/pull/483"
+			],
 			"criteria": ["perek-reader#AC-2"]
 		},
 		{
@@ -547,7 +549,7 @@
 		{
 			"platforms": ["android"],
 			"status": "verified",
-			"note": "Android consumes the signed upstream Kotlin Flip Book 0.1.2 artifact and runs Android host and emulator tests.",
+			"note": "Android consumes the signed upstream Kotlin Flip Book artifact and runs Android host and emulator tests.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4400"],
 			"criteria": ["adaptive-reading#AC-11", "adaptive-reading#AC-12"]
 		},

@@ -9,8 +9,27 @@ import com.tanah.daily929.dev.recitation.RecitationSessionSnapshot
 import com.tanah.daily929.dev.recitation.RecitationState
 import com.tanah.daily929.dev.recitation.RecitationWord
 import com.tanah.daily929.dev.recitation.applyAudio
+import com.tanah.daily929.dev.preferences.AppPreferences
 
 private const val TITLE = "הקראה"
+
+/** Preference values that can change playback or recitation chrome. */
+private data class RecitationPreferenceSnapshot(
+    val enabled: Boolean,
+    val speed: Double,
+    val volume: Double,
+    val versePauseMs: Int,
+) {
+    companion object {
+        /** Reads every preference that can change playback or recitation chrome. */
+        fun of(preferences: AppPreferences) = RecitationPreferenceSnapshot(
+            enabled = preferences.qriynotEnabled,
+            speed = preferences.recitationSpeed,
+            volume = preferences.recitationVolume,
+            versePauseMs = preferences.recitationVersePauseMs,
+        )
+    }
+}
 
 /** Reader-side recitation session: playback highlight, chrome refresh and teardown. */
 internal class RecitationSurfaceController(
@@ -52,9 +71,14 @@ internal class RecitationSurfaceController(
 
     private val releasePreferences: () -> Unit
 
+    private var appliedPreferences = RecitationPreferenceSnapshot.of(preferences)
     private val preferenceListener: () -> Unit = {
-        if (!preferences.qriynotEnabled) reset() else engine.applySettings()
-        refresh()
+        val current = RecitationPreferenceSnapshot.of(preferences)
+        if (current != appliedPreferences) {
+            appliedPreferences = current
+            if (!current.enabled) reset() else engine.applySettings()
+            refresh()
+        }
     }
 
     /** Whether the selection bar must own the top edge for recitation. */
@@ -83,11 +107,16 @@ internal class RecitationSurfaceController(
         chapterSelection = false
     }
 
-    /** Clears the recitation session: playback, bookmark, download and chapter selection. */
-    fun reset() {
+    /** Clears the recitation session; true when doing so already refreshed the chrome. */
+    fun reset(): Boolean {
+        val hadChapterSelection = chapterSelection
         pendingSnapshot = null
         chapterSelection = false
-        engine.reset()
+        val engineChanged = engine.reset()
+        if (hadChapterSelection && !engineChanged) {
+            refresh()
+        }
+        return engineChanged || hadChapterSelection
     }
 
     /** Dismissing the focused pasuk cancels only the download it started. */

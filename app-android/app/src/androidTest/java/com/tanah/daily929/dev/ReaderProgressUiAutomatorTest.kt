@@ -119,10 +119,9 @@ class ReaderProgressUiAutomatorTest {
             val page = surface.carousel.currentPage() as? PerekPageContentView
             state is PerekReaderController.LoadState.Loaded &&
                 state.payload.perekId == perekId &&
-                page?.hasPasukRows == true &&
+                page?.readingRenderComplete == true &&
                 page.scrollView.height > 0 &&
-                (page.scrollView.getChildAt(0)?.height ?: 0) > 0 &&
-                !page.isLayoutRequested
+                (page.scrollView.getChildAt(0)?.height ?: 0) > 0
         }
         return surface
     }

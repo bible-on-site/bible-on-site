@@ -33,6 +33,7 @@ class PerekLoadPipeline(
     private var databaseFailed = false
     private var closed = false
     private val stateMachine = PerekLoadStateMachine()
+    private val resultPublisher = ResultPublisher()
 
     /** The current load state of a perek. */
     fun loadState(perekId: Int): PerekReaderController.LoadState = stateMachine.state(perekId)
@@ -45,13 +46,13 @@ class PerekLoadPipeline(
     fun startLoad(perekId: Int) {
         when (val start = stateMachine.start(perekId, foreground = true)) {
             is StartResult.Started -> {
-                publish(perekId, PerekReaderController.LoadState.Loading)
+                resultPublisher.loading(perekId)
                 executeLoad(perekId, start.token)
             }
-            StartResult.Joined -> publish(perekId, PerekReaderController.LoadState.Loading)
+            StartResult.Joined -> resultPublisher.loading(perekId)
             StartResult.AlreadyLoaded -> Unit
         }
-        preloadAdjacent(perekId)
+        handler.post { preloadAdjacent(perekId) }
     }
 
     /** Adjacent-perek preload — background reads that never block swiping. */
@@ -72,36 +73,9 @@ class PerekLoadPipeline(
         background.execute {
             val result = runCatching { loadPayload(perekId) }
             handler.post {
-                publishResult(perekId, token, result)
+                resultPublisher.result(perekId, token, result)
             }
         }
-    }
-
-    /** Applies one attempt's result only while it is still the live attempt of its own perek. */
-    private fun publishResult(
-        perekId: Int,
-        token: Int,
-        result: Result<PerekReaderController.PerekPayload>,
-    ) {
-        result.fold(
-            onSuccess = { payload ->
-                val state = PerekReaderController.LoadState.Loaded(payload)
-                if (stateMachine.finish(perekId, token, state)) {
-                    publish(perekId, state)
-                }
-            },
-            onFailure = { error ->
-                val foregroundConsumer = stateMachine.isForeground(perekId)
-                val state = if (foregroundConsumer) {
-                    PerekReaderController.LoadState.Failed(error.message ?: LOAD_ERROR_FALLBACK)
-                } else {
-                    PerekReaderController.LoadState.Idle
-                }
-                if (stateMachine.finish(perekId, token, state) && foregroundConsumer) {
-                    publish(perekId, state)
-                }
-            },
-        )
     }
 
     /** The blocking payload read — pesukim plus metrics plus the header date, one round-trip each. */
@@ -179,6 +153,45 @@ class PerekLoadPipeline(
         closed = true
         database?.close()
         database = null
+    }
+
+    /** Main-thread publication of loading and terminal states, separated from payload retrieval. */
+    private inner class ResultPublisher {
+        /** Publishes Loading after the input-critical navigation turn without reviving a superseded state. */
+        fun loading(perekId: Int) {
+            handler.post {
+                if (stateMachine.state(perekId) is PerekReaderController.LoadState.Loading) {
+                    publish(perekId, PerekReaderController.LoadState.Loading)
+                }
+            }
+        }
+
+        /** Applies one attempt's result only while it is still the live attempt of its own perek. */
+        fun result(
+            perekId: Int,
+            token: Int,
+            result: Result<PerekReaderController.PerekPayload>,
+        ) {
+            result.fold(
+                onSuccess = { payload ->
+                    val state = PerekReaderController.LoadState.Loaded(payload)
+                    if (stateMachine.finish(perekId, token, state)) {
+                        publish(perekId, state)
+                    }
+                },
+                onFailure = { error ->
+                    val foregroundConsumer = stateMachine.isForeground(perekId)
+                    val state = if (foregroundConsumer) {
+                        PerekReaderController.LoadState.Failed(error.message ?: LOAD_ERROR_FALLBACK)
+                    } else {
+                        PerekReaderController.LoadState.Idle
+                    }
+                    if (stateMachine.finish(perekId, token, state) && foregroundConsumer) {
+                        publish(perekId, state)
+                    }
+                },
+            )
+        }
     }
 
     /** Pipeline constants. */

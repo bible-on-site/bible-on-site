@@ -26,7 +26,7 @@ enum class DivineNameMaskOption {
 }
 
 /** One divine name's replacement choice plus its custom text when the choice is CUSTOM. */
-class NameReplacement(
+data class NameReplacement(
     /** The chosen replacement style. */
     val option: DivineNameMaskOption,
 
@@ -39,7 +39,7 @@ class NameReplacement(
  * אלהים hyphenated, יהוה as ה', אל as א-ל and שדי as-is even while the
  * master toggle is off, so preference reads never depend on the toggle.
  */
-class DivineNameMaskingOptions(
+data class DivineNameMaskingOptions(
     /** The master toggle — masking applies only when enabled. */
     val enabled: Boolean,
 
