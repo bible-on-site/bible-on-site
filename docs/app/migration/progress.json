@@ -864,11 +864,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
+			"status": "verified",
+			"note": "GraphQLSchemaContractIntegrationTest executes every Android GraphQL operation strictly against the live local API and SigningGateExchangeIntegrationTest proves the enforce-mode gate rejects unsigned requests with 401 while validating Android-signed ones; CI wiring for both is tracked in #4623. The packaging lane embeds the gitignored signing-key asset exactly when CI materializes it and evicts it when it disappears (APK-content evidence in the lane). DataContractsOfflineUiAutomatorTest renders parasha aliyot, masora units and real inline commentary in one uninterrupted airplane-mode session on an API 35 emulator (not a physical device), including the fully local materialization of the bundled notes payload; the bundled-database contract now covers the tanah_parasha_* tables and validates against the real shipped bytes.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4217",
 				"https://github.com/bible-on-site/bible-on-site/pull/4236",
-				"https://github.com/bible-on-site/bible-on-site/pull/4255"
+				"https://github.com/bible-on-site/bible-on-site/pull/4255",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/test/java/com/tanah/daily929/dev/network/GraphQLSchemaContractIntegrationTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/test/java/com/tanah/daily929/dev/network/SigningGateExchangeIntegrationTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/DataContractsOfflineUiAutomatorTest.kt"
 			],
 			"criteria": [
 				"data-contracts#AC-1",

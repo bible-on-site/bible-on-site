@@ -35,6 +35,11 @@ val sharedRawResources = rootProject.layout.projectDirectory.dir("../app/BibleOn
 // and the analytics edge's default-app initialization.
 val googleServicesJsonSource =
     rootProject.layout.projectDirectory.file("../app/BibleOnSite/Platforms/Android/google-services.json")
+// CI secret injection writes this gitignored file before packaging exactly as it does
+// for the MAUI raw-asset channel. Its deliberate absence is the unsigned development
+// lane, so the copy below must tolerate a missing source instead of failing the build.
+val apiSigningKeySource =
+    rootProject.layout.projectDirectory.file("../app/BibleOnSite/Resources/Raw/api-signing-key.txt")
 // The upgrade harness shares one application id and signing identity between
 // the MAUI donor artifact and this native target, which is what makes the
 // genuine in-place upgrade path exercisable. `-PupgradeHarness` shifts the
@@ -235,6 +240,17 @@ val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
     into(generatedAssetsDirectory)
 }
 
+// Unlike google-services.json the signing key is optional by contract: packaging it
+// when CI materialized the file, and passing through unsigned when it did not. The
+// exclusive destination lets Gradle remove a stale key when the source disappears.
+val apiSigningKeyAssetsDirectory = layout.buildDirectory.dir("generated/api-signing-key-assets")
+val copyApiSigningKeyAsset = tasks.register<Sync>("copyApiSigningKeyAsset") {
+    from(apiSigningKeySource.asFile.parent) {
+        include(apiSigningKeySource.asFile.name)
+    }
+    into(apiSigningKeyAssetsDirectory)
+}
+
 android {
     namespace = "com.tanah.daily929.dev"
     compileSdk = 37
@@ -354,6 +370,9 @@ androidComponents {
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyGoogleServicesAsset) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyApiSigningKeyAsset) { task ->
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyTaamimMappingAsset) { task ->
