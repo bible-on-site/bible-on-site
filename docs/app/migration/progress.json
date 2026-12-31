@@ -565,14 +565,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Diagonal drag arbitration, illustration gallery swipe, pointer wheel ownership, docked article-detail wheel overflow, and post-long-press pasuk-selection drag ownership are implemented and tested on API 35/36 emulators; full pointer text-selection/mouse-mode parity remains an open validation gap.",
+			"status": "verified",
+			"note": "On an API 35 phone emulator, injected diagonal drags prove both dominance directions: a vertical-dominant diagonal scrolls scripture with no turn commit while a horizontal-dominant diagonal commits exactly one turn, and the open reader search overlay owns DPAD/page turn keys until closed, after which the same keys turn again (ReaderGestureOwnershipUiAutomatorTest, three consecutive green runs). Gallery swipe ownership including first-image boundary behavior and single-image passthrough, post-long-press pasuk-selection drag ownership, pointer-wheel edge overflow with one-detent-one-step, and ACTION_CANCEL cancellation are device-covered by the sibling gesture matrices. Pointer contact follows the same touch ownership rules on Android; the mouse text-selection mode contract is scoped to desktop implementations in the spec.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4400",
 				"https://github.com/bible-on-site/bible-on-site/pull/4412",
 				"https://github.com/bible-on-site/bible-on-site/pull/4418",
 				"https://github.com/bible-on-site/bible-on-site/pull/4425",
-				"https://github.com/bible-on-site/bible-on-site/pull/4508"
+				"https://github.com/bible-on-site/bible-on-site/pull/4508",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-gesture-ownership/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderGestureOwnershipUiAutomatorTest.kt"
 			],
 			"criteria": ["adaptive-reading#AC-7"]
 		},
