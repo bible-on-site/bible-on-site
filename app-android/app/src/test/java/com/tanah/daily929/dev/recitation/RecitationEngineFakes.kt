@@ -13,7 +13,10 @@ internal class FakePlayer : RecitationPlayer {
     var onReady: () -> Unit = {}
     var onEnd: () -> Unit = {}
 
+    var opens = 0
+
     override fun open(file: File, onReady: () -> Unit, onEnd: () -> Unit, onError: () -> Unit) {
+        opens++
         opened = file
         this.onReady = onReady
         this.onEnd = onEnd
