@@ -322,6 +322,7 @@ public class NiqqudReadingTests : IDisposable
     [Theory]
     [InlineData(2, 5)]
     [InlineData(-1, 2)]
+    [InlineData(0, 0)]
     public void invalid_feature_ranges_fall_back_to_one_unstyled_slice(int start, int length)
     {
         var formatted = new FormattedString();
@@ -333,5 +334,45 @@ public class NiqqudReadingTests : IDisposable
         slices.Text.Spans.Should().HaveCount(1);
         slices.SourceSpanIndexes.Should().Equal(0);
         slices.Features.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void has_features_requires_a_nonempty_niqqud_range()
+    {
+        var plain = new FormattedString();
+        plain.Spans.Add(new Span { Text = "abc" });
+        var withoutRanges = new FormattedString();
+        withoutRanges.Spans.Add(new NiqqudSpan("abc", null));
+        var emptyRanges = new FormattedString();
+        emptyRanges.Spans.Add(new NiqqudSpan("abc", []));
+        var withRange = new FormattedString();
+        withRange.Spans.Add(new NiqqudSpan("abc", [new NiqqudRange(0, 1, NiqqudFeatures.ShevaNa)]));
+
+        NiqqudTextSlices.HasFeatures(plain).Should().BeFalse();
+        NiqqudTextSlices.HasFeatures(withoutRanges).Should().BeFalse();
+        NiqqudTextSlices.HasFeatures(emptyRanges).Should().BeFalse();
+        NiqqudTextSlices.HasFeatures(withRange).Should().BeTrue();
+    }
+
+    [Fact]
+    public void featureless_or_empty_niqqud_spans_fall_back_to_one_unstyled_slice()
+    {
+        foreach (var span in new Span[]
+        {
+            new Span(),
+            new NiqqudSpan("abc", null),
+            new NiqqudSpan("abc", []),
+            new NiqqudSpan("", [new NiqqudRange(0, 1, NiqqudFeatures.ShevaNa)]),
+        })
+        {
+            var formatted = new FormattedString();
+            formatted.Spans.Add(span);
+
+            var slices = NiqqudTextSlices.Create(formatted);
+
+            slices.Text.ToString().Should().Be(span.Text ?? string.Empty);
+            slices.Text.Spans.Should().HaveCount(span.Text?.Length > 0 ? 1 : 0);
+            slices.Features.Should().BeEmpty();
+        }
     }
 }
