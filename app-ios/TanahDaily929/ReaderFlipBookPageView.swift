@@ -119,7 +119,10 @@ struct ReaderFlipBookPageView: View {
             }
             .onChange(of: recitationScrollTarget) { target in
                 guard canTrackVisiblePasuk, let target else { return }
-                DispatchQueue.main.async { proxy.scrollTo(target, anchor: .center) }
+                DispatchQueue.main.async {
+                    guard canTrackVisiblePasuk, recitationScrollTarget == target else { return }
+                    proxy.scrollTo(target, anchor: .center)
+                }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { selectionBar }
