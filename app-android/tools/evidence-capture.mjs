@@ -28,8 +28,8 @@ import { setTimeout as delay } from "node:timers/promises";
 export const DEFAULT_PACKAGE = "com.tanah.daily929.dev.internal";
 export const DEFAULT_ACTIVITY = "com.tanah.daily929.dev.MainActivity";
 
-// Ordered capture plan. Each surface relaunches cold, optionally dismisses the
-// cold-start picker, taps forward through `steps` (automation ids, scrolling up
+// Ordered capture plan. Each surface relaunches cold, dismisses any cold-start
+// picker, taps forward through `steps` (automation ids, scrolling up
 // to `scrolls` times while the target is below the fold), waits for `marker`,
 // then captures.
 export const SURFACE_PLAN = Object.freeze([
