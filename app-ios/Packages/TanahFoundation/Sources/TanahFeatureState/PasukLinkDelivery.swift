@@ -16,6 +16,7 @@ public struct ReaderPasukLinkDelivery: Equatable, Sendable {
     public private(set) var observedAnchor: Int?
     private var observationVersion = 0
     private var scrollIssuedObservationVersion = 0
+    private var userInterrupted = false
 
     public init(command: PasukLinkCommand) {
         self.command = command
@@ -35,8 +36,14 @@ public struct ReaderPasukLinkDelivery: Equatable, Sendable {
         scrollIssuedObservationVersion = observationVersion
     }
 
+    public mutating func interruptForUserScroll() -> Bool {
+        userInterrupted = true
+        return confirmed
+    }
+
     public mutating func verification() -> ReaderPasukLinkDeliveryVerification {
         if confirmed { return .confirmed }
+        if userInterrupted { return .completeUnconfirmed }
         if observationVersion != scrollIssuedObservationVersion {
             scrollIssuedObservationVersion = observationVersion
             return .waitingForScrollToSettle

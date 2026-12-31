@@ -95,6 +95,11 @@ struct ReaderFlipBookPageView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .coordinateSpace(name: "ReaderPasukScroll")
+            .simultaneousGesture(
+                DragGesture().onChanged { _ in
+                    interruptPasukLinkDeliveryForUserScroll()
+                }
+            )
             .onPreferenceChange(ReaderPasukFramePreferenceKey.self) { frames in
                 guard isVisible else { return }
                 let currentPasuk = ReaderScrollAnchorPolicy.calendarAnchor(frames: frames)

@@ -39,6 +39,13 @@ extension ReaderFlipBookPageView {
         return true
     }
 
+    func interruptPasukLinkDeliveryForUserScroll() {
+        guard var delivery = pasukLinkDelivery else { return }
+        let confirmed = delivery.interruptForUserScroll()
+        pasukLinkDelivery = delivery
+        completePasukLinkDelivery(delivery, confirmed: confirmed)
+    }
+
     private func issuePasukLinkScroll(proxy: ScrollViewProxy, sequence: Int) {
         guard var delivery = pasukLinkDelivery, delivery.command.sequence == sequence else { return }
         delivery.markScrollIssued()

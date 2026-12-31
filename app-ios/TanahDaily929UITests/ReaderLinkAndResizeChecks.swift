@@ -88,9 +88,8 @@ extension TanahDaily929UITests {
         let app = launchIsolatedApp(initialURL: url)
         let reader = app.descendants(matching: .any).matching(identifier: "ReaderPrimaryPane").firstMatch
         assertPasukAtReadingEdge(19, reader: reader)
-        let firstPasuk = reader.staticTexts["ReaderFirstPasuk"].firstMatch
 
-        for _ in 0..<8 where !firstPasuk.isHittable {
+        for _ in 0..<8 where pasukAtReadingEdge(reader: reader) != 1 {
             app.swipeDown(velocity: .fast)
         }
         let scrolledToTop = NSPredicate { _, _ in self.pasukAtReadingEdge(reader: reader) == 1 }
