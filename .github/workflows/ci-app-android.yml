@@ -51,3 +51,137 @@ jobs:
       - name: Run unit tests, Android lint, and assemble the debug scaffold
         working-directory: app-android
         run: ./gradlew --no-daemon test lintDebug assembleDebug
+
+  # #4623: the GraphQL documents the Android client executes and the signing
+  # exchange with the production-shape access gate are validated against live
+  # local API instances, so schema or gate drift fails on the pull request that
+  # causes it instead of surfacing in a later android lane.
+  live_api_integration:
+    name: Live API integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUSTC_WRAPPER: sccache
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: "temurin"
+          java-version: "25"
+          verify-signature: true
+          cache: gradle
+          cache-dependency-path: |
+            app-android/gradle/libs.versions.toml
+            app-android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Make Android SDK packages writable by the runner
+        run: |
+          sdk_owner="$(id -u):$(id -g)"
+          sudo chown "$sdk_owner" "$ANDROID_HOME"
+          for component in platforms build-tools licenses; do
+            if [ -e "$ANDROID_HOME/$component" ]; then
+              sudo chown -R "$sdk_owner" "$ANDROID_HOME/$component"
+            fi
+          done
+
+      - name: Install Android SDK compile inputs
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          "$sdkmanager" --licenses >/dev/null < <(printf 'y\n%.0s' {1..100})
+          "$sdkmanager" --install --channel=0 "platforms;android-37.1" "build-tools;36.0.0"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: taiki-e/install-action@v2
+        with:
+          # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
+          tool: cargo-make@0.37.24
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+          workspaces: |
+            web/api
+            data
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Install and start MySQL
+        uses: shogo82148/actions-setup-mysql@v1
+        with:
+          mysql-version: "8.4"
+          root-password: test_123
+          distribution: "mysql"
+          auto-start: true
+
+      - name: Populate the MySQL test database
+        working-directory: data
+        run: cargo make mysql-populate-test
+
+      # Build once up front so the two background `cargo run` launches never
+      # serialize on the cargo build lock mid-flight.
+      - name: Build the API
+        working-directory: web/api
+        run: cargo build
+
+      # cargo-make's [env] table fixes PORT=3003, so the enforce instance
+      # cannot ride the make task; both instances launch through cargo run with
+      # explicit environments instead. PROFILE=test loads web/api/.test.env.
+      - name: Start the observe-mode API on 3003
+        background: true
+        working-directory: web/api
+        env:
+          PROFILE: test
+        run: cargo run
+
+      - name: Start the enforce-mode signing gate on 3004
+        background: true
+        working-directory: web/api
+        env:
+          PROFILE: test
+          PORT: 3004
+          API_REQUIRE_SIGNATURE: enforce
+          API_SIGNING_KEYS: lane-key-1:lane-secret
+        run: cargo run
+
+      # The suites assert behavior themselves; this gate only holds the tests
+      # until both servers finish warming. /health/ready tracks the search
+      # index the search operations query, so probing liveness alone could
+      # still race it. In enforce mode a missing or invalid key set fails
+      # startup, so a listening 3004 already implies a configured gate.
+      - name: Wait for both APIs to become ready
+        run: |
+          for port in 3003 3004; do
+            ready=""
+            for attempt in $(seq 1 60); do
+              if curl -fsS -o /dev/null "http://127.0.0.1:${port}/health/ready"; then
+                ready=yes
+                break
+              fi
+              sleep 2
+            done
+            if [ -z "$ready" ]; then
+              echo "API on port ${port} never became ready" >&2
+              exit 1
+            fi
+          done
+
+      # ANDROID_LIVE_API_INTEGRATION_REQUIRED turns the suites' local-dev skip
+      # into a hard failure: a broken bootstrap must never pass this lane green.
+      - name: Run the live-API integration suites
+        working-directory: app-android
+        env:
+          ANDROID_LIVE_API_INTEGRATION_REQUIRED: "true"
+        run: >-
+          ./gradlew --no-daemon testDebugUnitTest
+          --tests 'com.tanah.daily929.dev.network.GraphQLSchemaContractIntegrationTest'
+          --tests 'com.tanah.daily929.dev.network.SigningGateExchangeIntegrationTest'
