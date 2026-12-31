@@ -1096,8 +1096,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Local daily-perek reminders: the rolling study-day window is armed offline and restored after reboot, a tapped notification opens its perek from a killed process, and blocked or revoked permission keeps the switch off or the stored preference. Covered by unit tests, API 35 emulator UI tests and emulator checks.",
+			"status": "verified",
+			"note": "On an API 35 emulator the host-driven harness arms exactly 48 reminders in airplane mode and validates each record against the bundled schedule (10:00 device-local, study day/perek, tzeit expiry); a real reboot restores the same window before app launch; a shade tap after SIGKILL opens דברים א in a new process; OS denial leaves the opt-in unsaved and opens notification settings; revoke/force-stop invalidates alarms without erasing intent and re-grant restores the exact window.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-notifications-verification/app-android/tools/daily-reminder-verification.mjs",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-notifications-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/DailyReminderUiAutomatorTest.kt"
+			],
 			"criteria": [
 				"notifications#AC-1",
 				"notifications#AC-2",
