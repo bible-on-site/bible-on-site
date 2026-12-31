@@ -14,8 +14,14 @@
 # introduced vulnerabilities.
 #
 # Languages mirror the previous default setup: actions, csharp, javascript-typescript
-# (covers both JS and TS), and python. All use build-mode `none` (buildless analysis),
+# (covers both JS and TS), and python — plus rust, which covers the production
+# GraphQL API (web/api) and the data pipeline. Rust scanning went GA in October
+# 2025 with buildless support. All use build-mode `none` (buildless analysis),
 # matching default setup and avoiding a heavy MAUI/.NET build in CI.
+# Kotlin (app-android) and Swift (app-ios) are validation-only rewrite scaffolds,
+# not delivered content, and both require a real build (Gradle / xcodebuild on
+# macOS) since buildless extraction does not cover them — the scan cost is not
+# justified until a scaffold becomes delivery-tracked.
 # ====================================================================================
 name: CodeQL
 
@@ -71,7 +77,7 @@ jobs:
         # `scan` only decides whether it analyzes or reports empty.
         run: >-
           node -e 'const wanted = new Set(JSON.parse(process.env.LANGUAGES));
-          const include = ["actions", "csharp", "javascript-typescript", "python"]
+          const include = ["actions", "csharp", "javascript-typescript", "python", "rust"]
           .map((language) => ({ language, "build-mode": "none",
           scan: wanted.has(language) }));
           console.log(`matrix=${JSON.stringify(include)}`);'
@@ -96,7 +102,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ github.event_name == 'pull_request' && fromJSON(needs.detect.outputs.matrix) || fromJSON('[{"language":"actions","build-mode":"none","scan":true},{"language":"csharp","build-mode":"none","scan":true},{"language":"javascript-typescript","build-mode":"none","scan":true},{"language":"python","build-mode":"none","scan":true}]') }}
+        include: ${{ github.event_name == 'pull_request' && fromJSON(needs.detect.outputs.matrix) || fromJSON('[{"language":"actions","build-mode":"none","scan":true},{"language":"csharp","build-mode":"none","scan":true},{"language":"javascript-typescript","build-mode":"none","scan":true},{"language":"python","build-mode":"none","scan":true},{"language":"rust","build-mode":"none","scan":true}]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

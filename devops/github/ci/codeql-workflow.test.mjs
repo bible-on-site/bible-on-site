@@ -51,13 +51,14 @@ test("pull requests scan only the languages the router resolves (#3795)", () => 
 		/github\.event_name == 'pull_request' && fromJSON\(needs\.detect\.outputs\.matrix\)/,
 		"PRs use the router-scoped matrix",
 	);
-	// Non-PR events keep the full four-language fallback inside the same
+	// Non-PR events keep the full five-language fallback inside the same
 	// expression — all of them scanning for real.
 	for (const language of [
 		"actions",
 		"csharp",
 		"javascript-typescript",
 		"python",
+		"rust",
 	])
 		assert.ok(
 			include.includes(`"language":"${language}","build-mode":"none","scan":true`),
@@ -75,6 +76,7 @@ test("out-of-scope PR languages still report a result to code scanning (#3795)",
 		"csharp",
 		"javascript-typescript",
 		"python",
+		"rust",
 	])
 		assert.ok(
 			scope.run.includes(`"${language}"`),
