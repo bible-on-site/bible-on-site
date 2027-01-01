@@ -6,7 +6,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import com.tanah.daily929.dev.reader.ui.PerekReaderController
+import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 import com.tanah.daily929.dev.search.ui.SearchAutomation
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
@@ -92,6 +94,37 @@ class TransientRecreationUiAutomatorTest {
         assertTrue(harness.waitForResource(ID_READER_SURFACE))
     }
 
+    /** The deep-reading overlay reopens on the same logical pasuk after recreation. */
+    @Test
+    fun focusedPasukSurvivesActivityRecreation() {
+        harness.assumeProductShellLane()
+        harness.launchReader()
+        val surface = checkNotNull(instrumentation.awaitReaderSurface(ADAPTIVE_CONTENT_TIMEOUT_MS))
+        instrumentation.runOnMainSync {
+            val load = surface.controller.loads.loadState(surface.displayedPerekId)
+            val pasuk = (load as PerekReaderController.LoadState.Loaded).payload.pesukim.first()
+            surface.perushimChrome.focusedPasuk.open(pasuk, playPreview = false)
+        }
+        assertTrue("focused pasuk did not open", harness.waitForResource(FOCUSED_PASUK))
+        val focusedBefore = focusedPasukNum(surface)
+        assertTrue("focused pasuk number was not published before recreation", focusedBefore > 0)
+
+        recreate()
+
+        assertTrue(
+            "focused pasuk did not survive recreation",
+            harness.waitForResource(FOCUSED_PASUK, ADAPTIVE_CONTENT_TIMEOUT_MS),
+        )
+        // Compose can move the AndroidView through a transient native host while the
+        // restored layout settles; read the surface attached after the UI wait.
+        val restoredSurface = checkNotNull(instrumentation.awaitReaderSurface(ADAPTIVE_CONTENT_TIMEOUT_MS))
+        assertEquals(
+            "focused pasuk moved to a different pasuk across recreation",
+            focusedBefore,
+            focusedPasukNum(restoredSurface),
+        )
+    }
+
     /** The foreground reader menu keeps horizontal keys and closes without popping the reader. */
     @Test
     fun escapeClosesReaderMenuAndLeavesChapterUnchanged() {
@@ -145,6 +178,15 @@ class TransientRecreationUiAutomatorTest {
         assertTrue("the first Escape closed the focused pasuk", harness.waitForResource(FOCUSED_PASUK))
         assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))
         assertTrue(harness.waitUntilGone(FOCUSED_PASUK))
+    }
+
+    /** Reads the overlay's logical pasuk identity on the UI thread. */
+    private fun focusedPasukNum(surface: PerekReaderSurface): Int {
+        val pasukNum = AtomicInteger()
+        instrumentation.runOnMainSync {
+            pasukNum.set(surface.perushimChrome.focusedPasuk.overlay.focusedPasukNum)
+        }
+        return pasukNum.get()
     }
 
     private fun recreate() {

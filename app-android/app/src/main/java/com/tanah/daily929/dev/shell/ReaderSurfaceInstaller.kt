@@ -121,6 +121,7 @@ internal class ReaderSurfaceInstaller(
             ?.takeIf { it.pasukNumber == resolution.pasukNumber }
         state.pendingSearchReaderPerushLanding = null
         val interaction = state.readerInteractionRestore
+        state.readerInteractionRestore = null
         restoreInteraction(surface, interaction)
         if (searchPerushLanding != null) {
             // Global-search commentary hits carry their exact note identity, but the

@@ -10,7 +10,8 @@ internal fun PerekReaderSurface.interactionSnapshot(): ReaderInteractionRestore 
         sheetOpen = sheetOpen,
         sheetQuery = sheetQuery,
         sheetScrollY = sheetScrollY,
-        focusedPasukNum = perushimChrome.focusedPasuk.overlay.focusedPasukNum.takeIf { it > 0 },
+        focusedPasukNum = perushimChrome.focusedPasuk.overlay.focusedPasukNum.takeIf { it > 0 }
+            ?: pendingFocusedPasuk,
         checkedPerushim = perushimFeature.currentSnapshot.checkedPerushim.toList(),
         selectedPasukNums = controller.selectedPasukNums.toList(),
         menuOpen = menuOverlayFrame.isVisible,
