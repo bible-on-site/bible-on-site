@@ -580,6 +580,9 @@ const APP_ANDROID_CI_PATHS = [
 	"data/sqlite/perushim_catalog_structure.sql",
 	"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
 	"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
+	// The production bundle metadata verifier gates the native AAB exactly as
+	// it gates the MAUI one; editing the shared contract must revalidate both.
+	"app/devops/verify_android_dex_metadata.py",
 	// #4623: the lane executes every GraphQL document the Android client issues
 	// against a live API instance. Schema or signing-gate drift originates in
 	// the API crate, so its changes must revalidate the client contract —

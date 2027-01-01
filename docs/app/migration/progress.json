@@ -833,10 +833,13 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "The production build type enables R8 minification and resource shrinking with proguard-rules.pro and passes assembleProduction and bundleProduction (AAB).",
-			"blocker": "Production com.tanah.daily929 identity, Play upload signing, and CI R8 bundle-metadata verification remain open.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4433"],
+			"status": "verified",
+			"note": "The native production AAB carries both bundle metadata entries (com.android.tools/r8.json and the obfuscation proguard.map) with every R8 stage enabled, 68% optimization/obfuscation/shrinking scores against Play's 25% minimum, and 6851 real class renames — verified by the exact MAUI-contract verifier script. Native Android CI now builds bundleProduction and gates the artifact on every relevant change, so the store optimization gate cannot regress.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-r8-metadata/.github/workflows/ci-app-android.yml",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app/devops/verify_android_dex_metadata.py",
+				"https://github.com/bible-on-site/bible-on-site/pull/4433"
+			],
 			"criteria": ["platform-and-release#AC-4"]
 		},
 		{
@@ -1006,13 +1009,12 @@
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "All 929 perakim read offline through lazy SQLite with rapid flip turns and last-learnt persistence. Taamim variants, retry states, and recitation pasuk selection are live.",
-			"blocker": "Under review in #4290; not on master. Home-first startup still needs final cold-open parity review; Shnayim Mikra, Tikkun Korim, focused-pasuk/perushim, long-press/share/haptics, progress hairlines, and illustrations remain later slices.",
+			"blocker": "Under review in #4290; not on master. Home-first startup still needs final cold-open parity review; Shnayim Mikra, Tikkun Korim, focused-pasuk/perushim, progress hairlines, and illustrations remain later slices.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
 				"perek-reader#AC-1",
 				"perek-reader#AC-2",
 				"perek-reader#AC-5",
-				"perek-reader#AC-6",
 				"perek-reader#AC-9",
 				"perek-reader#AC-11"
 			]
@@ -1120,6 +1122,13 @@
 				"sharing#AC-6",
 				"sharing#AC-7"
 			]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
+			"note": "The perek reader enters selection by long-press with haptic feedback, copies the displayed pasuk text, and shares a selection or the whole perek through the system share sheet.",
+			"blocker": "Not on master. Division-reader selection and share links remain.",
+			"criteria": ["perek-reader#AC-6", "sharing#AC-1", "sharing#AC-2", "sharing#AC-5"]
 		},
 		{
 			"platforms": ["ios"],

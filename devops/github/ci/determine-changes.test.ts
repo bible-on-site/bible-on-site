@@ -370,6 +370,7 @@ describe("detectChanges", () => {
 		for (const file of [
 			".github/workflows/ci.yml",
 			"devops/github/ci/determine-changes.ts",
+			"app/devops/verify_android_dex_metadata.py",
 		])
 			assert.equal(isAppAndroidCiChange([file]), true, file);
 		for (const file of [
