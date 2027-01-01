@@ -27,16 +27,17 @@ struct TiqqunReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("tiqqunView") private var display = TiqqunDisplay.scroll
+    @AppStorage("tiqqunView") var display = TiqqunDisplay.scroll
     @AppStorage("tiqqunCasing") private var casing = TiqqunCasing.rollers
-    @State private var columns: [TorahScrollColumn]?
+    @State var columns: [TorahScrollColumn]?
     @State private var loadFailed = false
     @State private var openColumn = 0
     @State private var requestedColumn: Int?
     @State private var startRequests = 0
     @State private var openedAtStart = false
-    @State private var tracker = TiqqunScrollTracker()
-    @State private var heldPlace: TiqqunRowPlace?
+    @State var tracker = TiqqunScrollTracker()
+    @State var heldPlace: TiqqunRowPlace?
+    @State var peekedRow: TiqqunPeekedRow?
 
     private var ink: TiqqunInk { .ink(contrast: contrast) }
     private var motionReduced: Bool { reduceMotion || ReaderMotionUITestOverride.isEnabled }
@@ -47,6 +48,7 @@ struct TiqqunReaderView: View {
             set: { newValue in
                 guard newValue != display else { return }
                 holdPlace()
+                peekedRow = nil
                 display = newValue
             }
         )
@@ -235,15 +237,6 @@ extension TiqqunReaderView {
         .accessibilityHidden(true)
     }
 
-    private func holdPlace() {
-        guard let metrics = tracker.rowMetrics, metrics.rowHeight > 0 else {
-            heldPlace = nil
-            return
-        }
-        heldPlace = TiqqunRowContinuity.capture(
-            metrics: metrics, columnIndex: tracker.columnIndex, rowCount: TorahScrollLayout.rowsPerColumn)
-    }
-
     private func restoreHeldPlace(columns: [TorahScrollColumn], proxy: ScrollViewProxy) {
         guard let place = heldPlace else { return }
         if columns.indices.contains(place.columnIndex) {
@@ -331,12 +324,22 @@ extension TiqqunReaderView {
 
     private func columnView(_ column: TorahScrollColumn, letterSize: CGFloat) -> some View {
         let accessibilitySide: TiqqunSide = display == .scroll ? .written : .pointed
+        let peekedRowIndex: Int? =
+            display == .scroll && peekedRow?.columnNumber == column.number ? peekedRow?.rowIndex : nil
+        let rowPress: ((Int) -> Void)? =
+            display == .both
+            ? nil
+            : { rowIndex in
+                self.pressRow(columnNumber: column.number, rowIndex: rowIndex)
+            }
         return HStack(alignment: .top, spacing: letterSize * 1.6) {
             ForEach(display.sides, id: \.self) { side in
                 TiqqunColumnSideView(
                     column: column, side: side, letterSize: letterSize, ink: ink,
                     preferences: viewModel.preferencesSnapshot,
-                    exposesAccessibilityRows: side == accessibilitySide)
+                    exposesAccessibilityRows: side == accessibilitySide,
+                    peekedRow: peekedRowIndex,
+                    onRowPress: rowPress)
             }
         }
         .background(
