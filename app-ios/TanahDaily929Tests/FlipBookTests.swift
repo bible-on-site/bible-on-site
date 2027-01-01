@@ -4,6 +4,8 @@ import TanahFeatureState
 import UIKit
 import XCTest
 
+@testable import TanahDaily929
+
 final class FlipBookTests: XCTestCase {
     func testScrollAnchorUsesThePasukIntersectingTheTopReadingEdge() {
         let frames = [
@@ -108,5 +110,33 @@ final class FlipBookTests: XCTestCase {
                 widthClass: .regular, usesAccessibilityLayout: true,
                 availableWidth: minimum + 1, scaledMinimumWidth: minimum)
         )
+    }
+
+    func testTiqqunRowCaptureTreatsAnExactBoundaryAsThatRow() {
+        let metrics = TiqqunRowMetrics(rowZeroY: -31.0 * 28.0, rowHeight: 28)
+
+        let place = TiqqunRowContinuity.capture(metrics: metrics, columnIndex: 1, rowCount: 42)
+
+        XCTAssertEqual(place.columnIndex, 1)
+        XCTAssertEqual(place.rowIndex, 31)
+        XCTAssertEqual(place.viewportOffset, 0, accuracy: 0.0001)
+    }
+
+    func testTiqqunRowCaptureKeepsTheFirstWholeRowAtItsExactViewportOffset() {
+        let metrics = TiqqunRowMetrics(rowZeroY: -18.4, rowHeight: 28)
+
+        let place = TiqqunRowContinuity.capture(metrics: metrics, columnIndex: 1, rowCount: 42)
+
+        XCTAssertEqual(place.rowIndex, 1)
+        XCTAssertEqual(place.viewportOffset, 9.6, accuracy: 0.0001)
+    }
+
+    func testTiqqunHeldPlaceMarkerRestoresTheSameViewportOffset() {
+        let place = TiqqunRowPlace(columnIndex: 1, rowIndex: 1, viewportOffset: 9.6)
+
+        let height = TiqqunRowContinuity.markerHeight(
+            place: place, letterSize: 16, casingTopHeight: 10, upperMargin: 2.2, rowHeight: 1.55)
+
+        XCTAssertEqual(height, 60.4, accuracy: 0.0001)
     }
 }

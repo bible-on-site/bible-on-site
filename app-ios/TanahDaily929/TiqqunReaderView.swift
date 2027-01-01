@@ -1,31 +1,6 @@
 import SwiftUI
 import TanahFeatureState
 
-private enum TiqqunDisplay: String, CaseIterable, Identifiable {
-    case scroll
-    case both
-    case pointed
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .scroll: return "ספר תורה"
-        case .both: return "זה מול זה"
-        case .pointed: return "ניקוד וטעמים"
-        }
-    }
-
-    /// The vocalized side comes first, on the right.
-    var sides: [TiqqunSide] {
-        switch self {
-        case .scroll: return [.written]
-        case .both: return [.pointed, .written]
-        case .pointed: return [.pointed]
-        }
-    }
-}
-
 private struct TiqqunColumnPositionKey: PreferenceKey {
     static let defaultValue: [Int: CGFloat] = [:]
 
@@ -44,6 +19,8 @@ struct TiqqunReaderView: View {
     private static let upperMargin: CGFloat = 2.2
     private static let lowerMargin: CGFloat = 3
     private static let startMarkerID = "TiqqunParashaStart"
+    private static let heldPlaceMarkerID = "TiqqunHeldPlace"
+    private static let verticalScrollSpace = "TiqqunVerticalScrollSpace"
 
     let unit: ReadingUnit
     @ObservedObject var viewModel: ShellViewModel
@@ -58,8 +35,33 @@ struct TiqqunReaderView: View {
     @State private var requestedColumn: Int?
     @State private var startRequests = 0
     @State private var openedAtStart = false
+    @State private var tracker = TiqqunScrollTracker()
+    @State private var heldPlace: TiqqunRowPlace?
 
     private var ink: TiqqunInk { .ink(contrast: contrast) }
+    private var motionReduced: Bool { reduceMotion || ReaderMotionUITestOverride.isEnabled }
+
+    private var displaySelection: Binding<TiqqunDisplay> {
+        Binding(
+            get: { display },
+            set: { newValue in
+                guard newValue != display else { return }
+                holdPlace()
+                display = newValue
+            }
+        )
+    }
+
+    private var casingSelection: Binding<TiqqunCasing> {
+        Binding(
+            get: { casing },
+            set: { newValue in
+                guard newValue != casing else { return }
+                holdPlace()
+                casing = newValue
+            }
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -92,12 +94,12 @@ struct TiqqunReaderView: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("TiqqunClose")
             }
-            Picker("תצוגה", selection: $display) {
+            Picker("תצוגה", selection: displaySelection) {
                 ForEach(TiqqunDisplay.allCases) { Text($0.label).tag($0) }
             }
             .accessibilityIdentifier("TiqqunDisplayPicker")
             HStack(spacing: 16) {
-                Picker("מראה הספר", selection: $casing) {
+                Picker("מראה הספר", selection: casingSelection) {
                     ForEach(TiqqunCasing.allCases) { Text($0.label).tag($0) }
                 }
                 .accessibilityIdentifier("TiqqunCasingPicker")
@@ -129,35 +131,42 @@ struct TiqqunReaderView: View {
         }
         .frame(maxWidth: .infinity)
     }
+}
 
-    // MARK: - The Sefer Torah
+// MARK: - The Sefer Torah
 
+extension TiqqunReaderView {
     private func stage(_ columns: [TorahScrollColumn], width: CGFloat) -> some View {
         let isCompact = width < Self.compactWidth
         let letterSize = letterSize(width: width, isCompact: isCompact)
         let height = parchmentHeight(letterSize: letterSize)
         return ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                HStack(alignment: .top, spacing: 0) {
-                    roller(columns, step: -1, isCompact: isCompact, height: height)
-                    parchment(columns, letterSize: letterSize)
-                        .frame(height: height)
-                        .background(alignment: .top) { startMarker(columns, letterSize: letterSize) }
-                        .padding(.top, casing.topHeight(isCompact: isCompact))
-                    roller(columns, step: 1, isCompact: isCompact, height: height)
-                }
-                .padding(.horizontal, isCompact ? 1 : 12)
-                .padding(.vertical, 6)
+                verticalScrollContent(
+                    columns, isCompact: isCompact, letterSize: letterSize, height: height)
             }
             .onAppear {
                 guard !openedAtStart else { return }
                 openedAtStart = true
                 startRequests += 1
             }
+            .coordinateSpace(name: Self.verticalScrollSpace)
+            .onPreferenceChange(TiqqunRowMetricsKey.self) { metrics in
+                tracker.rowMetrics = metrics
+            }
+            .onChange(of: display) { _ in
+                restoreHeldPlace(columns: columns, proxy: proxy)
+            }
+            .onChange(of: casing) { _ in
+                restoreHeldPlace(columns: columns, proxy: proxy)
+            }
+            .accessibilityIdentifier("TiqqunVerticalScroll")
             .onChange(of: startRequests) { _ in
                 requestedColumn = columns.first?.number
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.5)) {
-                    proxy.scrollTo(Self.startMarkerID, anchor: .top)
+                DispatchQueue.main.async {
+                    withAnimation(motionReduced ? nil : .easeInOut(duration: 0.5)) {
+                        proxy.scrollTo(Self.startMarkerID, anchor: .top)
+                    }
                 }
             }
         }
@@ -169,6 +178,33 @@ struct TiqqunReaderView: View {
                 ],
                 center: .center, startRadius: 0, endRadius: max(width, 1))
         )
+    }
+
+    private func verticalScrollContent(
+        _ columns: [TorahScrollColumn], isCompact: Bool, letterSize: CGFloat, height: CGFloat
+    ) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            roller(columns, step: -1, isCompact: isCompact, height: height)
+            parchmentWithStartMarker(columns, letterSize: letterSize, isCompact: isCompact, height: height)
+            roller(columns, step: 1, isCompact: isCompact, height: height)
+        }
+        .background(alignment: .top) {
+            if let heldPlace {
+                heldPlaceMarker(
+                    heldPlace, letterSize: letterSize, casingTopHeight: casing.topHeight(isCompact: isCompact))
+            }
+        }
+        .padding(.horizontal, isCompact ? 1 : 12)
+        .padding(.vertical, 6)
+    }
+
+    private func parchmentWithStartMarker(
+        _ columns: [TorahScrollColumn], letterSize: CGFloat, isCompact: Bool, height: CGFloat
+    ) -> some View {
+        parchment(columns, letterSize: letterSize)
+            .frame(height: height)
+            .background(alignment: .top) { startMarker(columns, letterSize: letterSize) }
+            .padding(.top, casing.topHeight(isCompact: isCompact))
     }
 
     private func parchmentHeight(letterSize: CGFloat) -> CGFloat {
@@ -185,6 +221,38 @@ struct TiqqunReaderView: View {
             Color.clear.frame(height: 1).id(Self.startMarkerID)
         }
         .accessibilityHidden(true)
+    }
+
+    /// Marks where the held row must stand after its view or casing changes.
+    private func heldPlaceMarker(_ place: TiqqunRowPlace, letterSize: CGFloat, casingTopHeight: CGFloat) -> some View {
+        let height = TiqqunRowContinuity.markerHeight(
+            place: place, letterSize: letterSize, casingTopHeight: casingTopHeight,
+            upperMargin: Self.upperMargin, rowHeight: TiqqunColumnSideView.rowHeight)
+        return VStack(spacing: 0) {
+            Color.clear.frame(height: height)
+            Color.clear.frame(height: 1).id(Self.heldPlaceMarkerID)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func holdPlace() {
+        guard let metrics = tracker.rowMetrics, metrics.rowHeight > 0 else {
+            heldPlace = nil
+            return
+        }
+        heldPlace = TiqqunRowContinuity.capture(
+            metrics: metrics, columnIndex: tracker.columnIndex, rowCount: TorahScrollLayout.rowsPerColumn)
+    }
+
+    private func restoreHeldPlace(columns: [TorahScrollColumn], proxy: ScrollViewProxy) {
+        guard let place = heldPlace else { return }
+        if columns.indices.contains(place.columnIndex) {
+            requestedColumn = columns[place.columnIndex].number
+        }
+        // The new view's row height is final after its first layout pass.
+        DispatchQueue.main.async {
+            proxy.scrollTo(Self.heldPlaceMarkerID, anchor: .top)
+        }
     }
 
     private func letterSize(width: CGFloat, isCompact: Bool) -> CGFloat {
@@ -227,18 +295,23 @@ struct TiqqunReaderView: View {
                 }
                 .onChange(of: requestedColumn) { number in
                     guard let number else { return }
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.5)) {
-                        proxy.scrollTo(number, anchor: .center)
+                    // Lazy columns register their scroll anchors in the first layout pass.
+                    DispatchQueue.main.async {
+                        withAnimation(motionReduced ? nil : .easeInOut(duration: 0.5)) {
+                            proxy.scrollTo(number, anchor: .center)
+                        }
+                        requestedColumn = nil
                     }
-                    requestedColumn = nil
                 }
             }
             .coordinateSpace(name: Self.parchmentSpace)
             .onPreferenceChange(TiqqunColumnPositionKey.self) { centers in
                 let middle = geometry.size.width / 2
                 guard let nearest = centers.min(by: { abs($0.value - middle) < abs($1.value - middle) }),
-                    let index = columns.firstIndex(where: { $0.number == nearest.key }), index != openColumn
+                    let index = columns.firstIndex(where: { $0.number == nearest.key })
                 else { return }
+                tracker.columnIndex = index
+                guard index != openColumn else { return }
                 openColumn = index
             }
         }
@@ -257,18 +330,27 @@ struct TiqqunReaderView: View {
     }
 
     private func columnView(_ column: TorahScrollColumn, letterSize: CGFloat) -> some View {
-        HStack(alignment: .top, spacing: letterSize * 1.6) {
+        let accessibilitySide: TiqqunSide = display == .scroll ? .written : .pointed
+        return HStack(alignment: .top, spacing: letterSize * 1.6) {
             ForEach(display.sides, id: \.self) { side in
                 TiqqunColumnSideView(
                     column: column, side: side, letterSize: letterSize, ink: ink,
-                    preferences: viewModel.preferencesSnapshot)
+                    preferences: viewModel.preferencesSnapshot,
+                    exposesAccessibilityRows: side == accessibilitySide)
             }
         }
         .background(
             GeometryReader { geometry in
-                Color.clear.preference(
-                    key: TiqqunColumnPositionKey.self,
-                    value: [column.number: geometry.frame(in: .named(Self.parchmentSpace)).midX])
+                Color.clear
+                    .preference(
+                        key: TiqqunColumnPositionKey.self,
+                        value: [column.number: geometry.frame(in: .named(Self.parchmentSpace)).midX]
+                    )
+                    .preference(
+                        key: TiqqunRowMetricsKey.self,
+                        value: TiqqunRowMetrics(
+                            rowZeroY: geometry.frame(in: .named(Self.verticalScrollSpace)).minY,
+                            rowHeight: letterSize * TiqqunColumnSideView.rowHeight))
             }
         )
         .overlay(alignment: .trailing) {

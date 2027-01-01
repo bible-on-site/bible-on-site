@@ -1,6 +1,86 @@
 import SwiftUI
 import TanahFeatureState
 
+enum TiqqunDisplay: String, CaseIterable, Identifiable {
+    case scroll
+    case both
+    case pointed
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .scroll: return "ספר תורה"
+        case .both: return "זה מול זה"
+        case .pointed: return "ניקוד וטעמים"
+        }
+    }
+
+    /// The vocalized side comes first, on the right.
+    var sides: [TiqqunSide] {
+        switch self {
+        case .scroll: return [.written]
+        case .both: return [.pointed, .written]
+        case .pointed: return [.pointed]
+        }
+    }
+}
+
+struct TiqqunRowMetrics {
+    /// Y of row zero's top in the vertical scroll viewport.
+    let rowZeroY: CGFloat
+    let rowHeight: CGFloat
+}
+
+struct TiqqunRowPlace {
+    let columnIndex: Int
+    let rowIndex: Int
+    /// Pixels from the vertical viewport's top to this row's top.
+    let viewportOffset: CGFloat
+}
+
+/// Mutable measurements that change while scrolling without invalidating the reader view.
+final class TiqqunScrollTracker {
+    var rowMetrics: TiqqunRowMetrics?
+    var columnIndex = 0
+}
+
+struct TiqqunRowMetricsKey: PreferenceKey {
+    static let defaultValue: TiqqunRowMetrics? = nil
+
+    static func reduce(value: inout TiqqunRowMetrics?, nextValue: () -> TiqqunRowMetrics?) {
+        value = nextValue() ?? value
+    }
+}
+
+enum TiqqunRowContinuity {
+    private static let boundaryTolerance: CGFloat = 0.5
+
+    /// Reads the first whole row at or below the viewport top, keeping its exact screen offset.
+    static func capture(metrics: TiqqunRowMetrics, columnIndex: Int, rowCount: Int) -> TiqqunRowPlace {
+        let rowPosition = -metrics.rowZeroY / metrics.rowHeight
+        let nearest = rowPosition.rounded()
+        // Scroll positions can sit a fraction of a pixel from an exact row boundary.
+        let rawIndex =
+            abs(rowPosition - nearest) * metrics.rowHeight <= boundaryTolerance
+            ? Int(nearest) : Int(rowPosition.rounded(.up))
+        let rowIndex = min(max(rawIndex, 0), rowCount - 1)
+        return TiqqunRowPlace(
+            columnIndex: columnIndex,
+            rowIndex: rowIndex,
+            viewportOffset: metrics.rowZeroY + CGFloat(rowIndex) * metrics.rowHeight
+        )
+    }
+
+    /// Position above which scrolling restores the held row to its held viewport offset.
+    static func markerHeight(
+        place: TiqqunRowPlace, letterSize: CGFloat, casingTopHeight: CGFloat, upperMargin: CGFloat, rowHeight: CGFloat
+    ) -> CGFloat {
+        let rowTop = casingTopHeight + letterSize * (upperMargin + rowHeight * CGFloat(place.rowIndex))
+        return max(0, rowTop - place.viewportOffset)
+    }
+}
+
 enum TiqqunSide {
     case pointed
     case written
@@ -39,6 +119,8 @@ struct TiqqunColumnSideView: View {
     let letterSize: CGFloat
     let ink: TiqqunInk
     let preferences: ShellPreferenceSnapshot
+    /// One physical row is read once, from the leading side of the chosen view.
+    let exposesAccessibilityRows: Bool
 
     private var rowHeight: CGFloat { letterSize * Self.rowHeight }
     private var columnWidth: CGFloat { letterSize * column.width }
@@ -60,15 +142,18 @@ struct TiqqunColumnSideView: View {
         .environment(\.layoutDirection, .leftToRight)
         .frame(width: width, height: rowHeight * CGFloat(column.rows.count))
         .accessibilityChildren {
-            VStack(spacing: 0) {
-                ForEach(column.rows.indices, id: \.self) { index in
-                    Text(accessibilityText(column.rows[index]))
-                        .frame(height: rowHeight)
-                        .accessibilityIdentifier("TiqqunRow-\(column.number)-\(index)")
-                        .accessibilityHidden(column.rows[index].blocks.isEmpty)
+            if exposesAccessibilityRows {
+                VStack(spacing: 0) {
+                    ForEach(column.rows.indices, id: \.self) { index in
+                        Text(accessibilityText(column.rows[index]))
+                            .frame(height: rowHeight)
+                            .accessibilityIdentifier("TiqqunRow-\(column.number)-\(index)")
+                            .accessibilityHidden(column.rows[index].blocks.isEmpty)
+                    }
                 }
             }
         }
+        .accessibilityHidden(!exposesAccessibilityRows)
     }
 
     private func accessibilityText(_ row: TorahScrollRow) -> String {
