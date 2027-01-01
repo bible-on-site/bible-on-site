@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.reader.ui
 
 import android.content.Context
 import android.os.Handler
+import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.calendar.HebrewDateFormatting
 import com.tanah.daily929.dev.calendar.LearningDateResolver
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
@@ -132,7 +133,7 @@ class PerekLoadPipeline(
         val bundled = AndroidContentDatabaseFactory.create(
             appContext,
             BundledContentDatabaseContracts.TANAH_VIEW,
-            null,
+            "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}",
         )
         return when (val opened = bundled.open()) {
             is ContentDatabaseOpenResult.Unavailable -> throw IllegalStateException(DB_UNAVAILABLE)

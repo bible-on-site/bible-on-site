@@ -130,6 +130,10 @@ class TransientRecreationUiAutomatorTest {
             "focused pasuk did not survive recreation",
             harness.waitForResource(FOCUSED_PASUK, ADAPTIVE_CONTENT_TIMEOUT_MS),
         )
+        assertTrue(
+            "focused pasuk scripture did not render after recreation",
+            harness.waitForResource(FOCUSED_PASUK_TEXT, ADAPTIVE_CONTENT_TIMEOUT_MS),
+        )
         // Compose can move the AndroidView through a transient native host while the
         // restored layout settles; read the surface attached after the UI wait.
         val restoredSurface = checkNotNull(instrumentation.awaitReaderSurface(ADAPTIVE_CONTENT_TIMEOUT_MS))
@@ -215,6 +219,7 @@ private const val EXIT_PROMPT = "ExitConfirmationCard"
 private const val READER_MENU = "ReaderMenuOverlay"
 private const val READER_MENU_BUTTON = "ReaderMenuButton"
 private const val FOCUSED_PASUK = "FocusedPasukOverlay"
+private const val FOCUSED_PASUK_TEXT = "FocusedPasukText"
 private const val SEARCH_PANEL = "SearchPanel"
 private const val SEARCH_KINDS_TAB = "SearchKindsTab"
 private const val SEARCH_SHEET = "SearchSheet"
