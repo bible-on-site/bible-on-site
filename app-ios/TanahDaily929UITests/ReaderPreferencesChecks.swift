@@ -219,9 +219,33 @@ extension TanahDaily929UITests {
         let heading = app.staticTexts["הפטרה - \(custom)"]
         let scripture = app.scrollViews["ReadingUnitPrimaryPane"]
         XCTAssertTrue(scripture.waitForExistence(timeout: 8))
-        for _ in 0..<18 where !heading.exists || !heading.isHittable { scripture.swipeUp(velocity: .fast) }
-        XCTAssertTrue(heading.isHittable)
+        for _ in 0..<18 where !heading.exists || !heading.isHittable { scrollScripture(scripture, toward: heading) }
+        XCTAssertTrue(
+            heading.isHittable,
+            "Expected the Haftarah heading inside \(scripture.frame); actual frame \(heading.frame)"
+        )
         XCTAssertFalse(app.staticTexts["הפטרה - \(otherCustom)"].exists)
+    }
+
+    @MainActor
+    private func scrollScripture(_ scripture: XCUIElement, toward target: XCUIElement) {
+        guard target.exists else {
+            scripture.swipeUp(velocity: .fast)
+            return
+        }
+
+        // Fast swipes can jump past a lazy row. Once XCTest materializes the row,
+        // use its frame to move back toward the viewport center in either direction.
+        let viewport = scripture.frame
+        let targetFrame = target.frame
+        let centerOffset = targetFrame.midY - viewport.midY
+        let dragDistance = min(
+            max(abs(centerOffset) + targetFrame.height / 2, viewport.height * 0.08),
+            viewport.height * 0.36
+        )
+        let start = scripture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: 0, dy: centerOffset >= 0 ? -dragDistance : dragDistance))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
     }
 
     @MainActor
