@@ -31,8 +31,9 @@ struct ReaderFlipBookPageView: View {
     @State var sharePayload: ScriptureSharePayload?
     @State var pesukim: [PerekPasuk]?
     @State private var loadFailed = false
-    @State private var canTrackVisiblePasuk: Bool
-    @State private var deliveredPasukLinkCommandSequence: Int?
+    @State var canTrackVisiblePasuk: Bool
+    @State var deliveredPasukLinkCommandSequence: Int?
+    @State var pasukLinkDelivery: ReaderPasukLinkDelivery?
     @ScaledMetric(relativeTo: .body) private var scriptureFontSize = 17.0
 
     init(
@@ -94,13 +95,17 @@ struct ReaderFlipBookPageView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .coordinateSpace(name: "ReaderPasukScroll")
+            .simultaneousGesture(
+                DragGesture().onChanged { _ in
+                    interruptPasukLinkDeliveryForUserScroll()
+                },
+                including: pasukLinkDelivery == nil ? .none : .all
+            )
             .onPreferenceChange(ReaderPasukFramePreferenceKey.self) { frames in
-                guard isVisible,
-                    canTrackVisiblePasuk,
-                    let currentPasuk = ReaderScrollAnchorPolicy.calendarAnchor(frames: frames)
-                else {
-                    return
-                }
+                guard isVisible else { return }
+                let currentPasuk = ReaderScrollAnchorPolicy.calendarAnchor(frames: frames)
+                if observePasukLinkDelivery(anchor: currentPasuk) { return }
+                guard canTrackVisiblePasuk, let currentPasuk else { return }
                 onVisiblePasukChange(currentPasuk)
             }
             .onAppear {
@@ -120,7 +125,10 @@ struct ReaderFlipBookPageView: View {
             }
             .onChange(of: recitationScrollTarget) { target in
                 guard canTrackVisiblePasuk, let target else { return }
-                DispatchQueue.main.async { proxy.scrollTo(target, anchor: .center) }
+                DispatchQueue.main.async {
+                    guard canTrackVisiblePasuk, recitationScrollTarget == target else { return }
+                    proxy.scrollTo(target, anchor: .center)
+                }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { selectionBar }
@@ -148,34 +156,6 @@ struct ReaderFlipBookPageView: View {
     private var recitationScrollTarget: Int? {
         guard isVisible, pesukim != nil, recitation.activePerekID == perekID else { return nil }
         return recitation.playingAutoScrollTarget
-    }
-
-    private func deliverPasukLinkCommandIfPossible(proxy: ScrollViewProxy) -> Bool {
-        guard pane == .primary,
-            isVisible,
-            pesukim != nil,
-            let command = pasukLinkCommand,
-            command.perekID == perekID
-        else {
-            return false
-        }
-        guard deliveredPasukLinkCommandSequence != command.sequence else {
-            return true
-        }
-        deliveredPasukLinkCommandSequence = command.sequence
-        guard pesukim?.contains(where: { $0.number == command.pasukNumber }) == true else {
-            canTrackVisiblePasuk = true
-            onPasukLinkCommandDelivered(command)
-            return true
-        }
-        canTrackVisiblePasuk = false
-        DispatchQueue.main.async {
-            proxy.scrollTo(command.pasukNumber, anchor: .top)
-            canTrackVisiblePasuk = true
-            onVisiblePasukChange(command.pasukNumber)
-            onPasukLinkCommandDelivered(command)
-        }
-        return true
     }
 
     private func restoreInitialPasukIfNeeded(loaded: Bool, proxy: ScrollViewProxy) {
