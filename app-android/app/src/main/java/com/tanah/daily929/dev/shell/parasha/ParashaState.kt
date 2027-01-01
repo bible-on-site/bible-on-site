@@ -227,12 +227,15 @@ internal class ParashaUiState(
     /** Loads the scroll columns of [unit] for [tiqqun], unless they are already there. */
     fun loadTiqqun(unit: ParashaUnit) {
         if (tiqqun.isLoaded(unit.unitId)) return
+        val loadedPasukim = playbackPasukim
         executor.execute {
             val columns = openTanahDatabase(appContext) { database ->
                 val layout = appContext.assets.open(TorahScrollLayout.ASSET_NAME).use(TorahScrollLayout::load)
                 val cache = mutableMapOf<Int, List<Pasuk>>()
                 layout.columnsFor(unit.torahRange) { perekId ->
-                    cache.getOrPut(perekId) { PesukimLoader.load(database, perekId, appContext.assets) }
+                    cache.getOrPut(perekId) {
+                        loadedPasukim[perekId] ?: PesukimLoader.load(database, perekId, appContext.assets)
+                    }
                 }
             }.orEmpty()
             mainThread.post { if (selectedUnitId == unit.unitId) tiqqun.show(unit.unitId, columns) }

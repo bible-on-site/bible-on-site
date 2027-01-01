@@ -14,39 +14,78 @@ internal enum class TiqqunSide {
     POINTED,
 }
 
-/** The place of one side of a column on its page, in pixels. */
-internal class TiqqunColumnFrame(val right: Float, val top: Float, val width: Float, val letterSize: Float) {
-    val rowHeight = letterSize * TIQQUN_ROW_HEIGHT_EMS
-}
-
-private class LetterRun(val text: String, val scale: Float = 1f, val broken: Boolean = false)
+private class LetterRun(val text: String, val scale: Float = 1f, val broken: Boolean = false, val width: Float = 0f)
 
 private class PaintedWord(val runs: List<LetterRun>, val size: TiqqunWordSize, val inUnit: Boolean)
 
+private data class PreparedColumnKey(
+    val column: ScrollColumn,
+    val side: TiqqunSide,
+    val width: Float,
+    val letterSize: Float,
+)
+
+private data class MeasuredRunKey(val text: String, val size: Float)
+
+private class PreparedColumn(val rows: List<PreparedRow>)
+
+private class PreparedRow(val words: List<PreparedWord>, val style: PreparedRowStyle)
+
+private class PreparedRowStyle(val size: Float, val widthScale: Float, val stretch: Float)
+
+private class PreparedWord(val runs: List<LetterRun>, val offset: Float, val inUnit: Boolean)
+
 /** Draws scroll columns row by row; rows are never wrapped to the screen. */
 internal class TiqqunColumnPainter(private val inputs: PasukDisplayInputs, face: Typeface) {
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = face }
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face }
     private val line = Paint()
+    private val preparedColumns =
+        object : LinkedHashMap<PreparedColumnKey, PreparedColumn>(MAX_PREPARED_COLUMNS * 2, LINKED_HASH_LOAD, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<PreparedColumnKey, PreparedColumn>?,
+            ): Boolean = size > MAX_PREPARED_COLUMNS
+        }
+    private val measuredWidths = mutableMapOf<MeasuredRunKey, Float>()
 
-    fun draw(canvas: Canvas, column: ScrollColumn, side: TiqqunSide, frame: TiqqunColumnFrame) {
-        val rows = column.rows.map { row -> row.blocks.map { paintedBlock(it, side, frame.letterSize) } }
-        // The songs may need wider rows than the common column; the whole column then shrinks together.
-        val widest = rows.maxOf { blocks -> naturalWidth(blocks.flatten().map { it.size }) }
-        val fit = if (side == TiqqunSide.WRITTEN) (frame.width / widest).coerceAtMost(1f) else 1f
-        rows.forEachIndexed { index, blocks ->
+    fun draw(canvas: Canvas, column: ScrollColumn, side: TiqqunSide, frame: TiqqunColumnFrame, visibleRows: IntRange) {
+        val key = PreparedColumnKey(column, side, frame.width, frame.letterSize)
+        val prepared = preparedColumns.getOrPut(key) { prepareColumn(column, side, frame) }
+        for (index in visibleRows) {
+            val row = prepared.rows.getOrNull(index) ?: continue
             val baseline = frame.top + frame.rowHeight * (index + BASELINE_SHARE)
             if (side == TiqqunSide.WRITTEN) drawScoredLine(canvas, frame, baseline)
-            drawRow(canvas, RowInk(blocks, column.rows[index].isOpen, fit, side), frame, baseline)
+            drawRow(canvas, row, frame, baseline)
         }
     }
 
+    private fun prepareColumn(column: ScrollColumn, side: TiqqunSide, frame: TiqqunColumnFrame): PreparedColumn {
+        val rows = column.rows.map { row -> row.blocks.map { paintedBlock(it, side, frame.letterSize) } }
+        // The songs may need wider rows than the common column; the whole column then shrinks together.
+        val widest = rows.maxOf { blocks ->
+            naturalTiqqunRowWidth(blocks.map { block -> block.map { it.size } }, frame.width)
+        }
+        val fit = if (side == TiqqunSide.WRITTEN) (frame.width / widest).coerceAtMost(1f) else 1f
+        return PreparedColumn(
+            rows.mapIndexed { index, blocks ->
+                prepareRow(RowInk(blocks, column.rows[index].isOpen, fit, side), frame)
+            },
+        )
+    }
+
     /** Aliyah names and perek and pasuk letters beside the rows, as printed tiqqunim place them. */
-    fun drawMargin(canvas: Canvas, column: ScrollColumn, frame: TiqqunColumnFrame, margin: TiqqunMargin) {
+    fun drawMargin(
+        canvas: Canvas,
+        column: ScrollColumn,
+        frame: TiqqunColumnFrame,
+        margin: TiqqunMargin,
+        visibleRows: IntRange,
+    ) {
         ink.color = TIQQUN_MARGIN_INK
         ink.textSize = margin.textSize
         val lineHeight = margin.textSize * MARGIN_LINE_EMS
         val left = frame.right + margin.textSize / 2
-        column.rows.forEachIndexed { index, row ->
+        for (index in visibleRows) {
+            val row = column.rows.getOrNull(index) ?: continue
             val lines = margin.notes.linesFor(row)
             val baseline = frame.top + frame.rowHeight * (index + BASELINE_SHARE) - lineHeight * (lines.size - 1) / 2
             lines.forEachIndexed { lineIndex, text ->
@@ -65,8 +104,7 @@ internal class TiqqunColumnPainter(private val inputs: PasukDisplayInputs, face:
         val side: TiqqunSide,
     )
 
-    private fun drawRow(canvas: Canvas, row: RowInk, frame: TiqqunColumnFrame, baseline: Float) {
-        if (row.blocks.isEmpty()) return
+    private fun prepareRow(row: RowInk, frame: TiqqunColumnFrame): PreparedRow {
         val placement = placeTiqqunRow(
             blocks = row.blocks.map { block ->
                 block.map { TiqqunWordSize(it.size.width * row.fit, it.size.gapAfter * row.fit) }
@@ -75,26 +113,51 @@ internal class TiqqunColumnPainter(private val inputs: PasukDisplayInputs, face:
             isOpen = row.isOpen,
             maxStretch = if (row.side == TiqqunSide.WRITTEN) MAX_LETTER_STRETCH else 1f,
         )
-        val size = frame.letterSize * sideScale(row.side) * row.fit
-        row.blocks.forEachIndexed { blockIndex, block ->
-            block.forEachIndexed { wordIndex, word ->
-                ink.color = if (word.inUnit) TIQQUN_INK else TIQQUN_OUTSIDE_INK
-                ink.textScaleX = placement.stretch
-                drawWord(canvas, word, frame.right - placement.offsets[blockIndex][wordIndex], baseline, size)
-            }
+        val style = PreparedRowStyle(
+            size = frame.letterSize * sideScale(row.side) * row.fit,
+            widthScale = row.fit * placement.stretch,
+            stretch = placement.stretch,
+        )
+        return PreparedRow(
+            row.blocks.flatMapIndexed { blockIndex, block ->
+                val offsets = placement.offsets[blockIndex]
+                val groups = groupTiqqunWords(
+                    block.map { word ->
+                        TiqqunWordBatching(word.inUnit, row.side == TiqqunSide.WRITTEN && word.mergeable())
+                    },
+                    widenedSpaces = placement.extraWordSpace > BATCH_SPACE_EPSILON,
+                )
+                groups.map { group ->
+                    if (group.end - group.start == 1) {
+                        val word = block[group.start]
+                        PreparedWord(word.runs, offsets[group.start], word.inUnit)
+                    } else {
+                        mergedWord(block, group, offsets[group.start])
+                    }
+                }
+            },
+            style,
+        )
+    }
+
+    private fun drawRow(canvas: Canvas, row: PreparedRow, frame: TiqqunColumnFrame, baseline: Float) {
+        for (word in row.words) {
+            ink.color = if (word.inUnit) TIQQUN_INK else TIQQUN_OUTSIDE_INK
+            ink.textScaleX = row.style.stretch
+            drawWord(canvas, word, row.style, frame.right - word.offset, baseline)
         }
     }
 
-    private fun drawWord(canvas: Canvas, word: PaintedWord, right: Float, baseline: Float, size: Float) {
+    private fun drawWord(canvas: Canvas, word: PreparedWord, style: PreparedRowStyle, right: Float, baseline: Float) {
         var edge = right
         for (run in word.runs) {
-            ink.textSize = size * run.scale
-            val width = ink.measureText(run.text)
+            ink.textSize = style.size * run.scale
+            val width = run.width * style.widthScale
             canvas.drawTextRun(run.text, 0, run.text.length, 0, run.text.length, edge - width, baseline, true, ink)
             if (run.broken) {
                 line.color = TIQQUN_PARCHMENT
-                val cut = baseline - size * BROKEN_LETTER_CUT
-                canvas.drawRect(edge - width, cut, edge, cut + size * BROKEN_LETTER_GAP, line)
+                val cut = baseline - style.size * BROKEN_LETTER_CUT
+                canvas.drawRect(edge - width, cut, edge, cut + style.size * BROKEN_LETTER_GAP, line)
             }
             edge -= width
         }
@@ -110,12 +173,16 @@ internal class TiqqunColumnPainter(private val inputs: PasukDisplayInputs, face:
         ink.textScaleX = 1f
         val size = letterSize * sideScale(side)
         return words.mapNotNull { word ->
-            val runs = letterRuns(word, side)
+            val runs = letterRuns(word, side).map { run ->
+                val measuredSize = size * run.scale
+                val width = measuredWidths.getOrPut(MeasuredRunKey(run.text, measuredSize)) {
+                    ink.textSize = measuredSize
+                    ink.measureText(run.text)
+                }
+                LetterRun(run.text, run.scale, run.broken, width)
+            }
             val text = runs.joinToString("") { it.text }
-            val width = runs.sumOf { run ->
-                ink.textSize = size * run.scale
-                ink.measureText(run.text).toDouble()
-            }.toFloat()
+            val width = runs.sumOf { it.width.toDouble() }.toFloat()
             val gap = if (text.endsWith(MAQAF)) 0f else letterSize * WORD_SPACE_EMS
             if (text.isEmpty()) null else PaintedWord(runs, TiqqunWordSize(width, gap), word.inUnit)
         }
@@ -138,10 +205,35 @@ internal class TiqqunColumnPainter(private val inputs: PasukDisplayInputs, face:
     }
 }
 
+private fun PaintedWord.mergeable(): Boolean =
+    runs.size == 1 && runs[0].scale == 1f && !runs[0].broken
+
+/** Joins ordinary words with the exact font spaces their positions already use. */
+private fun mergedWord(block: List<PaintedWord>, group: TiqqunWordGroup, offset: Float): PreparedWord {
+    val text = StringBuilder()
+    var width = 0f
+    for (index in group.start until group.end) {
+        if (index > group.start) {
+            val gap = block[index - 1].size.gapAfter
+            if (gap > 0f) {
+                text.append(' ')
+                width += gap
+            }
+        }
+        val run = block[index].runs.single()
+        text.append(run.text)
+        width += run.width
+    }
+    return PreparedWord(
+        runs = listOf(LetterRun(text.toString(), width = width)),
+        offset = offset,
+        inUnit = block[group.start].inUnit,
+    )
+}
+
 private fun sideScale(side: TiqqunSide) = if (side == TiqqunSide.POINTED) POINTED_FIT else 1f
 
 internal const val TIQQUN_ROW_HEIGHT_EMS = 1.55f
-internal const val TIQQUN_COLUMN_EMS = 19.5f
 internal const val TIQQUN_PARCHMENT = 0xFFF1E4C6.toInt()
 private const val TIQQUN_INK = 0xFF17130D.toInt()
 private const val TIQQUN_OUTSIDE_INK = 0x9917130D.toInt()
@@ -158,3 +250,6 @@ private const val LARGE_LETTER = 1.4f
 private const val SMALL_LETTER = 0.65f
 private const val BROKEN_LETTER_CUT = 0.34f
 private const val BROKEN_LETTER_GAP = 0.05f
+private const val BATCH_SPACE_EPSILON = 0.01f
+private const val MAX_PREPARED_COLUMNS = 8
+private const val LINKED_HASH_LOAD = 0.75f

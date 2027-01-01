@@ -7,9 +7,17 @@ internal data class TiqqunWordSize(val width: Float, val gapAfter: Float)
 internal class TiqqunRowPlacement(
     /** Horizontal scale of the letters. */
     val stretch: Float,
+    /** Width added to each ordinary word space after the letters have stretched. */
+    val extraWordSpace: Float,
     /** Distance of each word's right edge from the column's right edge, per block. */
     val offsets: List<List<Float>>,
 )
+
+/** What the painter needs to know before joining adjacent words into one text run. */
+internal class TiqqunWordBatching(val inUnit: Boolean, val mergeable: Boolean)
+
+/** A consecutive half-open word range drawn as one text run. */
+internal class TiqqunWordGroup(val start: Int, val end: Int)
 
 /**
  * Places the words of one row as a scribe does: a full row reaches both column
@@ -24,7 +32,7 @@ internal fun placeTiqqunRow(
     maxStretch: Float,
 ): TiqqunRowPlacement {
     val natural = blocks.sumOf { block -> naturalWidth(block).toDouble() }.toFloat()
-    if (natural <= 0f) return TiqqunRowPlacement(1f, blocks.map { block -> block.map { 0f } })
+    if (natural <= 0f) return TiqqunRowPlacement(1f, 0f, blocks.map { block -> block.map { 0f } })
     val minimumGap = columnWidth * MIN_SECTION_GAP
     val room = columnWidth - minimumGap * (blocks.size - 1)
     val justified = blocks.size == 1 && !isOpen
@@ -44,11 +52,36 @@ internal fun placeTiqqunRow(
         cursor += sectionSpace - block.last().gapAfter * stretch
         placed
     }
-    return TiqqunRowPlacement(stretch, offsets)
+    return TiqqunRowPlacement(stretch, extraWordSpace, offsets)
+}
+
+/**
+ * Groups adjacent ordinary words so one shaped text run can draw them. Spaces widened
+ * by justification are positional rather than font spaces, so those rows keep single-word runs.
+ */
+internal fun groupTiqqunWords(words: List<TiqqunWordBatching>, widenedSpaces: Boolean): List<TiqqunWordGroup> {
+    if (words.isEmpty()) return emptyList()
+    val groups = mutableListOf<TiqqunWordGroup>()
+    var start = 0
+    for (index in 1..words.size) {
+        val joinsPrevious = index < words.size && !widenedSpaces &&
+            words[index].mergeable && words[index - 1].mergeable &&
+            words[index].inUnit == words[index - 1].inUnit
+        if (!joinsPrevious) {
+            groups += TiqqunWordGroup(start, index)
+            start = index
+        }
+    }
+    return groups
 }
 
 /** Width of a block without the space after its last word. */
 internal fun naturalWidth(block: List<TiqqunWordSize>): Float =
     block.sumOf { (it.width + it.gapAfter).toDouble() }.toFloat() - (block.lastOrNull()?.gapAfter ?: 0f)
+
+/** Width a row needs before layout may widen its section spaces. */
+internal fun naturalTiqqunRowWidth(blocks: List<List<TiqqunWordSize>>, columnWidth: Float): Float =
+    blocks.sumOf { block -> naturalWidth(block).toDouble() }.toFloat() +
+        columnWidth * MIN_SECTION_GAP * (blocks.size - 1).coerceAtLeast(0)
 
 private const val MIN_SECTION_GAP = 0.08f

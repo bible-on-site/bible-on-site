@@ -18,9 +18,9 @@ internal enum class TiqqunView(val label: String) {
  * case is a Mizrahi and Yemenite custom, while other Sephardi communities read from
  * bare rollers as Ashkenazim do.
  */
-internal enum class TiqqunCasing(val id: String, val label: String) {
-    ROLLERS("rollers", "עצי חיים"),
-    TIK("tik", "תיק"),
+internal enum class TiqqunCasing(val id: String, val label: String, val automationId: String) {
+    ROLLERS("rollers", "עצי חיים", "TiqqunCasingRollersChip"),
+    TIK("tik", "תיק", "TiqqunCasingTikChip"),
 }
 
 /** The scroll columns of the open parasha and the reader's choices for them. */

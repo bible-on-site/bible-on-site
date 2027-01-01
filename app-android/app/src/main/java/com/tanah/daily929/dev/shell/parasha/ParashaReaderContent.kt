@@ -147,7 +147,12 @@ internal fun ParashaReaderContent(
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         if (display.modes.scrollEnabled) {
-            TiqqunReader(unit.unitId, display.interaction.tiqqun, rememberTiqqunInk(unit, data, display), Modifier.weight(1f))
+            TiqqunReader(
+                unit.unitId,
+                display.interaction.tiqqun,
+                rememberTiqqunInk(unit, data, display),
+                Modifier.weight(1f),
+            )
         } else {
             ParashaReaderBody(
                 rows = rows.takeUnless { data.rowsLoading },

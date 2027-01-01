@@ -7,6 +7,7 @@ import com.tanah.daily929.dev.shell.parasha.TiqqunRowPlacement
 import com.tanah.daily929.dev.shell.parasha.TiqqunState
 import com.tanah.daily929.dev.shell.parasha.TiqqunView
 import com.tanah.daily929.dev.shell.parasha.TiqqunWordSize
+import com.tanah.daily929.dev.shell.parasha.naturalTiqqunRowWidth
 import com.tanah.daily929.dev.shell.parasha.placeTiqqunRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,6 +42,14 @@ class TiqqunRowLayoutTest {
         val row = place(listOf(listOf(word), listOf(word)), isOpen = false)
 
         assertEquals(listOf(listOf(0f), listOf(COLUMN - word.width)), row.offsets)
+    }
+
+    /** A sectioned row's natural width keeps at least the minimum section spaces. */
+    @Test
+    fun naturalWidthKeepsSectionSpaces() {
+        val width = naturalTiqqunRowWidth(listOf(listOf(word), listOf(word)), COLUMN)
+
+        assertEquals(word.width * 2 + COLUMN * 0.08f, width, TOLERANCE)
     }
 
     /** A row longer than the column shrinks into it, with a visible section space. */

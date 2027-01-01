@@ -19,6 +19,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -51,6 +54,8 @@ import com.tanah.daily929.dev.parasha.ScrollColumn
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.shell.theme.AlHeperekFace
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlinx.coroutines.launch
 
 /** How the words and the margin notes are displayed. */
@@ -72,6 +77,8 @@ private class TiqqunPageStyle(
     val inputs: PasukDisplayInputs,
     val notes: TiqqunMarginNotes,
 )
+
+private data class TiqqunVisibleRows(val first: Int, val last: Int)
 
 /** The open parasha as a Sefer Torah: its columns on parchment between the two rolls. */
 @Composable
@@ -95,7 +102,9 @@ private fun TiqqunScroll(state: TiqqunState, ink: TiqqunInk) {
         val isWide = maxWidth >= BOTH_SIDES_MIN_WIDTH_DP.dp
         val view = if (!isWide && state.view == TiqqunView.BOTH) TiqqunView.SCROLL else state.view
         val page = tiqqunPageSize(maxWidth - (ROLLER_WIDTH_DP * 2).dp, view)
-        val style = TiqqunPageStyle(view, page, ink.inputs, ink.notes)
+        val style = remember(view, page.width, page.height, page.letterSize, ink.inputs, ink.notes) {
+            TiqqunPageStyle(view, page, ink.inputs, ink.notes)
+        }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Column(Modifier.fillMaxSize()) {
                 TiqqunToolbar(state, view, isWide) {
@@ -108,11 +117,11 @@ private fun TiqqunScroll(state: TiqqunState, ink: TiqqunInk) {
                     val height = page.height + (TIQQUN_HANDLE_DP * 2).dp
                     val open = columns[pager.currentPage].number
                     val roller = Modifier.width(ROLLER_WIDTH_DP.dp).height(height)
-                    TiqqunRoller((open - 1f) / TORAH_COLUMNS, state.casing, COPY_PREVIOUS, roller) {
+                    TiqqunRollerControl((open - 1f) / TORAH_COLUMNS, state, COPY_PREVIOUS, roller) {
                         scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) }
                     }
-                    TiqqunParchment(state, style, pager, Modifier.weight(1f))
-                    TiqqunRoller((TORAH_COLUMNS - open) / TORAH_COLUMNS, state.casing, COPY_NEXT, roller) {
+                    TiqqunParchment(state, style, pager, scroll, Modifier.weight(1f))
+                    TiqqunRollerControl((TORAH_COLUMNS - open) / TORAH_COLUMNS, state, COPY_NEXT, roller) {
                         scope.launch {
                             pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(columns.lastIndex))
                         }
@@ -121,6 +130,17 @@ private fun TiqqunScroll(state: TiqqunState, ink: TiqqunInk) {
             }
         }
     }
+}
+
+@Composable
+private fun TiqqunRollerControl(
+    wound: Float,
+    state: TiqqunState,
+    label: String,
+    modifier: Modifier,
+    onRoll: () -> Unit,
+) {
+    TiqqunRoller(wound, state.casing, label, modifier, onRoll)
 }
 
 @Composable
@@ -135,15 +155,17 @@ private fun TiqqunToolbar(state: TiqqunState, view: TiqqunView, isWide: Boolean,
             TiqqunChip(option.label, option == view) { state.view = option }
         }
         for (option in TiqqunCasing.entries) {
-            TiqqunChip(option.label, option == state.casing) { state.choose(option) }
+            TiqqunChip(option.label, option == state.casing, Modifier.automationResourceId(option.automationId)) {
+                state.choose(option)
+            }
         }
         TextButton(onClick = onToStart, modifier = Modifier.heightIn(min = TOUCH_TARGET_DP.dp)) { Text(COPY_TO_START) }
     }
 }
 
 @Composable
-private fun TiqqunChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(selected, onClick, { Text(label) }, Modifier.heightIn(min = TOUCH_TARGET_DP.dp))
+private fun TiqqunChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    FilterChip(selected, onClick, { Text(label) }, modifier.heightIn(min = TOUCH_TARGET_DP.dp))
 }
 
 @Composable
@@ -151,12 +173,28 @@ private fun TiqqunParchment(
     state: TiqqunState,
     style: TiqqunPageStyle,
     pager: PagerState,
+    scroll: ScrollState,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
     val inputs = style.inputs
     val typeface = remember(context) { AlHeperekFace.Regular.load(context) }
-    val painter = remember(inputs, typeface) { TiqqunColumnPainter(inputs, typeface) }
+    val painter = remember(inputs, typeface, state.columns) { TiqqunColumnPainter(inputs, typeface) }
+    val density = LocalDensity.current
+    val handle = with(density) { TIQQUN_HANDLE_DP.dp.toPx() }
+    val letter = with(density) { style.page.letterSize.toPx() }
+    val rowHeight = letter * TIQQUN_ROW_HEIGHT_EMS
+    val topMargin = letter * TOP_MARGIN_EMS
+    val visibleRows = remember(scroll, handle, rowHeight, topMargin) {
+        derivedStateOf {
+            val viewport = scroll.viewportSize.toFloat()
+            val top = scroll.value - handle
+            val bottom = top + viewport
+            val first = floor((top - topMargin) / rowHeight).toInt() - VISIBLE_ROW_OVERSCAN
+            val last = ceil((bottom - topMargin) / rowHeight).toInt() - 1 + VISIBLE_ROW_OVERSCAN
+            TiqqunVisibleRows(first.coerceAtLeast(0), last.coerceAtMost(ROWS_PER_COLUMN - 1))
+        }
+    }
     HorizontalPager(
         state = pager,
         pageSize = PageSize.Fixed(style.page.width),
@@ -170,7 +208,8 @@ private fun TiqqunParchment(
                 .clickable(onClickLabel = COPY_TOGGLE, onClick = state::toggleText)
                 .semantics { contentDescription = spoken },
         ) {
-            drawColumn(painter, column, style)
+            val rows = visibleRows.value
+            drawColumn(painter, column, style, rows.first..rows.last)
         }
     }
 }
@@ -179,22 +218,25 @@ private fun DrawScope.drawColumn(
     painter: TiqqunColumnPainter,
     column: ScrollColumn,
     style: TiqqunPageStyle,
+    visibleRows: IntRange,
 ) {
     val view = style.view
     val letter = style.page.letterSize.toPx()
     val note = NOTE_MARGIN_DP.dp.toPx()
-    val first = TiqqunColumnFrame(size.width - note, letter * TOP_MARGIN_EMS, letter * TIQQUN_COLUMN_EMS, letter)
+    val frames = tiqqunColumnFrames(view, size.width, letter, note)
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
-        if (view != TiqqunView.SCROLL) {
-            painter.draw(native, column, TiqqunSide.POINTED, first)
-            painter.drawMargin(native, column, first, TiqqunMargin(style.notes, NOTE_SIZE_DP.dp.toPx(), note))
+        frames.pointed?.let { frame ->
+            painter.draw(native, column, TiqqunSide.POINTED, frame, visibleRows)
+            painter.drawMargin(
+                native,
+                column,
+                frame,
+                TiqqunMargin(style.notes, NOTE_SIZE_DP.dp.toPx(), note),
+                visibleRows,
+            )
         }
-        if (view != TiqqunView.POINTED) {
-            val shift = if (view == TiqqunView.BOTH) first.width + letter * SIDE_GAP_EMS else 0f
-            val frame = TiqqunColumnFrame(first.right - shift, first.top, first.width, letter)
-            painter.draw(native, column, TiqqunSide.WRITTEN, frame)
-        }
+        frames.written?.let { frame -> painter.draw(native, column, TiqqunSide.WRITTEN, frame, visibleRows) }
     }
     if (column.number % COLUMNS_PER_SHEET == 0) {
         val stitch = SEAM_STITCH_DP.dp.toPx()
@@ -232,6 +274,7 @@ private const val COPY_NEXT = "גלילה לעמוד הבא"
 private const val COPY_TOGGLE = "מעבר בין ספר תורה לניקוד וטעמים"
 private const val TORAH_COLUMNS = 245f
 private const val ROWS_PER_COLUMN = 42
+private const val VISIBLE_ROW_OVERSCAN = 2
 private const val COLUMNS_PER_SHEET = 4
 private const val ROLLER_WIDTH_DP = 28
 private const val BOTH_SIDES_MIN_WIDTH_DP = 600
@@ -241,8 +284,6 @@ private const val END_MARGIN_DP = 12
 private const val NOTE_SIZE_DP = 10
 private const val MIN_LETTER_DP = 8
 private const val MAX_LETTER_DP = 25
-private const val SIDE_GAP_EMS = 1.6f
-private const val TOP_MARGIN_EMS = 1.6f
 private const val BOTTOM_MARGIN_EMS = 2.4f
 private const val SEAM_STITCH_DP = 6
 private const val SEAM_THREAD = 4

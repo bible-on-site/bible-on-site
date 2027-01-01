@@ -160,22 +160,29 @@ class TorahScrollLayout(
         loadPasukim: (Int) -> List<Pasuk>,
     ): List<ScrollWord> {
         val (start, end) = block
-        return (start.perekId..end.perekId).flatMap(loadPasukim).flatMap { pasuk ->
-            pasuk.segments.mapIndexedNotNull { index, segment ->
-                val coordinate = ScrollCoordinate(pasuk.perekId, pasuk.pasukNum, index)
-                if (coordinate in start..end && isWritten(segment)) {
-                    ScrollWord(
-                        coordinate = coordinate,
-                        written = writtenLetters(coordinate, segment),
-                        special = specialLetters[coordinate.toString()],
-                        inUnit = range.containsPasuk(pasuk.perekId, pasuk.pasukNum),
-                        pasuk = pasuk,
-                    )
-                } else {
-                    null
+        val words = mutableListOf<ScrollWord>()
+        for (perekId in start.perekId..end.perekId) {
+            val firstPasuk = if (perekId == start.perekId) start.pasuk else 1
+            val lastPasuk = if (perekId == end.perekId) end.pasuk else Int.MAX_VALUE
+            for (pasuk in loadPasukim(perekId)) {
+                if (pasuk.pasukNum < firstPasuk || pasuk.pasukNum > lastPasuk) continue
+                pasuk.segments.forEachIndexed { index, segment ->
+                    val coordinate = ScrollCoordinate(pasuk.perekId, pasuk.pasukNum, index)
+                    if (coordinate in start..end && isWritten(segment)) {
+                        words.add(
+                            ScrollWord(
+                                coordinate = coordinate,
+                                written = writtenLetters(coordinate, segment),
+                                special = specialLetters[coordinate.toString()],
+                                inUnit = range.containsPasuk(pasuk.perekId, pasuk.pasukNum),
+                                pasuk = pasuk,
+                            ),
+                        )
+                    }
                 }
             }
         }
+        return words
     }
 
     private fun writtenLetters(coordinate: ScrollCoordinate, segment: PasukSegment): String =
