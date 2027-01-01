@@ -76,6 +76,42 @@ public sealed class ReadingMetricBadgeTests
     }
 
     [Fact]
+    public void PerushNoteDisplay_ReadingTimeBadge_FormatsTheStoredEstimate()
+    {
+        new PerushNoteDisplay { PerushName = "Rashi", ReadingMetric = Metric }
+            .ReadingTimeBadge.Should().Be(ExpectedBadge);
+    }
+
+    [Fact]
+    public void PerushNoteDisplay_ReadingTimeBadge_HidesWithoutMetric()
+    {
+        new PerushNoteDisplay { PerushName = "Rashi" }.ReadingTimeBadge.Should().BeNull();
+    }
+
+    [Fact]
+    public void PerushNoteDisplay_ReadingTimeBadge_VerifiedEmptyMetricRendersNothing()
+    {
+        new PerushNoteDisplay
+        {
+            PerushName = "Rashi",
+            ReadingMetric = Metric with { EstimatedSeconds = 0 },
+        }.ReadingTimeBadge.Should().BeNull();
+    }
+
+    [Fact]
+    public void PerushNoteDisplay_ReadingMetricChange_RaisesBadgeNotificationForReusedCells()
+    {
+        var display = new PerushNoteDisplay { PerushName = "Rashi" };
+        var changed = new List<string?>();
+        display.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        display.ReadingMetric = Metric;
+
+        changed.Should().Contain(nameof(PerushNoteDisplay.ReadingMetric));
+        changed.Should().Contain(nameof(PerushNoteDisplay.ReadingTimeBadge));
+    }
+
+    [Fact]
     public void TanahpediaEntryDetail_ReadingTimeBadge_FormatsTheStoredEstimate()
     {
         new TanahpediaEntryDetail { ReadingMetric = Metric }

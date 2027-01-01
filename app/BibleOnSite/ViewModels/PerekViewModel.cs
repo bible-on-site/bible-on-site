@@ -1201,8 +1201,12 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         {
             PerushName = g.Key.PerushName,
             PerushId = g.Key.PerushId,
+            ReadingMetric = ReadingMetricForPerush(g.Key.PerushId),
             NoteContents = g.OrderBy(n => n.NoteIdx).Select(n => n.NoteContent).ToList()
         }).ToList();
+
+    private ReadingMetric? ReadingMetricForPerush(int perushId) =>
+        Perushim.FirstOrDefault(perush => perush.Id == perushId)?.ReadingMetric;
 
     public string InlineCommentaryLimitMessage => $"ניתן להציג עד {_preferencesService.InlineCommentaryLimit} פירושים על הפרק. ניתן לשנות בהעדפות.";
 
@@ -1298,6 +1302,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
                 {
                     PerushName = g.Key.PerushName,
                     PerushId = g.Key.PerushId,
+                    ReadingMetric = ReadingMetricForPerush(g.Key.PerushId),
                     NoteContents = g.OrderBy(n => n.NoteIdx).Select(n => n.NoteContent).ToList()
                 })
                 .ToList();

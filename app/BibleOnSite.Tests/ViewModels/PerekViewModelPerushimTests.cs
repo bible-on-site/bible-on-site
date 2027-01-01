@@ -170,6 +170,28 @@ public class PerekViewModelPerushimTests
     }
 
     [Fact]
+    public void ToggleCheckedPerush_PropagatesTheStoredMetricToInlineAndFocusedDisplays()
+    {
+        var vm = CreateViewModelWithPerushimAndNotes();
+        var metric = new ReadingMetric
+        {
+            WordCount = 880,
+            EstimatedSeconds = 240,
+            WordsPerMinute = 220,
+            CalcVersion = 1,
+            SourceHash = "hash",
+        };
+        vm.Perushim.Single(perush => perush.Id == 1).ReadingMetric = metric;
+
+        vm.ToggleCheckedPerush(1);
+
+        vm.Perek!.Pasukim[0].PerushNotes.Single(note => note.PerushId == 1)
+            .ReadingTimeBadge.Should().Be("זמן קריאה משוער: 4 דקות");
+        vm.GetPerushimForPasuk(1).Single(note => note.PerushId == 1)
+            .ReadingMetric.Should().BeSameAs(metric);
+    }
+
+    [Fact]
     public void ToggleCheckedPerush_ShouldShowMultiplePerushimOnSamePasuk()
     {
         var vm = CreateViewModelWithPerushimAndNotes();
