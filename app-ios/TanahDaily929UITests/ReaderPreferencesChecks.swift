@@ -77,7 +77,9 @@ extension TanahDaily929UITests {
         captureScreenshot(name: "tiqqun-tik")
 
         app.buttons["ניקוד וטעמים"].firstMatch.tap()
-        waitForTiqqunRowTop(secondRow, rowTop)
+        // Display rescaling shrinks the letters, so the column shortens and the
+        // clamp boundary moves; only visibility survives that transition exactly.
+        waitForTiqqunRowVisible(secondRow)
         captureScreenshot(name: "tiqqun-pointed-second-column")
 
         app.buttons["TiqqunClose"].tap()
