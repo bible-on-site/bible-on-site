@@ -32,12 +32,18 @@ class SigningGateExchangeIntegrationTest {
             transportFailure = error.message ?: error.javaClass.simpleName
             false
         }
-        assumeTrue(
+        // CI exports ANDROID_LIVE_API_INTEGRATION_REQUIRED=true so a missing or
+        // misconfigured gate fails the lane instead of passing it through the
+        // skip — see GraphQLSchemaContractIntegrationTest.
+        val message =
             "no enforce-mode local API at 127.0.0.1:3004 (${transportFailure ?: "not rejecting unsigned"})" +
                 " — start one with " +
-                "API_REQUIRE_SIGNATURE=enforce API_SIGNING_KEYS=lane-key-1:lane-secret PORT=3004",
-            rejecting,
-        )
+                "API_REQUIRE_SIGNATURE=enforce API_SIGNING_KEYS=lane-key-1:lane-secret PORT=3004"
+        if (System.getenv("ANDROID_LIVE_API_INTEGRATION_REQUIRED") == "true") {
+            assertTrue(message, rejecting)
+        } else {
+            assumeTrue(message, rejecting)
+        }
     }
 
     /** The unsigned development lane is refused server-side exactly as the production contract demands. */

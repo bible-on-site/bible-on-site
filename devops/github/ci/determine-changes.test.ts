@@ -2230,6 +2230,18 @@ describe("main", () => {
 		assert.match(output, /^app_ios_e2e_ci_changed=false$/m);
 	});
 
+	test("API changes revalidate the native client contract lane", () => {
+		// #4623: the lane executes the Android client's GraphQL documents against
+		// a live API; schema or signing-gate drift originates in the API crate.
+		const { output } = run(
+			"push",
+			({ base }) => ({ before: base }),
+			"web/api/src/main.rs",
+		);
+		assert.match(output, /^app_android_ci_changed=true$/m);
+		assert.match(output, /^api_module_changed=true$/m);
+	});
+
 	test("a Windows-only push emits packaging without mobile validation", () => {
 		const { output } = run(
 			"push",

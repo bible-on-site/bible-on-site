@@ -583,6 +583,12 @@ const APP_ANDROID_CI_PATHS = [
 	// The production bundle metadata verifier gates the native AAB exactly as
 	// it gates the MAUI one; editing the shared contract must revalidate both.
 	"app/devops/verify_android_dex_metadata.py",
+	// #4623: the lane executes every GraphQL document the Android client issues
+	// against a live API instance. Schema or signing-gate drift originates in
+	// the API crate, so its changes must revalidate the client contract —
+	// a drift that only surfaces on the next android change would already be
+	// merged by then.
+	"web/api",
 ];
 
 // Root docs/ counts as documentation only for inert prose, media and data

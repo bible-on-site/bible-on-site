@@ -21,7 +21,12 @@ class GraphQLSchemaContractIntegrationTest {
         GraphQLOperationClient(URI.create("http://127.0.0.1:3003/"), JavaNetApiTransport()),
     )
 
-    /** Skips the whole class unless the local API answers the cheapest probe. */
+    /**
+     * Skips the whole class unless the local API answers the cheapest probe.
+     * CI exports ANDROID_LIVE_API_INTEGRATION_REQUIRED=true so a missing or
+     * unhealthy API fails the lane instead of passing it through the skip —
+     * the wiring exists to catch schema drift, which a silent skip never can.
+     */
     @Before
     fun assumeLiveLocalApi() {
         val reachable = try {
@@ -30,10 +35,12 @@ class GraphQLSchemaContractIntegrationTest {
         } catch (error: Exception) {
             error is GraphQLOperationException
         }
-        assumeTrue(
-            "no live local API at 127.0.0.1:3003 — start one with cargo make run-api-test",
-            reachable,
-        )
+        val message = "no live local API at 127.0.0.1:3003 — start one with cargo make run-api-test"
+        if (System.getenv("ANDROID_LIVE_API_INTEGRATION_REQUIRED") == "true") {
+            assertTrue(message, reachable)
+        } else {
+            assumeTrue(message, reachable)
+        }
     }
 
     /** The startup operations execute against the live schema and deliver their snapshot shapes. */
