@@ -98,7 +98,7 @@ let snapshot: DivineNameMaskingSettings | null = null;
  */
 const listeners = new Set<() => void>();
 
-const divineNameMaskingSettingsEqual = (
+export const divineNameMaskingSettingsEqual = (
 	a: DivineNameMaskingSettings,
 	b: DivineNameMaskingSettings,
 ): boolean =>
