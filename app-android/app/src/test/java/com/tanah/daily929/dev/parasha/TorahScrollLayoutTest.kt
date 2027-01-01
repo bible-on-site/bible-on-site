@@ -60,7 +60,7 @@ class TorahScrollLayoutTest {
         assertEquals(SpecialLetterForm.LARGE, bereshit.special?.form)
         assertEquals("אלהים", elohim.writtenText(plain))
         assertEquals("א-להים", elohim.writtenText(masked))
-        assertTrue(elohim.pointedText(masked).startsWith("א-להים"))
+        assertEquals("אֱ-לֹהִ֑ים", elohim.pointedText(masked).trim())
         assertEquals(ScrollCoordinate(1, 1, 0), row.pasukStarts.first())
     }
 
