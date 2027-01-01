@@ -121,6 +121,25 @@ engines:
       # loopback dev lane without adding client-side protection. Scoped to the
       # Opengrep engine only.
       - "app-android/app/src/main/java/com/tanah/daily929/dev/search/ui/SearchResultRows.kt"
+      # `Semgrep_javascript_react_rule-dangerouslysetinnerhtml` is categorical for
+      # the API. This reader injects static first-paint markup that
+      # buildSeferStaticScriptureHtml clones out of the same route's live
+      # React-rendered pesukim DOM — React already escaped every text node when
+      # rendering, the transform strips scripts/figures/ids and re-serializes
+      # elements rather than interpolating strings, so no author- or
+      # request-supplied markup composes the HTML. Static pre-hydration markup
+      # cannot exist without an innerHTML-class API, and the repo's biome gate
+      # already audits this exact call site with an inline justification.
+      # Scoped to the Opengrep engine only.
+      - "web/bible-on-site/src/app/929/[number]/components/Sefer.tsx"
+      # `insecure-innerhtml`/`insecure-document-method` fire on any test-side
+      # innerHTML/document-write-class DOM construction. This suite builds its
+      # own fixture elements and serializes them purely to verify the static
+      # scripture transform above — the markup is the test's own Tanah fixture
+      # DOM, never remote or user-controlled input, and a serializer test
+      # cannot exist without reading or writing innerHTML. Scoped to the
+      # Opengrep engine only.
+      - "web/bible-on-site/tests/unit/components/sefer-static-scripture-html.test.ts"
   # This migration fixture is deliberately invalid JSON: it pins how the
   # Android migration reader degrades a corrupt bookmark-names file, so syntax
   # validation cannot apply to it by design. Scoped to the Jackson Linter engine
