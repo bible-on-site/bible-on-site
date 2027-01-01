@@ -9,7 +9,7 @@
         "@pdf-lib/fontkit": "1.1.1",
         "bidi-js": "1.1.0",
         "gematry": "1.0.2",
-        "html-flip-book-react": "0.1.5",
+        "html-flip-book-react": "0.1.8",
         "html-react-parser": "6.1.13",
         "isomorphic-dompurify": "4.10.0",
         "jose": "6.3.1",
@@ -976,9 +976,9 @@
 
     "html-escaper": ["html-escaper@2.0.2", "", {}, "sha512-H2iMtd0I4Mt5eYiapRdIDjp+XzelXQ0tFE4JS7YFwFevXXMmOp9myNrUvCg0D6ws8iqkRPBfKHgbwig1SmlLfg=="],
 
-    "html-flip-book-react": ["html-flip-book-react@0.1.5", "", { "dependencies": { "html-flip-book-vanilla": "0.1.5" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" } }, "sha512-D8TJsZGCanLHiX3oCCsvH68bddWop44xZXGjch7ycKYwebD3frEIly9CXbIZEzdXDdI0e7ErQPKm37wtXdoF2Q=="],
+    "html-flip-book-react": ["html-flip-book-react@0.1.8", "", { "dependencies": { "html-flip-book-vanilla": "0.1.8" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" } }, "sha512-g+e2od/x8lkrfLuhiOa/CX6yKWT8DLd13trSUdQG0d6m6LMwQodl6XZFgmFrtlPlp+/jCxPrXGqg6a/h4hpomw=="],
 
-    "html-flip-book-vanilla": ["html-flip-book-vanilla@0.1.5", "", { "dependencies": { "hammerjs": "^2.0.10", "throttle-debounce": "^5.0.2", "type-fest": "^6.0.3" } }, "sha512-hNoVpNlbqOMDqyrDg3IPb7qsB+0Chie+Lzb2rRqyw9HTUYs64Mb8EtBZPqbQS03cb1z542fcpxKBeiTDw452uA=="],
+    "html-flip-book-vanilla": ["html-flip-book-vanilla@0.1.8", "", { "dependencies": { "hammerjs": "^2.0.10", "throttle-debounce": "^5.0.2", "type-fest": "^6.0.3" } }, "sha512-XkrxiC4uYuApHUHyMQyClBunhni39Ou8KnwZpyi4yZOrmZElT6AU5+vAexc7w+cIfytPrb1S2415EQHLPmHj8w=="],
 
     "html-react-parser": ["html-react-parser@6.1.13", "", { "dependencies": { "domhandler": "6.0.1", "html-dom-parser": "8.1.0", "react-property": "2.0.2", "style-to-js": "2.0.2" }, "peerDependencies": { "@types/react": "0.14 || 15 || 16 || 17 || 18 || 19", "react": "0.14 || 15 || 16 || 17 || 18 || 19" }, "optionalPeers": ["@types/react"] }, "sha512-xCqdCGNllwmftUSbWwFOQVnZPa0b1pWJdypK/xqoGdnIyQ0RCQ+7TI+MkY7fQle7WMeuQFXQeVJfwVRdzbgqmA=="],
 

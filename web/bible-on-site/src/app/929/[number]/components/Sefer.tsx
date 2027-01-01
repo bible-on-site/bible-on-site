@@ -22,7 +22,7 @@ import {
 	TocButton,
 	Toolbar,
 } from "html-flip-book-react/toolbar";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import React, {
 	lazy,
 	memo,
@@ -52,7 +52,14 @@ import type { PerekObj } from "@/data/perek-dto";
 import { getSeferColor } from "@/data/sefer-colors";
 import { SEFER_COVER_EDITION, SEFER_COVER_SUBTITLE } from "@/data/sefer-cover";
 import type { ArticleSummary } from "@/lib/articles";
-import { getDivineNameMaskingSettings } from "@/lib/divine-name-settings";
+import { DEFAULT_DIVINE_NAME_MASKING } from "@/lib/divine-name-masking";
+import {
+	divineNameMaskingSettingsEqual,
+	getDivineNameMaskingServerSnapshot,
+	getDivineNameMaskingSettings,
+	getDivineNameMaskingSnapshot,
+	subscribeDivineNameMasking,
+} from "@/lib/divine-name-settings";
 import type { PerushSummary } from "@/lib/perushim";
 import type {
 	ReadingMetric,
@@ -94,6 +101,11 @@ import { SeferPasukSelectionBar } from "./SeferPasukSelectionBar";
 import { Stuma } from "./Stuma";
 import styles from "./sefer.module.css";
 import { createSeferBookmarkContent } from "./sefer-bookmark-content";
+import {
+	buildSeferStaticScriptureHtml,
+	FLAT_PEREK_TEXT_ATTR,
+	seferStaticTanahpediaHref,
+} from "./sefer-static-scripture-html";
 import { buildSeferChapterBookmarks } from "./sefer-bookmarks";
 import {
 	articleDocumentTitle,
@@ -172,8 +184,91 @@ const SeferScriptureText = memo(function SeferScriptureText({
 	const recitationEnabled = useRecitationEnabled();
 	const openPerush = useSeferOpenPerush(pagePerekId);
 	const selectionMode = useSeferPasukSelectionMode(pagePerekId);
+	const router = useRouter();
 	const interactivePasukNum =
 		recitationEnabled || selectionMode || openPerush != null;
+	const onStaticArticleClick = useCallback(
+		(event: React.MouseEvent<HTMLElement>) => {
+			if (
+				event.defaultPrevented ||
+				event.button !== 0 ||
+				event.metaKey ||
+				event.altKey ||
+				event.ctrlKey ||
+				event.shiftKey
+			)
+				return;
+			const href = seferStaticTanahpediaHref(event.target);
+			if (!href) return;
+			event.preventDefault();
+			router.push(href);
+		},
+		[router],
+	);
+	const divineNameMasking = useSyncExternalStore(
+		subscribeDivineNameMasking,
+		getDivineNameMaskingSnapshot,
+		getDivineNameMaskingServerSnapshot,
+	);
+	// A masking round trip can leave the not-yet-committed flat source in the
+	// old spelling while this render clones it; after one nondefault value,
+	// keep the canonical React renderer for this mounted reader.
+	const [maskingBecameNonDefault, setMaskingBecameNonDefault] = useState(
+		() =>
+			!divineNameMaskingSettingsEqual(
+				divineNameMasking,
+				DEFAULT_DIVINE_NAME_MASKING,
+			),
+	);
+	useEffect(() => {
+		if (
+			!divineNameMaskingSettingsEqual(
+				divineNameMasking,
+				DEFAULT_DIVINE_NAME_MASKING,
+			)
+		)
+			setMaskingBecameNonDefault(true);
+	}, [divineNameMasking]);
+	const staticHtml = useMemo(() => {
+		if (
+			interactivePasukNum ||
+			maskingBecameNonDefault ||
+			typeof document === "undefined" ||
+			!divineNameMaskingSettingsEqual(
+				divineNameMasking,
+				DEFAULT_DIVINE_NAME_MASKING,
+			)
+		)
+			return null;
+		const source = document.querySelector<HTMLElement>(
+			`[${FLAT_PEREK_TEXT_ATTR}="${pagePerekId}"]`,
+		);
+		if (!source) return null;
+		return buildSeferStaticScriptureHtml(source, {
+			verse: recitationStyles.verse,
+			pasuk: recitationStyles.pasuk,
+			pasukNum: styles.pasukNum,
+			qri: styles.qri,
+			tanahpediaLink: styles.tanahpediaLink,
+		});
+	}, [
+		divineNameMasking,
+		interactivePasukNum,
+		maskingBecameNonDefault,
+		pagePerekId,
+	]);
+	if (!interactivePasukNum && staticHtml) {
+		return (
+			// biome-ignore lint/a11y/useKeyWithClickEvents: delegated link clicks; Enter on a link fires click too
+			<article
+				className={styles.perekText}
+				data-tanahpedia-pesukim-scope=""
+				onClick={onStaticArticleClick}
+				// biome-ignore lint/security/noDangerouslySetInnerHtml: cloned from the same route's React-server-rendered pesukim, not author-supplied HTML
+				dangerouslySetInnerHTML={{ __html: staticHtml }}
+			/>
+		);
+	}
 	return (
 		<article className={styles.perekText} data-tanahpedia-pesukim-scope="">
 			{perek.pesukim.map((pasuk, pasukIdx) => {
