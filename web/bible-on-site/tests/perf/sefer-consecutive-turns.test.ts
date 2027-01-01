@@ -481,7 +481,7 @@ for (const stallPhase of ["input", "animation"] as const) {
 					},
 					{ property, value },
 				);
-				expect(await page.evaluate(turnContentIsVisible)).toBe(false);
+				expect(await page.evaluate(turnContentIsVisible, {})).toBe(false);
 				await page.evaluate(
 					(name) =>
 						document
@@ -490,7 +490,7 @@ for (const stallPhase of ["input", "animation"] as const) {
 					property,
 				);
 			}
-			expect(await page.evaluate(turnContentIsVisible)).toBe(true);
+			expect(await page.evaluate(turnContentIsVisible, {})).toBe(true);
 			const inputPoint = await prepareTurnInput(page, "toolbar");
 			// Wake the browser rendering pipeline with one unmeasured turn. Otherwise
 			// headless Chromium can idle for hundreds of milliseconds before the first
