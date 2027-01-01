@@ -229,7 +229,7 @@ extension TanahDaily929UITests {
         let switchControl = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: 40, dy: 0))
 
-        preferences.tap()
+        tapWhenNavigationIdle(preferences, in: app)
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         waitForNavigationIdle(in: app)
         XCTAssertEqual(toggle.value as? String, "0")
@@ -237,17 +237,18 @@ extension TanahDaily929UITests {
         XCTAssertTrue(waitForSwitchValue("1", on: toggle))
         captureScreenshot(name: "after-preferences-masora-enabled")
         verifyScripturePreferences(app: app)
-        back.tap()
+        tapWhenNavigationIdle(back, in: app)
         XCTAssertTrue(masora.waitForExistence(timeout: 5))
         waitForNavigationIdle(in: app)
 
-        preferences.tap()
+        tapWhenNavigationIdle(preferences, in: app)
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         waitForNavigationIdle(in: app)
         switchControl.tap()
         XCTAssertTrue(waitForSwitchValue("0", on: toggle))
-        back.tap()
+        tapWhenNavigationIdle(back, in: app)
         XCTAssertTrue(preferences.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
         XCTAssertFalse(masora.exists)
     }
 
