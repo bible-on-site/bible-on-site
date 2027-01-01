@@ -153,7 +153,8 @@ export function TiqqunToolbar({
 	onBeforeChoose,
 }: {
 	title: string;
-	startLabel: string;
+	/** Left out where no Torah scroll is shown. */
+	startLabel?: string;
 	settings: TiqqunSettings;
 	fullscreenTarget: RefObject<Element | null>;
 	/** Runs while the old view is still on the page. */
@@ -181,16 +182,18 @@ export function TiqqunToolbar({
 					{title}
 				</span>
 				<div className={styles.actions}>
-					<a
-						className={styles.action}
-						title={startLabel}
-						href={`#${settings.view === "scroll" ? "written" : "pointed"}-${UNIT_START_ANCHOR}`}
-					>
-						<Icon>
-							<path d="M5 4h14M12 20V9M7 13l5-5 5 5" />
-						</Icon>
-						<span className={styles.besideIcon}>{startLabel}</span>
-					</a>
+					{startLabel && (
+						<a
+							className={styles.action}
+							title={startLabel}
+							href={`#${settings.view === "scroll" ? "written" : "pointed"}-${UNIT_START_ANCHOR}`}
+						>
+							<Icon>
+								<path d="M5 4h14M12 20V9M7 13l5-5 5 5" />
+							</Icon>
+							<span className={styles.besideIcon}>{startLabel}</span>
+						</a>
+					)}
 					<FullscreenButton target={fullscreenTarget} />
 				</div>
 			</div>

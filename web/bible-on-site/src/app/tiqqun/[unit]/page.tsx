@@ -4,10 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ReaderSettings from "@/app/929/[number]/components/ReaderSettings";
 import { hebrewSerif, taameyD } from "@/app/929/[number]/hebrew-font";
-import {
-	HaftaraSection,
-	HaftaraVariants,
-} from "@/app/parasha/[unit]/components/HaftaraSection";
+import { haftarahOf } from "@/app/parasha/[unit]/components/HaftaraSection";
 import { resolveParashaSegment } from "@/data/parasha/parasha-slugs";
 import {
 	getAdjacentParashaUnits,
@@ -30,7 +27,7 @@ import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
 import { TIQQUN_LABEL, TIQQUN_ROOT, tiqqunHref } from "@/lib/tiqqun";
 import cloth from "../cloth.module.css";
-import { ScrollStage } from "./components/ScrollColumn";
+import { HaftarahStage, ScrollStage } from "./components/ScrollColumn";
 import { TiqqunReader } from "./components/TiqqunReader";
 import styles from "./tiqqun.module.css";
 
@@ -90,6 +87,7 @@ export async function generateMetadata({
 function ParashaReading({ unit }: { unit: ReadingUnit }) {
 	const { prev, next } = getAdjacentParashaUnits(unit.unitId);
 	const columns = getScrollColumnsForUnit(unit);
+	const haftarah = haftarahOf(unit);
 	return (
 		<>
 			<nav className={styles.breadcrumb} aria-label="מיקום באתר">
@@ -110,12 +108,11 @@ function ParashaReading({ unit }: { unit: ReadingUnit }) {
 				title={`פרשת ${unit.heading}`}
 				divisions={getParashaDivisions(unit)}
 				startLabel="לתחילת הפרשה"
+				hasHaftarah={haftarah.haftarot.length > 0}
 			>
 				<ScrollStage columns={columns} />
+				{haftarah.haftarot.length > 0 && <HaftarahStage {...haftarah} />}
 			</TiqqunReader>
-			<div className={styles.haftarah}>
-				<HaftaraSection unit={unit} entityRefsByPerek={{}} />
-			</div>
 			<nav className={styles.unitNav} aria-label="ניווט בין פרשיות">
 				{prev && (
 					<Link href={tiqqunHref(prev.slug)} rel="prev">
@@ -160,34 +157,27 @@ function SpecialReading({ reading }: { reading: OccasionReading }) {
 					<li key={note}>{note}</li>
 				))}
 			</ul>
-			{scrolls.length > 0 && (
-				<TiqqunReader
-					title={occasion.name}
-					divisions={divisions}
-					startLabel="לתחילת הקריאה"
-				>
-					{scrolls.map((ranges, index) => (
-						<ScrollStage
-							// biome-ignore lint/suspicious/noArrayIndexKey: scrolls are positional
-							key={index}
-							columns={getScrollColumns(ranges)}
-							index={index}
-							titleOffset={
-								withWeeklyParasha ? 1 : scrolls.length > 1 ? 0 : undefined
-							}
-						/>
-					))}
-				</TiqqunReader>
-			)}
-			{haftarot.length > 0 && (
-				<div className={styles.haftarah}>
-					<HaftaraVariants
-						haftarot={haftarot}
-						notes={[]}
-						entityRefsByPerek={{}}
+			<TiqqunReader
+				title={occasion.name}
+				divisions={divisions}
+				startLabel={scrolls.length > 0 ? "לתחילת הקריאה" : undefined}
+				hasHaftarah={haftarot.length > 0}
+			>
+				{scrolls.map((ranges, index) => (
+					<ScrollStage
+						// biome-ignore lint/suspicious/noArrayIndexKey: scrolls are positional
+						key={index}
+						columns={getScrollColumns(ranges)}
+						index={index}
+						titleOffset={
+							withWeeklyParasha ? 1 : scrolls.length > 1 ? 0 : undefined
+						}
 					/>
-				</div>
-			)}
+				))}
+				{haftarot.length > 0 && (
+					<HaftarahStage haftarot={haftarot} notes={[]} />
+				)}
+			</TiqqunReader>
 		</>
 	);
 }

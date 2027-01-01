@@ -68,7 +68,7 @@ export interface ScrollRow {
 }
 
 export interface ScrollColumn {
-	/** 1-based column number, 1–245. */
+	/** 1-based column number; 1-245 in a Sefer Torah. */
 	number: number;
 	rows: ScrollRow[];
 	/** Width of the longest row in ems. */
@@ -109,7 +109,7 @@ const LETTER_WIDTHS: Record<string, number> = {
 };
 const WORD_SPACE = 0.3;
 /** Room the common column gives its rows; songs may need a wider one. */
-const COLUMN_WIDTH = 19.5;
+export const COLUMN_WIDTH = 19.5;
 
 export const INVERTED_NUN = "׆";
 
@@ -149,9 +149,19 @@ function pointedValue(
 	};
 }
 
-function blockWords(block: string, ranges: ScriptureRange[]): ScrollWord[] {
-	const [start, end] = block.split("-").map(parseCoordinate);
-	const words: ScrollWord[] = [];
+/** A blank space the scribe leaves between two portions of the text. */
+export interface SectionBreak {
+	section: "ptuha" | "stuma";
+	inUnit: boolean;
+}
+
+/** The words and section breaks from one coordinate through another. */
+export function scanText(
+	start: Required<ScriptureCoordinate>,
+	end: Required<ScriptureCoordinate>,
+	ranges: ScriptureRange[],
+): (ScrollWord | SectionBreak)[] {
+	const found: (ScrollWord | SectionBreak)[] = [];
 	for (let perekId = start.perekId; perekId <= end.perekId; perekId++) {
 		const { pesukim } = getPerekByPerekId(perekId);
 		pesukim.forEach(({ segments }, pasukIndex) => {
@@ -160,15 +170,21 @@ function blockWords(block: string, ranges: ScriptureRange[]): ScrollWord[] {
 				if (
 					compareCoordinates(coordinate, start, "start") < 0 ||
 					compareCoordinates(coordinate, end, "start") > 0 ||
-					(segment.type !== "ktiv" && segment.type !== "qri") ||
 					// Read from the ktiv word that already represents it.
 					(segment.type === "qri" && segment.ktivOffset !== undefined)
 				) {
 					return;
 				}
+				const inUnit = ranges.some((range) =>
+					rangeContainsCoordinate(range, coordinate),
+				);
+				if (segment.type === "ptuha" || segment.type === "stuma") {
+					found.push({ section: segment.type, inUnit });
+					return;
+				}
 				const key = `${perekId}:${pasukIndex + 1}:${segmentIndex}`;
 				const isNun = segment.value.includes(INVERTED_NUN);
-				words.push({
+				found.push({
 					...coordinate,
 					...(isNun
 						? { pointed: INVERTED_NUN }
@@ -180,14 +196,33 @@ function blockWords(block: string, ranges: ScriptureRange[]): ScrollWord[] {
 					...(source.specialLetters[key]
 						? { special: source.specialLetters[key] }
 						: {}),
-					inUnit: ranges.some((range) =>
-						rangeContainsCoordinate(range, coordinate),
-					),
+					inUnit,
 				});
 			});
 		});
 	}
-	return words;
+	return found;
+}
+
+export const isWord = (item: ScrollWord | SectionBreak): item is ScrollWord =>
+	"written" in item;
+
+function blockWords(block: string, ranges: ScriptureRange[]): ScrollWord[] {
+	const [start, end] = block.split("-").map(parseCoordinate);
+	return scanText(start, end, ranges).filter(isWord);
+}
+
+/** One row of the given word groups. */
+export function toRow(blocks: ScrollWord[][], isOpen: boolean): ScrollRow {
+	return {
+		blocks,
+		isOpen,
+		pesukim: blocks
+			.flat()
+			.filter((word) => word.segmentIndex === 0)
+			.map(({ perekId, pasuk }) => ({ perekId, pasuk })),
+		width: writtenWidth(blocks),
+	};
 }
 
 function writtenWidth(blocks: ScrollWord[][]): number {
@@ -219,20 +254,12 @@ export function getScrollColumns(ranges: ScriptureRange[]): ScrollColumn[] {
 		word.segmentIndex === 0;
 	return source.columns.flatMap((sourceRows, index) => {
 		if (!columnOverlaps(sourceRows, ranges)) return [];
-		const rows = sourceRows.map((sourceRow): ScrollRow => {
-			const blocks = blocksOf(sourceRow).map((block) =>
-				blockWords(block, ranges),
-			);
-			return {
-				blocks,
-				isOpen: sourceRow.endsWith("."),
-				pesukim: blocks
-					.flat()
-					.filter((word) => word.segmentIndex === 0)
-					.map(({ perekId, pasuk }) => ({ perekId, pasuk })),
-				width: writtenWidth(blocks),
-			};
-		});
+		const rows = sourceRows.map((sourceRow) =>
+			toRow(
+				blocksOf(sourceRow).map((block) => blockWords(block, ranges)),
+				sourceRow.endsWith("."),
+			),
+		);
 		const unitStartRow = rows.findIndex((row) =>
 			row.blocks.flat().some(isStart),
 		);

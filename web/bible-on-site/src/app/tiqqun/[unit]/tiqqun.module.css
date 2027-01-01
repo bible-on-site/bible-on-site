@@ -558,6 +558,14 @@
 	stroke-linejoin: round;
 }
 
+.roller:disabled {
+	cursor: default;
+}
+
+.roller:disabled .arrow {
+	display: none;
+}
+
 @media (hover: hover) {
 	.stage .roller:hover .arrow {
 		color: #fff6df;
@@ -1034,7 +1042,10 @@
 	list-style: none;
 }
 
-.aliyahList button {
+.aliyahList :is(button, a) {
+	display: flex;
+	align-items: center;
+	gap: 0.35em;
 	min-height: 44px;
 	padding: 4px 12px;
 	border: 1px solid rgb(236 208 138 / 45%);
@@ -1051,15 +1062,24 @@
 }
 
 @media (hover: hover) {
-	.aliyahList button:enabled:hover {
+	.aliyahList :is(a, button:enabled):hover {
 		background: rgb(255 236 190 / 16%);
 	}
 }
 
-.aliyahList button:focus-visible,
+.aliyahList :is(button, a):focus-visible,
 .division select:focus-visible {
 	outline: 3px solid #ffffff;
 	outline-offset: 2px;
+}
+
+.aliyahList button[aria-pressed="true"] {
+	background: linear-gradient(#f7ecd0, #e2cd9b);
+}
+
+.aliyahList button[aria-pressed="true"],
+.aliyahList button[aria-pressed="true"] b {
+	color: #2b1a08;
 }
 
 .aliyahList button:disabled {
@@ -1073,7 +1093,7 @@
 		overflow-x: auto;
 	}
 
-	.aliyahList button {
+	.aliyahList :is(button, a) {
 		white-space: nowrap;
 	}
 }
@@ -1096,30 +1116,11 @@
 	text-decoration: underline;
 }
 
-/* The haftarah lies beside the Torah scroll, on a sheet of its own. */
+/* The toolbar covers the top of the screen. */
 .haftarah {
-	--foreground: #17130d;
-	--muted-text: #5d4220;
-	--pasuk-num-color: #6b3410;
-	--link-accent: #6b3410;
-	margin: 40px auto 0;
-	padding: 1px 12px 24px;
-	width: min(1040px, 100% - 24px);
-	color: var(--foreground);
-	background: var(--grain), #f1e4c6;
-	box-shadow:
-		inset 0 0 40px rgb(120 80 30 / 26%),
-		0 10px 22px rgb(0 0 0 / 45%);
+	scroll-margin-block-start: 130px;
 }
 
-.haftarah > section {
-	border-block-start: 0;
-}
-
-:global(html[data-a11y-contrast="high"]) .haftarah {
-	--foreground: #000000;
-	--muted-text: #000000;
-	--pasuk-num-color: #000000;
-	--link-accent: #000000;
-	background: #ffffff;
+.haftarah .notes {
+	margin-block-start: 20px;
 }

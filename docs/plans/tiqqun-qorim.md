@@ -46,8 +46,12 @@ computed as in the MAUI app and pinned to the same published schedule.
 Special days have pages of the same kind, with one scroll for each Sefer Torah
 taken out. The reader picks the division of the aliyot (Shabbat, weekday,
 custom or joined parasha), starting from the custom saved in the reader
-settings. The haftarah follows the scroll as vocalized text, since the row data
-covers the Torah only.
+settings.
+
+The haftarah lies below on a scroll of its own, in the same casing and views.
+No tradition says where its columns and rows begin, so `haftarah-scroll.ts`
+breaks them for even rows and keeps the open and closed sections. It shows one
+custom at a time, starting from the saved one.
 
 Possible later additions: the second festival days of the diaspora, joined
 parashot on one page, and recitation that follows the rows.
