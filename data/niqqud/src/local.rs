@@ -55,3 +55,23 @@ pub(crate) fn marks(id: &str, mut word: String) -> String {
         _ => word,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::marks;
+
+    #[test]
+    fn decalogue_meteg_ordering_leaves_unmarked_words_unchanged() {
+        assert_eq!(marks("Exod.20.13", "תִּֿרְצָֽ֖ח".into()), "תִּֿרְצָ֖\u{034f}ֽח");
+        for (id, word) in [("Exod.20.13", "תִּֿרְצָ֖ח"), ("Deut.5.6", "עֲבָדִ֑ים")]
+        {
+            assert_eq!(marks(id, word.into()), word);
+        }
+    }
+
+    #[test]
+    fn only_the_conventional_name_vowels_select_a_holam_reading() {
+        assert_eq!(marks("Gen.1.1", "לַיהוָֽה".into()), "לַיהֹוָֽה");
+        assert_eq!(marks("Gen.1.1", "יהוה".into()), "יהוה");
+    }
+}

@@ -50,6 +50,34 @@ fn positions(bytes: &[u8]) -> Result<Positions> {
     Ok(index)
 }
 
+/// Load the pinned scan positions and attribute them in the reading source.
+fn load_print_positions(
+    file: &Path,
+    digest: &str,
+    source: &mut serde_json::Value,
+) -> Result<Positions> {
+    ensure!(
+        digest == QRI,
+        "print positions require the matching qri and segment order"
+    );
+    let bytes = fs::read(file)?;
+    ensure!(
+        hex(&Sha256::digest(&bytes)) == PRINT,
+        "unexpected print positions"
+    );
+    let index = positions(&bytes)?;
+    source["geayot"] = json!({
+        "edition": "Meir Letteris, Berlin 1866, second edition",
+        "copies": [
+            "https://archive.org/details/letteris-tanakh-2nd-edition-berlin-1866-images",
+            "https://archive.org/details/letteris-2nd-edition-berlin-1866-images"
+        ],
+        "use": "Independently located meteg positions in the printed pages",
+        "positionsSha256": PRINT,
+    });
+    Ok(index)
+}
+
 pub(super) fn generate(
     corpus_path: &Path,
     print: Option<&Path>,
@@ -66,25 +94,7 @@ pub(super) fn generate(
         "qriSha256": digest,
     });
     if let Some(file) = print {
-        ensure!(
-            digest == QRI,
-            "print positions require the matching qri and segment order"
-        );
-        let bytes = fs::read(file)?;
-        ensure!(
-            hex(&Sha256::digest(&bytes)) == PRINT,
-            "unexpected print positions"
-        );
-        index = positions(&bytes)?;
-        source["geayot"] = json!({
-            "edition": "Meir Letteris, Berlin 1866, second edition",
-            "copies": [
-                "https://archive.org/details/letteris-tanakh-2nd-edition-berlin-1866-images",
-                "https://archive.org/details/letteris-2nd-edition-berlin-1866-images"
-            ],
-            "use": "Independently located meteg positions in the printed pages",
-            "positionsSha256": PRINT,
-        });
+        index = load_print_positions(file, &digest, &mut source)?;
     }
     emit(&verses, index, source, out)
 }
@@ -144,13 +154,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shipped_positions_match_the_edition_and_behar() -> Result<()> {
-        let bytes = include_bytes!("../print-geayot.json");
-        assert_eq!(hex(&Sha256::digest(bytes)), PRINT);
-        let index = positions(bytes)?;
+    fn shipped_positions_are_validated_attributed_and_match_behar() -> Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("print-geayot.json");
+        let mut source = json!({});
+        let error = load_print_positions(&path, "another qri", &mut source).unwrap_err();
+        assert!(error.to_string().contains("matching qri"));
+        assert!(source.get("geayot").is_none());
+        let missing_directory = tempfile::tempdir()?;
+        assert!(
+            load_print_positions(
+                &missing_directory.path().join("missing.json"),
+                QRI,
+                &mut source
+            )
+            .is_err()
+        );
+        let index = load_print_positions(&path, QRI, &mut source)?;
         assert_eq!(index.values().map(Vec::len).sum::<usize>(), 24_145);
         assert!(index[&(115, 2, 5)].contains(&(2, 'א')));
         assert!(index[&(115, 2, 15)].contains(&(2, 'ש')));
+        assert_eq!(
+            source["geayot"],
+            json!({
+                "edition": "Meir Letteris, Berlin 1866, second edition",
+                "copies": [
+                    "https://archive.org/details/letteris-tanakh-2nd-edition-berlin-1866-images",
+                    "https://archive.org/details/letteris-2nd-edition-berlin-1866-images"
+                ],
+                "use": "Independently located meteg positions in the printed pages",
+                "positionsSha256": PRINT,
+            })
+        );
         Ok(())
     }
 
@@ -163,6 +197,48 @@ mod tests {
         let error = generate(&fixture, Some(tmp.path()), &mut out).unwrap_err();
         assert!(error.to_string().contains("unexpected print positions"));
         assert!(out.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn report_segment_count_errors_and_summary_write_failures() -> Result<()> {
+        let mismatched = corpus::Verse {
+            id: "Gen.1.1".into(),
+            perek: 1,
+            pasuk: 1,
+            segments: vec![(1, "ברא בית".into())],
+        };
+        let error = emit(
+            std::slice::from_ref(&mismatched),
+            Positions::new(),
+            json!({}),
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), "Gen.1.1: expected one word per qri");
+
+        let verse = corpus::Verse {
+            segments: vec![(1, "ברא".into())],
+            ..mismatched
+        };
+        let mut complete = Vec::new();
+        emit(
+            std::slice::from_ref(&verse),
+            Positions::new(),
+            json!({}),
+            &mut complete,
+        )?;
+        let first_line = complete.iter().position(|&byte| byte == b'\n').unwrap() + 1;
+        let mut storage = vec![0; first_line];
+        let mut limited = &mut storage[..];
+        let error = emit(
+            std::slice::from_ref(&verse),
+            Positions::new(),
+            json!({}),
+            &mut limited,
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), "failed to write whole buffer");
         Ok(())
     }
 
