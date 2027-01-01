@@ -72,7 +72,7 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     /** One-shot request carried from the reader sheet into the preferences pack row. */
     var perushimDownloadRequested = false
 
-    /** One-shot reader interaction restoration payload consumed by the next reader construction. */
+    /** Reader interaction handoff restored by construction and refreshed before each native-surface replacement. */
     var readerInteractionRestore: ReaderInteractionRestore? = null
 
     /** One-shot exact perush landing carried by a search-result push, consumed by the next reader construction. */
@@ -123,6 +123,9 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
 
     /** The scaffold resolution summary captured for the currently rendered non-home route. */
     var scaffoldResolutionSummary by mutableStateOf<List<Pair<String, String>>>(emptyList())
+
+    /** Dynamic center-pill title supplied by a destination whose route alone cannot name the detail page. */
+    var capsuleTitleOverride by mutableStateOf<String?>(null)
 
     /** The live perek reader surface while a reader route renders — the Back pipeline consults it. */
     var readerSurface by mutableStateOf<com.tanah.daily929.dev.reader.ui.PerekReaderSurface?>(null)

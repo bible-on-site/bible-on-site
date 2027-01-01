@@ -37,6 +37,7 @@ import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.text.TikkunWord
 import com.tanah.daily929.dev.reader.text.TikkunWordKind
 import com.tanah.daily929.dev.reader.ui.TikkunFlowView
+import com.tanah.daily929.dev.reader.ui.appendScripture
 import com.tanah.daily929.dev.shell.automationResourceId
 
 /** Renders one item inside the Parasha reader list. */
@@ -170,7 +171,7 @@ private fun PasukTextRow(
                         fontWeight = if (span.bold) FontWeight.Bold else FontWeight.Normal,
                     ),
                 ) {
-                    append(span.text)
+                    appendScripture(span)
                 }
             }
         }

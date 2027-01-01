@@ -56,6 +56,8 @@ When a change affects user-visible UI, show before/after evidence in the pull re
 
 Upload that evidence as issue/PR attachments or CI artifacts and link to it. Do not add the evidence files to Git.
 
+For Android emulator frames use `app-android/tools/evidence-capture.mjs` rather than hand-rolled adb sequences. Capture the `internal` build type — the debug variant is a contract-probe shell without the product surfaces. The tool uninstalls before installing because `adb install -r` can report success without replacing a divergent build, relaunches cold per surface instead of pressing BACK (over-pressing exits the app into the launcher), and fails fast when the package vanishes mid-run. Multiple agent lanes share this machine's emulators, so keep capture sequences short and prefer a dedicated serial; verify no other lane is mid-test before installing. When evidence needs a master comparison build in a scratch worktree, `git worktree lock` it — unlocked scratch worktrees can be reaped by hygiene automation mid-capture.
+
 # Artifact and Evidence Approval
 
 Never commit or push artifacts or validation evidence into this repository without prior, explicit approval from **DoradSoft** for the particular materials and repository destination. This includes **before/after pictures**, other screenshots, recordings, traces, logs, generated reports, handoff bundles, downloadable archives and source/font snapshots. The restriction applies to every branch and directory, including module-scoped `docs/evidence/`; existing tracked evidence is not permission to add more.

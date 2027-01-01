@@ -121,6 +121,31 @@ public enum ShellNavigationCommand: Equatable, Sendable {
     case openAppLink(AppLinkTarget)
 }
 
+/// Interactive-pop admission shared by UIKit's gesture delegate and the
+/// UI-test readiness probe. The probe must never pass while the real gesture
+/// would still veto the swipe.
+public enum ShellInteractivePopEligibility {
+    public static func isEligible(
+        controllerCount: Int,
+        hasActiveTransition: Bool,
+        navigationInFlight: Bool
+    ) -> Bool {
+        controllerCount > 1
+            && isIdle(
+                hasActiveTransition: hasActiveTransition,
+                navigationInFlight: navigationInFlight
+            )
+    }
+
+    /// Whether UIKit and the shell command lane have both settled enough for a new user interaction.
+    public static func isIdle(
+        hasActiveTransition: Bool,
+        navigationInFlight: Bool
+    ) -> Bool {
+        !hasActiveTransition && !navigationInFlight
+    }
+}
+
 public enum ShellNavigationAdmissionAction: Equatable, Sendable {
     case performed
     case absorbed
@@ -139,9 +164,19 @@ public struct ShellNavigationAdmission: Equatable, Sendable {
     }
 }
 
-public struct PasukLinkReplay: Equatable, Sendable {
-    public let target: ReaderTarget
-    public let revision: Int
+/// Latest undelivered pasuk scroll requested through an app link. The
+/// sequence is monotonic so repeating even the identical link is observably
+/// fresh instead of collapsing into route equality.
+public struct PasukLinkCommand: Equatable, Sendable {
+    public let perekID: Int
+    public let pasukNumber: Int
+    public let sequence: Int
+
+    public init(perekID: Int, pasukNumber: Int, sequence: Int) {
+        self.perekID = perekID
+        self.pasukNumber = pasukNumber
+        self.sequence = sequence
+    }
 }
 
 public struct ShellNavigationState: Equatable, Sendable {
@@ -150,7 +185,7 @@ public struct ShellNavigationState: Equatable, Sendable {
     public let navigationInFlight: Bool
     public let currentGeneration: Int?
     public let pendingAppLink: AppLinkTarget?
-    public let pasukLinkReplay: PasukLinkReplay?
+    public let pasukLinkCommand: PasukLinkCommand?
 
     public init(
         startupComplete: Bool,
@@ -158,13 +193,13 @@ public struct ShellNavigationState: Equatable, Sendable {
         navigationInFlight: Bool,
         currentGeneration: Int?,
         pendingAppLink: AppLinkTarget?,
-        pasukLinkReplay: PasukLinkReplay? = nil
+        pasukLinkCommand: PasukLinkCommand? = nil
     ) {
         self.startupComplete = startupComplete
         self.stack = stack
         self.navigationInFlight = navigationInFlight
         self.currentGeneration = currentGeneration
         self.pendingAppLink = pendingAppLink
-        self.pasukLinkReplay = pasukLinkReplay
+        self.pasukLinkCommand = pasukLinkCommand
     }
 }

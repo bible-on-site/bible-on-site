@@ -53,9 +53,9 @@ internal fun ParashaScreen(
     windowMetrics: ShellWindowMetrics,
     navigation: ParashaNavigation,
 ) {
-    val perekCatalog = state.catalog
     val scroll = remember(state) { state.parashaScroll }
     val uiState = rememberParashaUiState(state)
+    LaunchedEffect(uiState, state.preferenceVersion) { uiState.refreshCustomsFromStore() }
     val loadedCatalog = uiState.catalog
     val activeUnit = rememberParashaActiveUnit(readerRoute, loadedCatalog, state)
     ParashaAnalytics(readerRoute != null, activeUnit, uiState.catalogLoading)
@@ -86,7 +86,6 @@ internal fun ParashaScreen(
             else -> ParashaListContent(
                 catalog = loadedCatalog,
                 listState = scroll.catalog,
-                perekCatalog = perekCatalog,
                 layout = layout,
                 onSelectParasha = navigation.onSelectParasha,
             )
@@ -205,12 +204,14 @@ internal fun parashaReaderDisplay(
     taamimTable: TaamimVariantsTable?,
     layout: ParashaLayout,
     scroll: ParashaScrollState,
+    tiqqun: TiqqunState,
 ): ParashaDisplay {
     val preferences = state.preferences
     val inputs = remember(preferences, taamimTable, state.preferenceVersion) {
         parashaDisplayInputs(preferences, taamimTable)
     }
-    return ParashaDisplay(state.catalog, preferences, inputs, layout, scroll.readingModes, scroll.selection)
+    val interaction = ParashaReaderInteraction(scroll.readingModes, scroll.selection, tiqqun)
+    return ParashaDisplay(state.catalog, preferences, inputs, layout, interaction)
 }
 
 @Composable

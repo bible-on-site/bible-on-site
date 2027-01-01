@@ -9,6 +9,7 @@ import { dumpImpactCoverage } from "../../../../shared/tests-util/e2e-impact";
 import { shouldMeasureCov } from "../../../../shared/tests-util/environment.mjs";
 import { TABLET_MIN_WIDTH } from "../../../src/hooks/useIsWideEnough";
 import { sanitizeCoverage } from "../coverage/sanitize-coverage.mjs";
+import { trackTurnVisibilityPageEvidence } from "../turn-visibility-diagnostics";
 
 declare global {
 	interface Window {
@@ -51,6 +52,7 @@ const test = testBase.extend<{
 	],
 
 	context: async ({ context }, use) => {
+		context.on("page", trackTurnVisibilityPageEvidence);
 		if (shouldMeasureCov) await coverageSetup(context);
 
 		await use(context);

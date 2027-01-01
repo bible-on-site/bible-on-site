@@ -167,6 +167,22 @@ public class ReaderCarouselContractTests
                 "rendered links must reach the shared control's forwarding handler");
     }
 
+    [Fact]
+    public void Inline_commentary_surfaces_the_stored_reading_time_badge()
+    {
+        var template = XDocument.Load(Path.Join(AppRoot, "Controls", "InlinePerushimView.xaml"));
+
+        var badge = template.Descendants().Single(element =>
+            element.Name.LocalName == "Label" &&
+            (string?)element.Attribute("AutomationId") == "InlinePerushReadingTimeBadge");
+
+        badge.Attribute("Text")?.Value.Should().Be("{Binding ReadingTimeBadge}",
+            "the rendered perush row binds the same stored metric label as the picker");
+        badge.Attribute("IsVisible")?.Value.Should().Be(
+            "{Binding ReadingTimeBadge, Converter={StaticResource StringNotEmptyConverter}}",
+            "pre-metric packs and zero/absent rows must omit the badge instead of fabricating an estimate");
+    }
+
     /// <summary>Returns a method body, including nested lambda blocks, for source-contract assertions.</summary>
     private static string BodyOf(string source, string methodName)
     {

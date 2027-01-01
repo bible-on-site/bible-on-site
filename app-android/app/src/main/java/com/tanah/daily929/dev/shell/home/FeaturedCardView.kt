@@ -1,15 +1,16 @@
 package com.tanah.daily929.dev.shell.home
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,13 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,6 +56,9 @@ internal data class FeaturedCardCopy(
 
 /** The resolved-card content model — copy precomputed by the home binder. */
 internal data class FeaturedCardResolvedModel(
+    /** The resolved perek's catalog identity — the index picker preselects it as the reference picker does. */
+    val perekId: Int,
+
     /** The mode-dependent copy set. */
     val copy: FeaturedCardCopy,
 
@@ -131,10 +133,8 @@ internal fun FeaturedCard(
             .fillMaxWidth()
             .automationResourceId("HomeDailyPerek", accessibilityText)
             .then(clickableModifier),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(28.dp),
+        color = HomeBrandColors.navy,
     ) {
         FeaturedCardContent(state, onRetry)
     }
@@ -146,7 +146,7 @@ private fun FeaturedCardContent(state: FeaturedCardUiState, onRetry: () -> Unit)
         if (state is FeaturedCardUiState.Resolved && state.model.decorativeGlyph.isNotEmpty()) {
             FeaturedCardGlyph(state.model.decorativeGlyph, Modifier.matchParentSize())
         }
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (state) {
                 FeaturedCardUiState.Loading -> FeaturedCardMessage(ShellCopy.FEATURED_LOADING)
                 FeaturedCardUiState.Error -> {
@@ -175,9 +175,9 @@ private fun FeaturedCardGlyph(glyph: String, modifier: Modifier) {
             modifier = Modifier
                 .rotate(FEATURED_GLYPH_ROTATION)
                 .clearAndSetSemantics { hideFromAccessibility() },
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = FEATURED_GLYPH_ALPHA),
+            color = Color.White.copy(alpha = FEATURED_GLYPH_ALPHA),
             fontFamily = ShellFontFamily,
-            fontSize = 100.sp,
+            fontSize = 156.sp,
             maxLines = 1,
         )
     }
@@ -190,75 +190,94 @@ private fun FeaturedCardMessage(message: String) {
         modifier = Modifier
             .fillMaxWidth()
             .testTag(ShellAutomation.resourceId("HomeDailySource")),
-        color = MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.titleLarge,
+        color = Color.White,
+        fontSize = 32.sp,
+        fontWeight = FontWeight.Bold,
         textAlign = TextAlign.Start,
     )
 }
 
 @Composable
 private fun ResolvedFeaturedCard(model: FeaturedCardResolvedModel) {
-    Text(
-        text = model.copy.heading,
-        color = MaterialTheme.colorScheme.primary,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
-    )
-    model.copy.caption?.let { caption ->
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(
-            text = caption,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
+            text = model.copy.heading,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
         )
+        model.copy.caption?.let { caption ->
+            Text(
+                text = caption,
+                color = Color.White,
+                fontSize = 12.sp,
+            )
+        }
     }
-    Spacer(modifier = Modifier.height(4.dp))
     Text(
         text = model.source,
         modifier = Modifier.testTag(ShellAutomation.resourceId("HomeDailySource")),
-        color = MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.titleLarge,
+        color = Color.White,
+        fontSize = 32.sp,
+        fontWeight = FontWeight.Bold,
     )
     if (model.title.isNotEmpty()) {
         Text(
             text = model.title,
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.bodyLarge,
+            color = Color.White,
+            fontSize = 14.sp,
             maxLines = 2,
         )
     }
-    Text(
-        text = model.verseCountLabel,
-        modifier = Modifier.testTag(ShellAutomation.resourceId("HomeVerseCount")),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium,
-    )
-    model.articleCountLabel?.let { articleCount ->
-        Text(
-            text = articleCount,
-            modifier = Modifier.testTag(ShellAutomation.resourceId("HomeArticleCount")),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium,
-        )
-    }
-    Spacer(modifier = Modifier.height(12.dp))
-    Surface(
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.primary,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = featuredActionText(model.actionLabel),
-            modifier = Modifier.padding(vertical = 10.dp),
-            color = MaterialTheme.colorScheme.onPrimary,
-            style = MaterialTheme.typography.labelLarge,
-            textAlign = TextAlign.Center,
-        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = model.verseCountLabel,
+                modifier = Modifier.testTag(ShellAutomation.resourceId("HomeVerseCount")),
+                color = Color.White,
+                fontSize = 13.sp,
+            )
+            model.articleCountLabel?.let { articleCount ->
+                Text(
+                    text = articleCount,
+                    modifier = Modifier.testTag(ShellAutomation.resourceId("HomeArticleCount")),
+                    color = Color.White,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+        FeaturedActionPill(model.actionLabel)
     }
 }
 
-private fun featuredActionText(label: String) = buildAnnotatedString {
-    append(label)
-    if (label.endsWith('←')) {
-        addStyle(SpanStyle(fontFamily = FontFamily.Default), length - 1, length)
+@Composable
+private fun FeaturedActionPill(actionLabel: String) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = HomeBrandColors.brightBlue,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 17.dp, vertical = 13.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = actionLabel.removeSuffix(" ←"),
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "←",
+                color = Color.White,
+                fontSize = 22.sp,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
     }
 }

@@ -95,7 +95,14 @@ const WEBSITE_ADMIN_SHARED_CONTRACTS = [
 ];
 // The article-relationship DTOs bind the admin UI and the Rust API.
 const ADMIN_API_SHARED_CONTRACTS = ["web/shared/article-relationships"];
+// The Rust reading-metrics crate is compiled into the API and the data
+// pipelines. It is an API release input, while admin does not consume it.
+const API_SHARED_CONTRACTS = [
+	...ADMIN_API_SHARED_CONTRACTS,
+	"web/shared/reading-metrics-rs",
+];
 // Imported by the website, embedded by MAUI and staged as an Android asset.
+const NIQQUD_READING = "web/shared/niqqud/reading.json";
 const TAAMIM_MAPPING = "web/shared/taamim/aseret-hadibrot.json";
 
 const UBUNTU_MIRROR_CI_PATHS = [
@@ -119,6 +126,7 @@ export const MODULES = {
 			...WEBSITE_ADMIN_SHARED_CONTRACTS,
 			"web/shared/branding",
 			TAAMIM_MAPPING,
+			NIQQUD_READING,
 		],
 		ciPaths: [
 			...UBUNTU_MIRROR_CI_PATHS,
@@ -164,7 +172,7 @@ export const MODULES = {
 	},
 	api: {
 		directory: "web/api",
-		extraModulePaths: ADMIN_API_SHARED_CONTRACTS,
+		extraModulePaths: API_SHARED_CONTRACTS,
 		ciPaths: [
 			...NATIVE_IMAGE_CI_PATHS,
 			"devops/github/ci/pending-api-release.mjs",
@@ -184,6 +192,7 @@ export const MODULES = {
 			"web/bible-on-site/src/data/recitation/opus-playback.json",
 			"web/shared/branding",
 			TAAMIM_MAPPING,
+			NIQQUD_READING,
 		],
 		// The e2e-impact selector/collector and the exec coverage-tree
 		// extractor drive the Appium suite (#2085). The runner workflow defines
@@ -214,6 +223,11 @@ export const MODULES = {
 			"devops/e2e-coverage-trees",
 			// The cross-module job merges the app's coverage layers with it.
 			"devops/merge-lcov.mts",
+			// ReadableBlockCounter is the native semantic port of these scanners
+			// and of the shared word-bearing-block filter. Contract edits are not
+			// app release inputs by themselves, but they must revalidate the port.
+			"web/shared/reading-metrics",
+			"web/shared/reading-metrics-rs",
 		],
 		// The native decoder inputs are app-owned (#2391): the generator and its
 		// manifest live under app/devops/recitation-decoder, inside this module,
@@ -249,6 +263,7 @@ export const MODULES = {
 			"app/mobile-e2e/native-logs.mjs",
 			"app/mobile-e2e/ios_simulator_wallpaper.py",
 			// The scaffold copies these shared snapshots into the development bundle.
+			NIQQUD_READING,
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
 			"data/recitation/recitation.sqlite",
@@ -335,6 +350,9 @@ export const MODULES = {
 		// Schema-only changes use a separate manual-deployment routing gate.
 		ciPaths: [
 			...SHARED_CI_PATHS,
+			// Outside data/ but compiled into the pipelines; contract-only edits
+			// run data validation without implying a generic data deployment.
+			"web/shared/reading-metrics-rs",
 			"devops/deploy/data-deploy",
 			"docs/aws/cloudformation/daily-bulletin-ses.yaml",
 			"docs/aws/cloudformation/daily-bulletin-telegram.yaml",
@@ -381,7 +399,7 @@ export const MODULES = {
 		// routing test, which keeps mysql.rs on the data-only path).
 		extraModulePaths: [
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
-			"data/reading-metrics",
+			"web/shared/reading-metrics-rs",
 			"data/sefaria/pipelines/tanah-view/src/main.rs",
 			"data/sefaria/pipelines/tanah-view/src/commands/sqlite.rs",
 			"data/sefaria/pipelines/tanah-view/src/models.rs",
@@ -554,6 +572,7 @@ const APP_ANDROID_CI_PATHS = [
 	".github/workflows/ci-app-android.yml",
 	"app-android",
 	TAAMIM_MAPPING,
+	NIQQUD_READING,
 	// Host contract tests consume the shared canonical schemas and bundled
 	// snapshots directly; changing those inputs must revalidate native access
 	// without making the isolated rewrite part of the MAUI release module.
@@ -561,6 +580,15 @@ const APP_ANDROID_CI_PATHS = [
 	"data/sqlite/perushim_catalog_structure.sql",
 	"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
 	"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
+	// The production bundle metadata verifier gates the native AAB exactly as
+	// it gates the MAUI one; editing the shared contract must revalidate both.
+	"app/devops/verify_android_dex_metadata.py",
+	// #4623: the lane executes every GraphQL document the Android client issues
+	// against a live API instance. Schema or signing-gate drift originates in
+	// the API crate, so its changes must revalidate the client contract —
+	// a drift that only surfaces on the next android change would already be
+	// merged by then.
+	"web/api",
 ];
 
 // Root docs/ counts as documentation only for inert prose, media and data
@@ -605,7 +633,7 @@ const RENOVATE_CONFIG_PATTERN =
 // Language inputs for the repo-managed CodeQL workflow (#3795): a pull
 // request scans only the languages its diff can actually alter. Dependency
 // manifests stay in scope so a dependency change is still scanned. Anything
-// outside every map — config-only JSON, docs, Rust, data — resolves to the
+// outside every map — config-only JSON, docs, data — resolves to the
 // cheapest language so the required code-scanning status still reports.
 const CODEQL_LANGUAGE_PATHS: Record<string, RegExp> = {
 	actions: /^\.github\/(?:workflows|actions)\//,
@@ -615,6 +643,8 @@ const CODEQL_LANGUAGE_PATHS: Record<string, RegExp> = {
 		/\.(?:m?ts|tsx|[cm]?js|jsx|d\.ts)$|(?:^|\/)(?:package\.json|bun\.lock|bunfig\.toml|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|tsconfig[^/]*\.json)$/i,
 	python:
 		/\.pyi?$|(?:^|\/)(?:requirements[^/]*\.txt|pyproject\.toml|Pipfile(?:\.lock)?|setup\.py|constraints[^/]*\.txt)$/i,
+	rust:
+		/\.rs$|(?:^|\/)(?:Cargo\.toml|Cargo\.lock|rust-toolchain(?:\.toml)?)$/i,
 };
 
 /** Languages whose inputs the diff can alter; never empty for PR scoping. */
@@ -672,8 +702,8 @@ export function isSchemaOnlyDataChange(files: string[]): boolean {
 	if (
 		changedFiles.some((file) =>
 			// extraModulePaths entries match like `directory` — exact path or
-			// path prefix — so the `data/reading-metrics` directory entry covers
-			// every nested contract source, not just a path equal to it.
+			// path prefix — so the `web/shared/reading-metrics-rs` directory entry
+			// covers every nested contract source, not just a path equal to it.
 			MODULES.perushim_pipeline.extraModulePaths.some((path) =>
 				isAt(file, path),
 			),

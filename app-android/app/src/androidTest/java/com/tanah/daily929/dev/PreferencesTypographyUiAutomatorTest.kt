@@ -205,7 +205,7 @@ private class TypographyUiRobot(
         openHomeTile("HomeParasha")
         awaitObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaListScreen"))
         awaitObject(
-            By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaListItem").hasDescendant(By.text("בראשית")),
+            By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaRow").hasDescendant(By.text("בראשית")),
         ).click()
         awaitObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaReaderScreen"))
         awaitObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, PARASHA_PASUK_ROW))

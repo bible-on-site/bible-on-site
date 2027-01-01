@@ -11,10 +11,10 @@ extension TanahDaily929UITests {
     func verifyArticleAccessibilityIdentifiers(app: XCUIApplication) {
         let author = app.buttons["AuthorRow-1"]
         XCTAssertTrue(author.waitForExistence(timeout: 5))
-        author.tap()
+        tapWhenNavigationIdle(author, in: app)
         let article = app.buttons["ReaderCompanionArticle"]
         XCTAssertTrue(article.waitForExistence(timeout: 5))
-        article.tap()
+        tapWhenNavigationIdle(article, in: app)
 
         let retry = app.buttons["ArticleDetailRetry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 5), app.buttons.debugDescription)
@@ -23,7 +23,7 @@ extension TanahDaily929UITests {
         let articleAuthor = app.buttons["ArticleDetailAuthor"]
         XCTAssertTrue(articleAuthor.exists, app.buttons.debugDescription)
         captureScreenshot(name: "after-article-detail-offline-controls")
-        articleAuthor.tap()
+        tapWhenNavigationIdle(articleAuthor, in: app)
         XCTAssertTrue(app.navigationBars["מחבר לדוגמה"].waitForExistence(timeout: 5))
     }
 }

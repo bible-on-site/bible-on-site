@@ -9,6 +9,7 @@ import {
 	compareCoordinates,
 	rangeContainsCoordinate,
 } from "@/lib/reading/ranges";
+import { pointedSegment, segmentFlags } from "@/lib/tanach/niqqud";
 import layoutData from "./torah-scroll-layout.json";
 
 /**
@@ -45,6 +46,7 @@ export interface ScrollWord {
 	segmentIndex: number;
 	/** Vocalized qri, as displayed facing the scroll. */
 	pointed: string;
+	flags?: string;
 	/** Letters as written in the scroll; empty when written with the
 	 * previous word (צורישדי). Keeps the dots the scribe adds. */
 	written: string;
@@ -120,18 +122,31 @@ function blocksOf(row: string): string[] {
 	return row.replace(/\.$/, "").split(/[|/]/).filter(Boolean);
 }
 
-function pointedValue(segments: Segment[], index: number): string {
+function pointedValue(
+	segments: Segment[],
+	index: number,
+): Pick<ScrollWord, "pointed" | "flags"> {
 	const segment = segments[index] as Extract<Segment, { value: string }>;
-	if (segment.type === "qri") return segment.value;
-	return segments
-		.flatMap((candidate, candidateIndex) =>
-			candidate.type === "qri" &&
-			candidate.ktivOffset !== undefined &&
-			candidateIndex + candidate.ktivOffset === index
-				? [candidate.value]
-				: [],
-		)
-		.join(" ");
+	if (segment.type === "qri")
+		return { pointed: pointedSegment(segment), flags: segmentFlags(segment) };
+	const readings = segments.flatMap((candidate, candidateIndex) =>
+		candidate.type === "qri" &&
+		candidate.ktivOffset !== undefined &&
+		candidateIndex + candidate.ktivOffset === index
+			? [candidate]
+			: [],
+	);
+	return {
+		pointed: readings.map(pointedSegment).join(" "),
+		flags: readings
+			.map((part) =>
+				segmentFlags(part).padEnd(
+					part.value.replace(/[^א-ת]/gu, "").length,
+					"0",
+				),
+			)
+			.join(""),
+	};
 }
 
 /** A blank space the scribe leaves between two portions of the text. */
@@ -171,7 +186,9 @@ export function scanText(
 				const isNun = segment.value.includes(INVERTED_NUN);
 				found.push({
 					...coordinate,
-					pointed: isNun ? INVERTED_NUN : pointedValue(segments, segmentIndex),
+					...(isNun
+						? { pointed: INVERTED_NUN }
+						: pointedValue(segments, segmentIndex)),
 					written: isNun
 						? INVERTED_NUN
 						: (source.spelling[key] ??

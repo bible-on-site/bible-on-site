@@ -72,7 +72,7 @@ internal fun GlobalSearchDestination(state: ShellState, navigator: ShellNavigato
     }
 }
 
-private const val SEARCH_CAPSULE_CLEARANCE_DP = 64
+private const val SEARCH_CAPSULE_CLEARANCE_DP = 80
 private const val SEARCH_TOP_CLEARANCE_DP = 20
 
 @Composable

@@ -18,18 +18,56 @@ description = "Clean build artifacts"
 command = "cargo"
 args = ["clean"]
 
+[tasks.lint-shared-reading-metrics]
+description = "Run clippy on the shared Rust reading-metrics crate"
+command = "cargo"
+args = [
+    "clippy",
+    "--manifest-path",
+    "../web/shared/reading-metrics-rs/Cargo.toml",
+    "--locked",
+    "--all-targets",
+    "--all-features",
+    "--",
+    "-D",
+    "warnings",
+]
+
 [tasks.lint]
 description = "Run clippy linter"
+dependencies = ["lint-shared-reading-metrics"]
 command = "cargo"
 args = ["clippy", "--all-targets", "--all-features", "--", "-D", "warnings"]
 
+[tasks.fmt-shared-reading-metrics]
+description = "Format the shared Rust reading-metrics crate"
+command = "cargo"
+args = [
+    "fmt",
+    "--manifest-path",
+    "../web/shared/reading-metrics-rs/Cargo.toml",
+]
+
 [tasks.fmt]
 description = "Format code"
+dependencies = ["fmt-shared-reading-metrics"]
 command = "cargo"
 args = ["fmt", "--all"]
 
+[tasks.fmt-check-shared-reading-metrics]
+description = "Check shared Rust reading-metrics formatting"
+command = "cargo"
+args = [
+    "fmt",
+    "--manifest-path",
+    "../web/shared/reading-metrics-rs/Cargo.toml",
+    "--",
+    "--check",
+]
+
 [tasks.fmt-check]
 description = "Check code formatting"
+dependencies = ["fmt-check-shared-reading-metrics"]
 command = "cargo"
 args = ["fmt", "--all", "--", "--check"]
 
@@ -374,8 +412,19 @@ description = "Create JUnit report output directory"
 command = "mkdir"
 args = ["-p", ".junit-report/unit"]
 
+[tasks.test-shared-reading-metrics]
+description = "Run the shared Rust reading-metrics contract tests"
+command = "cargo"
+args = [
+    "test",
+    "--manifest-path",
+    "../web/shared/reading-metrics-rs/Cargo.toml",
+    "--locked",
+]
+
 [tasks.test-unit]
 description = "Run all unit tests"
+dependencies = ["test-shared-reading-metrics"]
 command = "cargo"
 args = ["test", "--workspace"]
 
@@ -422,9 +471,28 @@ description = "Create unit coverage output directory"
 command = "mkdir"
 args = ["-p", ".coverage/unit"]
 
+[tasks.coverage-unit-shared-reading-metrics]
+description = "Run shared reading-metrics tests with lcov coverage"
+dependencies = ["coverage-unit-dir-create"]
+command = "cargo"
+args = [
+    "llvm-cov",
+    "test",
+    "--manifest-path",
+    "../web/shared/reading-metrics-rs/Cargo.toml",
+    "--locked",
+    "--lcov",
+    "--output-path",
+    ".coverage/unit/reading-metrics.lcov.info",
+]
+
 [tasks.coverage-unit]
 description = "Run unit tests once with lcov coverage and JUnit output"
-dependencies = ["coverage-unit-dir-create", "test-unit-dir-create"]
+dependencies = [
+    "coverage-unit-dir-create",
+    "test-unit-dir-create",
+    "coverage-unit-shared-reading-metrics",
+]
 command = "cargo"
 args = [
     "llvm-cov",
@@ -479,6 +547,8 @@ args = [
     "branch_coverage=1",
     "-a",
     "/.coverage/unit/lcov.info",
+    "-a",
+    "/.coverage/unit/reading-metrics.lcov.info",
     "-a",
     "/.coverage/integration/lcov.info",
     "-o",

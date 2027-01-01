@@ -464,29 +464,38 @@ describe("תיקון קוראים parasha page", () => {
 		});
 
 		it("stays at a linked row, and where it is below the last one", async () => {
-			const scrollIntoView = jest.fn();
-			Element.prototype.scrollIntoView = scrollIntoView;
-			Element.prototype.checkVisibility = () => true;
-			window.location.hash = "#written-parasha-start";
-			const measure = jest
-				.spyOn(Element.prototype, "getBoundingClientRect")
-				.mockImplementation(rect(5000));
-			await renderUnit("נח");
-			await new Promise(requestAnimationFrame);
-			expect(scrollIntoView).not.toHaveBeenCalled();
-			window.location.hash = "";
-			Reflect.deleteProperty(Element.prototype, "checkVisibility");
+			const hash = window.location.hash;
+			try {
+				window.location.hash = "#written-parasha-start";
+				// A short parasha still renders complete scroll columns.
+				await renderUnit("וילך");
+				const start = document.getElementById("written-parasha-start");
+				if (!start) throw new Error("Missing linked row");
+				start.scrollIntoView = jest.fn();
+				start.checkVisibility = jest.fn(() => true);
+				start.getBoundingClientRect = rect(5000);
+				await new Promise(requestAnimationFrame);
+				expect(start.checkVisibility).toHaveBeenCalled();
+				expect(start.scrollIntoView).not.toHaveBeenCalled();
+			} finally {
+				window.location.hash = hash;
+			}
 
-			// Every row is above the lower edge of the toolbar.
+			// Every row is above the toolbar. Scope the measurements to this scroll.
+			for (const row of document.querySelectorAll<HTMLElement>("[data-row]")) {
+				row.getBoundingClientRect = rect(-90);
+			}
+			const view = within(screen.getByRole("group", { name: "תצוגה" }));
 			const scrollBy = jest.spyOn(window, "scrollBy").mockReturnValue();
-			measure.mockImplementation(function (this: Element) {
-				return this.hasAttribute("data-row") ? rect(-90)() : rect(0)();
-			});
-			fireEvent.click(screen.getByRole("radio", { name: "ספר תורה" }));
-			fireEvent.click(screen.getByRole("radio", { name: "זה מול זה" }));
-			expect(scrollBy).not.toHaveBeenCalled();
-			scrollBy.mockRestore();
-			measure.mockRestore();
+			try {
+				fireEvent.click(view.getByRole("radio", { name: "ספר תורה" }));
+				const both = view.getByRole("radio", { name: "זה מול זה" });
+				fireEvent.click(both);
+				expect(both).toBeChecked();
+				expect(scrollBy).not.toHaveBeenCalled();
+			} finally {
+				scrollBy.mockRestore();
+			}
 		});
 
 		it("holds the top row where it was when the view changes", async () => {

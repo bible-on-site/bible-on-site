@@ -38,6 +38,10 @@ public enum TikkunWordKind
 public sealed record TikkunWord(string Text, Color? TextColor, float FontSizeScale, bool IsBold,
     TikkunWordKind Kind = TikkunWordKind.Text, int PasukNum = 0)
 {
+    // One feature digit per UTF-16 unit, or empty when the word has no
+    // alternates. Equal masks reuse the same shaped run across repetitions.
+    internal string FeatureMask { get; init; } = string.Empty;
+
     /// <summary>The {פ} (פתוחה) paragraph-break token.</summary>
     public static TikkunWord PtuhaBreak { get; } = new(string.Empty, null, 1f, false, TikkunWordKind.Ptuha);
 

@@ -138,7 +138,7 @@ class HomeNavigationParityUiAutomatorTest {
         const val HOME = "HomeScrollView"
         const val PARASHA_TILE = "HomeParasha"
         const val PARASHA_LIST = "ParashaListScreen"
-        const val PARASHA_ROW = "ParashaListItem"
+        const val PARASHA_ROW = "ParashaRow"
         const val PARASHA_READER = "ParashaReaderScreen"
     }
 }

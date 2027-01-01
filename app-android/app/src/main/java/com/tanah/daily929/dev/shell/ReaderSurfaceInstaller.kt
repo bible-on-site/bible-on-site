@@ -78,6 +78,7 @@ internal class ReaderSurfaceInstaller(
             restoration.searchPerushLanding ?: pasukLanding,
             resolution.segmentRange,
         )
+        restoreTransientOverlays(surface, restoration.interaction)
         // Initial navigation intentionally clears selection like any perek change;
         // the restored logical selection belongs to the resolved perek and is applied after it.
         controller.restoreSelection(restoration.selectedPasukNums)
@@ -107,10 +108,10 @@ internal class ReaderSurfaceInstaller(
     }
 
     /**
-     * Consumes pending landing/interaction payloads exactly once and primes the
-     * surface before content load. The outcome carries the exact commentary hit
-     * when this reader launch belongs to a global-search perush result, plus the
-     * logical selection recreation restores after the initial navigation clears it.
+     * Consumes the pending exact landing once, reads the reader interaction handoff,
+     * and primes the surface before content load. The outcome carries the exact
+     * commentary hit when this reader launch belongs to a global-search perush result,
+     * plus the logical selection recreation restores after the initial navigation clears it.
      */
     private fun applyRestoration(
         surface: PerekReaderSurface,
@@ -141,14 +142,29 @@ internal class ReaderSurfaceInstaller(
             articleId = resolution.articleId,
             preserveSegment = true,
         )
-        return RestorationOutcome(searchPerushLanding, interaction?.selectedPasukNums.orEmpty())
+        return RestorationOutcome(
+            searchPerushLanding = searchPerushLanding,
+            selectedPasukNums = interaction?.selectedPasukNums.orEmpty(),
+            interaction = interaction,
+        )
     }
 
-    /** The once-consumed restoration payloads createSurface applies around the initial navigation. */
+    /** The restoration payloads createSurface applies around the initial navigation. */
     private data class RestorationOutcome(
         val searchPerushLanding: ReaderLandingTarget.Perush?,
         val selectedPasukNums: List<Int>,
+        val interaction: ReaderInteractionRestore?,
     )
+
+    /** Reopens the foreground reader chrome after navigation establishes the search's corpus scope. */
+    private fun restoreTransientOverlays(surface: PerekReaderSurface, interaction: ReaderInteractionRestore?) {
+        if (interaction == null) return
+        if (interaction.searchOpen) {
+            surface.searchOverlay?.openRestored(interaction.searchQuery, interaction.focusedPasukNum)
+        } else if (interaction.menuOpen) {
+            surface.menu.showMenu()
+        }
+    }
 
     /** Mirrors user perek/pasuk movement back into the shell restoration model. */
     private fun bindNavigationState(surface: PerekReaderSurface, controller: PerekReaderController) {

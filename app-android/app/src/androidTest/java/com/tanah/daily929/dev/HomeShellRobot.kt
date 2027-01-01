@@ -37,6 +37,10 @@ internal class HomeShellRobot(instrumentation: Instrumentation) {
         val launch = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
         context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         resource("HomeScrollView", STARTUP_TIMEOUT_MS)
+        // The MAUI-parity home is tall enough that the card starts below the fold
+        // on reduced display sizes; bring it into the visible accessibility tree
+        // before waiting on its loaded, clickable state.
+        scrollTo("HomeDailyPerek")
         assertTrue(
             device.wait(Until.hasObject(res("HomeDailyPerek").clickable(true)), STARTUP_TIMEOUT_MS) == true,
         )
@@ -69,16 +73,52 @@ internal class HomeShellRobot(instrumentation: Instrumentation) {
     /** Finds a home node clear of the capsule, searching down from the current position and then back up. */
     fun findByScrolling(name: String): UiObject2? {
         for (direction in listOf(Direction.DOWN, Direction.UP)) {
-            repeat(MAX_SCROLLS) {
+            // UiObject2.scroll decides its return value from accessibility scroll events
+            // that Compose does not emit in the expected shape, so it reports false even
+            // while physically scrolling. The scan therefore ignores that return value
+            // and detects the end of the page from the content positions themselves:
+            // when a scroll gesture stops moving anything, the page is exhausted.
+            var attempts = 0
+            var immobileAttempts = 0
+            while (attempts < MAX_SCROLL_ATTEMPTS) {
+                attempts++
                 device.findObject(res(name))
                     ?.takeIf { it.visibleBounds.centerY() < device.displayHeight * 9 / 10 }
                     ?.let { return it }
                 val page = checkNotNull(device.wait(Until.findObject(By.scrollable(true)), TIMEOUT_MS))
                 page.setGestureMarginPercentage(SCROLL_MARGIN)
+                val before = contentPositions()
                 page.scroll(direction, SCROLL_PERCENT)
+                // One motionless gesture can be a dropped input event under load;
+                // only two in a row prove the page is exhausted in this direction.
+                immobileAttempts = if (contentPositions() == before) immobileAttempts + 1 else 0
+                if (immobileAttempts == 2) {
+                    break
+                }
             }
         }
         return device.findObject(res(name))
+    }
+
+    /** Positions of every automation node, as the fingerprint of where the page is scrolled to. */
+    private fun contentPositions(): String {
+        // Compose recycles accessibility nodes while the page settles, so a node
+        // findObjects just returned can already be stale when read. Retrying the
+        // whole read is safe: a failed attempt yields a unique sentinel, never a
+        // duplicate fingerprint, so it cannot fake an end-of-page detection.
+        repeat(FINGERPRINT_ATTEMPTS) {
+            val fingerprint = try {
+                device
+                    .findObjects(By.res(java.util.regex.Pattern.compile("^\\Q$AUTOMATION_PACKAGE:id/\\E.*")))
+                    .joinToString("|") { "${it.resourceName}${it.visibleBounds.toShortString()}" }
+            } catch (_: androidx.test.uiautomator.StaleObjectException) {
+                null
+            }
+            if (fingerprint != null) {
+                return fingerprint
+            }
+        }
+        return "unstable-${System.nanoTime()}"
     }
 
     private companion object {
@@ -87,6 +127,7 @@ internal class HomeShellRobot(instrumentation: Instrumentation) {
         const val TIMEOUT_MS = 5_000L
         const val SCROLL_MARGIN = 0.2f
         const val SCROLL_PERCENT = 0.5f
-        const val MAX_SCROLLS = 6
+        const val MAX_SCROLL_ATTEMPTS = 40
+        const val FINGERPRINT_ATTEMPTS = 3
     }
 }

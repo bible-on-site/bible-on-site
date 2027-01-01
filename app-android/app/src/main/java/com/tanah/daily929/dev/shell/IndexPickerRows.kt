@@ -2,7 +2,9 @@ package com.tanah.daily929.dev.shell
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,9 +17,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -28,22 +33,67 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.catalog.CatalogPerek
+import com.tanah.daily929.dev.shell.theme.ActionStrokeDark
+import com.tanah.daily929.dev.shell.theme.ActionStrokeLight
+import com.tanah.daily929.dev.shell.theme.ActionSurfaceDark
+import com.tanah.daily929.dev.shell.theme.MauiAccentOnDark
+import com.tanah.daily929.dev.shell.theme.MauiGray400
+import com.tanah.daily929.dev.shell.theme.MauiGray50
+import com.tanah.daily929.dev.shell.theme.MauiPrimary
+import com.tanah.daily929.dev.shell.theme.MauiSurfaceDark
 
 private const val LIST_START_DESCRIPTION = "תחילת הרשימה"
 private const val LIST_END_DESCRIPTION = "סוף הרשימה"
 private const val MORE_ABOVE_DESCRIPTION = "יש עוד פריטים למעלה"
 private const val MORE_BELOW_DESCRIPTION = "יש עוד פריטים למטה"
 internal const val PICKER_MIN_TOUCH_TARGET = 48
+
+/** Exact MAUI picker colors in one theme. */
+internal data class IndexPickerPalette(
+    val brand: Color,
+    val border: Color,
+    val columnSurface: Color,
+    val arrow: Color,
+    val actionSurface: Color,
+    val actionInk: Color,
+    val actionStroke: Color,
+)
+
+/** Resolves the MAUI picker palette; selection and the header stay brand blue in both themes. */
+internal fun indexPickerPalette(dark: Boolean): IndexPickerPalette =
+    if (dark) {
+        IndexPickerPalette(
+            brand = MauiPrimary,
+            border = MauiAccentOnDark,
+            columnSurface = MauiSurfaceDark,
+            arrow = MauiGray400,
+            actionSurface = ActionSurfaceDark,
+            actionInk = MauiAccentOnDark,
+            actionStroke = ActionStrokeDark,
+        )
+    } else {
+        IndexPickerPalette(
+            brand = MauiPrimary,
+            border = MauiPrimary,
+            columnSurface = MauiGray50,
+            arrow = MauiGray400,
+            actionSurface = Color.White,
+            actionInk = MauiPrimary,
+            actionStroke = ActionStrokeLight,
+        )
+    }
 
 internal data class PickerColumnAutomation(
     val listId: String,
@@ -61,16 +111,27 @@ internal fun PickerColumn(
     automation: PickerColumnAutomation,
     itemCount: Int,
     modifier: Modifier,
+    scrollToIndex: Int? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val listState = rememberLazyListState()
+    LaunchedEffect(scrollToIndex, itemCount) {
+        if (scrollToIndex != null && scrollToIndex in 0 until itemCount) {
+            listState.scrollToItem(scrollToIndex)
+        }
+    }
     val canScrollBackward = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
     val canScrollForward = with(listState.layoutInfo) {
         visibleItemsInfo.lastOrNull()?.let { item ->
             item.index < totalItemsCount - 1 || item.offset + item.size > viewportEndOffset
         } == true
     }
-    BoxWithConstraints(modifier = modifier) {
+    val columnBackground = indexPickerPalette(isSystemInDarkTheme()).columnSurface
+    BoxWithConstraints(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(columnBackground),
+    ) {
         // Boundary nodes stay present for automation, but shrink before they consume the rows' space.
         val arrowHeight = ShellMotion.pickerArrowHeightDp(maxHeight.value).dp
         Column(modifier = Modifier.fillMaxSize()) {
@@ -108,18 +169,22 @@ private fun PickerScrollArrow(
     description: String,
     height: Dp,
 ) {
-    Text(
-        text = if (up) "⌃" else "⌄",
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
             .zIndex(1f)
             .alpha(if (active) ACTIVE_ARROW_ALPHA else INACTIVE_ARROW_ALPHA)
             .automationResourceId(automationId, description),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium,
-        textAlign = TextAlign.Center,
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        FluentGlyph(
+            glyph = if (up) FluentIcons.CHEVRON_UP_SMALL else FluentIcons.CHEVRON_DOWN_SMALL,
+            color = indexPickerPalette(isSystemInDarkTheme()).arrow,
+            size = 14.sp,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+    }
 }
 
 @Composable
@@ -127,23 +192,18 @@ internal fun PickerItem(
     label: String,
     selected: Boolean,
     automation: PickerItemAutomation,
-    focusRequester: FocusRequester? = null,
+    style: PickerItemStyle = PickerItemStyle(),
     onClick: () -> Unit,
 ) {
-    val background = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-    val textColor = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
+    val background = if (selected) indexPickerPalette(isSystemInDarkTheme()).brand else Color.Transparent
+    val textColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
     Text(
         text = label,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = PICKER_MIN_TOUCH_TARGET.dp)
-            .clip(MaterialTheme.shapes.small)
             .background(background)
-            .then(if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester))
+            .then(if (style.focusRequester == null) Modifier else Modifier.focusRequester(style.focusRequester))
             .automationResourceId(automation.automationId, label)
             .semantics {
                 this.selected = selected
@@ -155,15 +215,22 @@ internal fun PickerItem(
                 )
             }
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = style.verticalPaddingDp.dp),
         color = textColor,
-        style = MaterialTheme.typography.bodyLarge,
+        fontSize = style.fontSizeSp.sp,
         textAlign = TextAlign.Center,
     )
 }
 
+/** The per-row presentation overrides of one picker row: initial focus, font size and vertical padding. */
+internal data class PickerItemStyle(
+    val focusRequester: FocusRequester? = null,
+    val fontSizeSp: Int = 16,
+    val verticalPaddingDp: Int = 12,
+)
+
 internal data class IndexPickerSelection(
-    val selectedGroup: SeferGroup,
+    val selectedGroup: SeferGroup?,
     val selectedSeferKey: Int?,
     val visiblePerakim: List<CatalogPerek>,
     val selectedPerekId: Int?,
@@ -224,13 +291,14 @@ private fun GroupPickerColumn(
         ),
         itemCount = SeferGroup.entries.size,
         modifier = modifier,
+        scrollToIndex = SeferGroup.entries.indexOfFirst { it == selection.selectedGroup }.takeIf { it >= 0 },
     ) {
         itemsIndexed(SeferGroup.entries.toList()) { index, group ->
             PickerItem(
                 label = group.title,
                 selected = group == selection.selectedGroup,
                 automation = PickerItemAutomation("PickerGroupItem", index),
-                focusRequester = if (index == 0) initialFocus else null,
+                style = PickerItemStyle(focusRequester = if (index == 0) initialFocus else null),
             ) {
                 callbacks.onGroupSelected(group)
             }
@@ -253,6 +321,9 @@ private fun SeferPickerColumn(
         ),
         itemCount = sefarim.size,
         modifier = modifier,
+        scrollToIndex = sefarim.indexOfFirst { perakim ->
+            perakim.firstOrNull()?.perekId == selection.selectedSeferKey
+        }.takeIf { it >= 0 },
     ) {
         itemsIndexed(sefarim) { index, perakim ->
             val key = perakim.first().perekId
@@ -260,6 +331,7 @@ private fun SeferPickerColumn(
                 label = perakim.first().seferName,
                 selected = key == selection.selectedSeferKey,
                 automation = PickerItemAutomation("PickerSeferItem", index),
+                style = PickerItemStyle(fontSizeSp = 14),
             ) {
                 callbacks.onSeferSelected(key, perakim)
             }
@@ -281,12 +353,16 @@ private fun PerekPickerColumn(
         ),
         itemCount = selection.visiblePerakim.size,
         modifier = modifier,
+        scrollToIndex = selection.visiblePerakim.indexOfFirst { perek ->
+            perek.perekId == selection.selectedPerekId
+        }.takeIf { it >= 0 },
     ) {
         itemsIndexed(selection.visiblePerakim) { index, perek ->
             PickerItem(
                 label = perekPickerLabel(perek),
                 selected = perek.perekId == selection.selectedPerekId,
                 automation = PickerItemAutomation("PickerPerekItem", index),
+                style = PickerItemStyle(fontSizeSp = 14, verticalPaddingDp = 10),
             ) {
                 callbacks.onPerekSelected(perek.perekId)
             }

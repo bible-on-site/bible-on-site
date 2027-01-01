@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { validateReport } from "./upgrade-harness.mjs";
+import { expectedAdoptedPreferences, validateAdoptedPreferences, validateReport } from "./upgrade-harness.mjs";
 
 const applicationId = "com.tanah.daily929.dev.upgrade";
 const report = {
@@ -79,5 +79,39 @@ test("rejects a report with no donor preference file even if the state matches",
 				applicationId,
 			),
 		/staged preferences presence/,
+	);
+});
+
+test("accepts the adopted durable-state dimensions off the live store", () => {
+	validateAdoptedPreferences({ adoptedPreferences: { ...expectedAdoptedPreferences } });
+});
+
+test("rejects adoption when the upgrade loses a donor font size", () => {
+	assert.throws(
+		() =>
+			validateAdoptedPreferences({
+				adoptedPreferences: { ...expectedAdoptedPreferences, fontFactor: 1.0 },
+			}),
+		/typed preference surface/,
+	);
+});
+
+test("rejects adoption when masking customs reset to defaults", () => {
+	assert.throws(
+		() =>
+			validateAdoptedPreferences({
+				adoptedPreferences: { ...expectedAdoptedPreferences, divineNameMaskingEnabled: true },
+			}),
+		/typed preference surface/,
+	);
+});
+
+test("rejects adoption when audio settings reset to defaults", () => {
+	assert.throws(
+		() =>
+			validateAdoptedPreferences({
+				adoptedPreferences: { ...expectedAdoptedPreferences, recitationSpeed: 1.0 },
+			}),
+		/typed preference surface/,
 	);
 });

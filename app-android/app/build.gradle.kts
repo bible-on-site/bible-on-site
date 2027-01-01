@@ -35,6 +35,11 @@ val sharedRawResources = rootProject.layout.projectDirectory.dir("../app/BibleOn
 // and the analytics edge's default-app initialization.
 val googleServicesJsonSource =
     rootProject.layout.projectDirectory.file("../app/BibleOnSite/Platforms/Android/google-services.json")
+// CI secret injection writes this gitignored file before packaging exactly as it does
+// for the MAUI raw-asset channel. Its deliberate absence is the unsigned development
+// lane, so the copy below must tolerate a missing source instead of failing the build.
+val apiSigningKeySource =
+    rootProject.layout.projectDirectory.file("../app/BibleOnSite/Resources/Raw/api-signing-key.txt")
 // The upgrade harness shares one application id and signing identity between
 // the MAUI donor artifact and this native target, which is what makes the
 // genuine in-place upgrade path exercisable. `-PupgradeHarness` shifts the
@@ -102,6 +107,34 @@ val copyTaamimMappingAsset = tasks.register<Copy>("copyTaamimMappingAsset") {
     }
     into(generatedAssetsDirectory)
 }
+// The Sefer Torah layout the website renders; both read the same file.
+val torahScrollLayoutSource = rootProject.layout.projectDirectory.file(
+    "../web/bible-on-site/src/data/parasha/torah-scroll-layout.json",
+)
+// The layout is third-party MIT data, so its license ships beside it as in the iOS app.
+val torahScrollLicenseSource = rootProject.layout.projectDirectory.file(
+    "../app-ios/Packages/TanahFoundation/Sources/TanahFeatureState/Resources/torah-scroll-layout-license.txt",
+)
+val copyTorahScrollLayoutAsset = tasks.register<Copy>("copyTorahScrollLayoutAsset") {
+    doFirst {
+        for (source in listOf(torahScrollLayoutSource, torahScrollLicenseSource)) {
+            check(source.asFile.isFile) { "Missing shared Torah scroll layout file: $source" }
+        }
+    }
+    from(torahScrollLayoutSource.asFile.parent) {
+        include(torahScrollLayoutSource.asFile.name)
+    }
+    from(torahScrollLicenseSource.asFile.parent) {
+        include(torahScrollLicenseSource.asFile.name)
+    }
+    into(generatedAssetsDirectory)
+}
+val copyNiqqudAsset = tasks.register<Sync>("copyNiqqudAsset") {
+    val reading = rootProject.layout.projectDirectory.file("../web/shared/niqqud/reading.json")
+    doFirst { check(reading.asFile.isFile) { "Missing shared niqqud data: $reading" } }
+    from(reading)
+    into(layout.buildDirectory.dir("generated/niqqud-assets"))
+}
 val sharedFonts = rootProject.layout.projectDirectory.dir("../web/shared/branding/fonts")
 val alHeperekFonts = mapOf(
     "AlHeperekUI-Regular.ttf" to "al_heperek_regular.ttf",
@@ -129,6 +162,22 @@ val copyAlHeperekFontAssets = tasks.register<Sync>("copyAlHeperekFontAssets") {
 val copyAlHeperekFontResources = tasks.register<Sync>("copyAlHeperekFontResources") {
     copyAlHeperekFonts("font", resourceNames = true)
     into(layout.buildDirectory.dir("generated/al-heperek-font-resources"))
+}
+
+// Reuse the single checked-in Fluent font through a generated, resource-safe
+// file name instead of committing a duplicate binary into app-android.
+val fluentIconFontSource = rootProject.layout.projectDirectory.file(
+    "../app/BibleOnSite/Resources/Fonts/FluentSystemIcons-Regular.ttf",
+)
+val copyFluentIconFontResources = tasks.register<Sync>("copyFluentIconFontResources") {
+    val source = fluentIconFontSource.asFile
+    check(source.isFile) { "Missing shared Fluent icon font: $source" }
+    from(source.parentFile) {
+        include(source.name)
+        rename { "fluent_system_icons_regular.ttf" }
+        into("font")
+    }
+    into(layout.buildDirectory.dir("generated/fluent-icon-font-resources"))
 }
 // The internal/debug validation lanes carry the notes payload compressed. Store
 // PAD delivery remains outside this native slice, but explicit download must
@@ -211,6 +260,17 @@ val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
         include(googleServicesJsonSource.asFile.name)
     }
     into(generatedAssetsDirectory)
+}
+
+// Unlike google-services.json the signing key is optional by contract: packaging it
+// when CI materialized the file, and passing through unsigned when it did not. The
+// exclusive destination lets Gradle remove a stale key when the source disappears.
+val apiSigningKeyAssetsDirectory = layout.buildDirectory.dir("generated/api-signing-key-assets")
+val copyApiSigningKeyAsset = tasks.register<Sync>("copyApiSigningKeyAsset") {
+    from(apiSigningKeySource.asFile.parent) {
+        include(apiSigningKeySource.asFile.name)
+    }
+    into(apiSigningKeyAssetsDirectory)
 }
 
 android {
@@ -334,13 +394,25 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(copyGoogleServicesAsset) { task ->
             task.destinationDirectory
         }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyApiSigningKeyAsset) { task ->
+            task.destinationDirectory
+        }
         variant.sources.assets?.addGeneratedSourceDirectory(copyTaamimMappingAsset) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyTorahScrollLayoutAsset) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyNiqqudAsset) { task ->
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyAlHeperekFontAssets) { task ->
             task.destinationDirectory
         }
         variant.sources.res?.addGeneratedSourceDirectory(copyAlHeperekFontResources) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(copyFluentIconFontResources) { task ->
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyRecitationCatalogAsset) { task ->

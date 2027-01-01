@@ -45,10 +45,31 @@ final class TaamimVariantsTests: XCTestCase {
             for: makeTaamimReadingUnit(pasuk: 2), pesukimByPerek: [70: [intro]]
         )
         let introRow = try XCTUnwrap(introRows.first)
-        XCTAssertEqual(introRow.displayText(preferences: preferences), "אָֽנֹכִ֖י ה' א-להיך")
+        preferences.taamimMode = TaamimMode.tachton.rawValue
+        XCTAssertEqual(introRow.displayText(preferences: preferences), "אָֽנֹכִי֙ ה֣' אֱ-לֹהֶ֔יךָ")
+        preferences.taamimMode = TaamimMode.elyon.rawValue
+        XCTAssertEqual(introRow.displayText(preferences: preferences), "אָֽנֹכִ֖י ה֣' אֱ-לֹהֶ֑יךָ")
         preferences.divineNameMaskingEnabled = false
         XCTAssertEqual(introRow.displayText(preferences: preferences), "אָֽנֹכִ֖י יְהֹוָ֣ה אֱלֹהֶ֑יךָ")
         XCTAssertEqual(introRow.text, "אנכי יהוה אלהיך")
+    }
+
+    func testMasoraSpacingFollowsTheSelectedMelody() throws {
+        let pasuk = SegmentedPerekPasuk(
+            number: 3,
+            segments: [
+                TanahPasukSegment(type: .qri, value: "לֹא־"),
+                TanahPasukSegment(type: .qri, value: "יִהְיֶֽה־"),
+                TanahPasukSegment(type: .qri, value: "לְךָ")
+            ])
+        let rows = MasoraUnitTextFactory.rows(
+            for: makeTaamimReadingUnit(pasuk: 3), pesukimByPerek: [70: [pasuk]]
+        )
+        let row = try XCTUnwrap(rows.first)
+        var preferences = ShellPreferenceSnapshot(taamimMode: TaamimMode.tachton.rawValue)
+        XCTAssertEqual(row.displayText(preferences: preferences), "לֹֽא־יִהְיֶ֥ה לְךָ֛")
+        preferences.taamimMode = TaamimMode.elyon.rawValue
+        XCTAssertEqual(row.displayText(preferences: preferences), "לֹ֣א יִהְיֶֽה־לְךָ֩")
     }
 
     private func variant(_ perek: Int, _ pasuk: Int, _ index: Int, _ mode: TaamimMode) -> String {

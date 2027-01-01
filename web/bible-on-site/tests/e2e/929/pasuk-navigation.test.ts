@@ -23,6 +23,20 @@ test("highlights the cited verse after navigating from Tanahpedia", async ({
 	await expect(verse).toHaveAttribute("aria-current", "location");
 });
 
+test("direct verse links expose the selection before client hydration", async ({
+	page,
+}) => {
+	await page.route("**/_next/static/chunks/*.js", (route) => route.abort());
+	await page.goto("/929/197#pasuk-23", { waitUntil: "domcontentloaded" });
+	const verse = page.locator("#pasuk-23");
+	await expect(verse).toHaveAttribute("aria-current", "location");
+	await expect(verse).toHaveCSS(
+		"background-color",
+		"rgba(254, 243, 199, 0.95)",
+	);
+	await expect(verse).toBeInViewport();
+});
+
 test("direct verse links remain highlighted and visible with a saved book preference", async ({
 	page,
 }) => {

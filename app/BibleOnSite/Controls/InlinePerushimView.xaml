@@ -33,6 +33,15 @@
                            FontSize="{DynamicResource PerushNameFontSize}"
                            FontAttributes="Bold"
                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
+                    <!-- The same stored per-perek perush metric shown in the
+                         picker (issue #2607); pre-metric packs and empty rows
+                         bind null, so this label stays out of the reading flow. -->
+                    <Label Text="{Binding ReadingTimeBadge}"
+                           IsVisible="{Binding ReadingTimeBadge, Converter={StaticResource StringNotEmptyConverter}}"
+                           FontSize="11"
+                           AutomationId="InlinePerushReadingTimeBadge"
+                           FlowDirection="RightToLeft"
+                           TextColor="{AppThemeBinding Light=#52647C, Dark=#B2C2D8}"/>
                     <controls:HtmlView x:Name="PerushContentView" ContentLoader="{Binding ContentLoader}" HtmlContent="{Binding DisplayContent}"
                                        FontSize="{DynamicResource PerushContentFontSize}"
                                        TextColor="{AppThemeBinding Light={StaticResource CommentaryTextLight}, Dark={StaticResource CommentaryTextDark}}"

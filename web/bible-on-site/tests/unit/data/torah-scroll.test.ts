@@ -97,6 +97,11 @@ describe("Torah scroll layout", () => {
 
 	it("keeps each word's vocalized reading", () => {
 		expect(allWords.every((word) => word.pointed !== "")).toBe(true);
+		expect(allWords.find((word) => keyOf(word) === "115:2:4")).toMatchObject({
+			written: "ואמרת",
+			pointed: "וְאָֽמַרְתָּ֣",
+			flags: "1",
+		});
 	});
 
 	it("assigns every word to exactly one parasha", () => {

@@ -86,6 +86,15 @@ engines:
       # constants. No request or remote input reaches those fs calls, while
       # literal-only paths would make the development-environment tool brittle.
       - "devops/setup-dev-env.mts"
+      # Same non-literal-fs-filename false positive: this operator-run adb
+      # evidence-capture CLI writes frames to the operator's own --out directory
+      # from the operator's own --apk, the invoking agent is the trust boundary,
+      # and no remote or user-controlled input reaches the fs calls. Its
+      # node:test suite scans the repository's own kotlin sources by the same
+      # operator-trust reasoning. Literal-only paths would make an
+      # output-directory tool impossible.
+      - "app-android/tools/evidence-capture.mjs"
+      - "app-android/tools/evidence-capture.test.mjs"
       # `Semgrep_kotlin.lang.security.unencrypted-socket` is categorical for any
       # ServerSocket. This node of the transport test suite is a loopback-only
       # blackhole server (bound to 127.0.0.1 inline so the bind is statically

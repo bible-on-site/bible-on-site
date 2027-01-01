@@ -10,7 +10,7 @@ class PreferencesAnalyticsTest {
     fun `preference overview and categories use distinct stable families`() {
         val expected = linkedMapOf<PreferencesCategory?, String>(
             null to "PreferencesPage",
-            PreferencesCategory.REMINDER to "ReminderPreferencesPage",
+            PreferencesCategory.QRIYNOT to "RecitationPreferencesPage",
             PreferencesCategory.PACKS to "ExtensionPacksPage",
             PreferencesCategory.PEREK to "PerekPreferencesPage",
             PreferencesCategory.DISPLAY to "DisplayPreferencesPage",

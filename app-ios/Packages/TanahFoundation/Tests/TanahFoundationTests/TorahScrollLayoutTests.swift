@@ -1,6 +1,7 @@
 import Foundation
-import TanahFeatureState
 import XCTest
+
+@testable import TanahFeatureState
 
 final class TorahScrollLayoutTests: XCTestCase {
     func testFirstColumnFollowsTheScrollRowsAndSpelling() throws {
@@ -46,6 +47,41 @@ final class TorahScrollLayoutTests: XCTestCase {
         XCTAssertEqual(words.map(\.segmentIndex), Array(0..<16) + Array(17..<21))
         XCTAssertEqual(words.first { $0.segmentIndex == 15 }?.written, "צביים")
         XCTAssertEqual(words.first { $0.segmentIndex == 15 }?.pointed, "צְבוֹיִ֔ים")
+    }
+
+    func testPointedReadingKeepsThePairedQriCoordinateForBothCantillations() throws {
+        let layout = try TorahScrollLayout.bundled()
+        let unit = makeUnit(start: .init(perekID: 70, pasuk: 3), end: .init(perekID: 70, pasuk: 3))
+        let paired = SegmentedPerekPasuk(
+            number: 3,
+            segments: [
+                TanahPasukSegment(type: .ktiv, value: "יהיה", pairedOffset: 1),
+                TanahPasukSegment(type: .qri, value: "יִהְיֶֽה־", pairedOffset: -1)
+            ])
+        let columns = layout.columns(for: unit, pesukimByPerek: [70: [paired]])
+        let word = try XCTUnwrap(columns.flatMap(\.rows).flatMap { $0.blocks.joined() }.first)
+        var preferences = ShellPreferenceSnapshot(taamimMode: TaamimMode.tachton.rawValue)
+        XCTAssertEqual(word.pointedReading(preferences: preferences).text, "יִהְיֶ֥ה")
+        preferences.taamimMode = TaamimMode.elyon.rawValue
+        XCTAssertEqual(word.displayPointed(preferences: preferences), "יִהְיֶֽה־")
+        XCTAssertEqual(word.displayWritten(preferences: preferences), "יהיה")
+    }
+
+    func testPointedWordRetainsStylisticSetsWhileTheWrittenSideUsesScrollSpelling() {
+        let original = "תָבֹ֙אוּ֙"
+        let display = PasukDisplayText(perekID: 115) { _ in
+            NiqqudReading.apply("f7650404@Bֹ֨", to: original)
+        }
+        let word = TorahScrollWord(
+            perekID: 115, pasuk: 2, segmentIndex: 7, pointed: original, display: display,
+            written: "תבאו", special: nil, inUnit: false)
+        let preferences = ShellPreferenceSnapshot(divineNameMaskingEnabled: true)
+        let reading = word.pointedReading(preferences: preferences)
+        XCTAssertEqual(reading.features, [1: 4, 3: 4])
+        XCTAssertEqual(reading.text, "תָבֹ֨אוּ֙")
+        XCTAssertEqual(word.displayPointed(preferences: preferences), reading.text)
+        XCTAssertEqual(word.displayWritten(preferences: preferences), "תבאו")
+        XCTAssertEqual(word.pointed, original)
     }
 
     func testWholeTorahReachesEveryColumn() throws {

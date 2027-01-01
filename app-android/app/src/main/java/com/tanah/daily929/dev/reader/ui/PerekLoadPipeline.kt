@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.reader.ui
 
 import android.content.Context
 import android.os.Handler
+import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.calendar.HebrewDateFormatting
 import com.tanah.daily929.dev.calendar.LearningDateResolver
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
@@ -29,10 +30,9 @@ class PerekLoadPipeline(
     private val publish: (Int, PerekReaderController.LoadState) -> Unit,
 ) {
     private val appContext = context.applicationContext
-    private var database: SqliteDatabase? = null
-    private var databaseFailed = false
-    private var closed = false
+    private val databaseLifetime = PerekLoadDatabaseLifetime(::openBundledDatabase, DB_UNAVAILABLE)
     private val stateMachine = PerekLoadStateMachine()
+    private val resultPublisher = ResultPublisher()
 
     /** The current load state of a perek. */
     fun loadState(perekId: Int): PerekReaderController.LoadState = stateMachine.state(perekId)
@@ -45,13 +45,13 @@ class PerekLoadPipeline(
     fun startLoad(perekId: Int) {
         when (val start = stateMachine.start(perekId, foreground = true)) {
             is StartResult.Started -> {
-                publish(perekId, PerekReaderController.LoadState.Loading)
+                resultPublisher.loading(perekId)
                 executeLoad(perekId, start.token)
             }
-            StartResult.Joined -> publish(perekId, PerekReaderController.LoadState.Loading)
+            StartResult.Joined -> resultPublisher.loading(perekId)
             StartResult.AlreadyLoaded -> Unit
         }
-        preloadAdjacent(perekId)
+        handler.post { preloadAdjacent(perekId) }
     }
 
     /** Adjacent-perek preload — background reads that never block swiping. */
@@ -72,53 +72,30 @@ class PerekLoadPipeline(
         background.execute {
             val result = runCatching { loadPayload(perekId) }
             handler.post {
-                publishResult(perekId, token, result)
+                resultPublisher.result(perekId, token, result)
             }
         }
     }
 
-    /** Applies one attempt's result only while it is still the live attempt of its own perek. */
-    private fun publishResult(
-        perekId: Int,
-        token: Int,
-        result: Result<PerekReaderController.PerekPayload>,
-    ) {
-        result.fold(
-            onSuccess = { payload ->
-                val state = PerekReaderController.LoadState.Loaded(payload)
-                if (stateMachine.finish(perekId, token, state)) {
-                    publish(perekId, state)
-                }
-            },
-            onFailure = { error ->
-                val foregroundConsumer = stateMachine.isForeground(perekId)
-                val state = if (foregroundConsumer) {
-                    PerekReaderController.LoadState.Failed(error.message ?: LOAD_ERROR_FALLBACK)
-                } else {
-                    PerekReaderController.LoadState.Idle
-                }
-                if (stateMachine.finish(perekId, token, state) && foregroundConsumer) {
-                    publish(perekId, state)
-                }
-            },
-        )
-    }
-
     /** The blocking payload read — pesukim plus metrics plus the header date, one round-trip each. */
     private fun loadPayload(perekId: Int): PerekReaderController.PerekPayload {
-        val db = openDatabase()
-        val pesukim = PesukimLoader.load(db, perekId)
-        val metric = ReadingMetricsLoader.loadPerekMetric(db, perekId)
-        val pasukMetrics = ReadingMetricsLoader.loadPasukMetrics(db, perekId)
-        val units = pasukMetrics.map { ReadingProgressUnit(it.pasuk.toString(), it.wordCount, it.cumulativeWords) }
-        return PerekReaderController.PerekPayload(
-            perekId = perekId,
-            pesukim = pesukim,
-            progressUnits = units,
-            totalWords = metric?.wordCount,
-            estimatedSeconds = metric?.estimatedSeconds,
-            hebrewDateText = loadHebrewDateText(db, perekId),
-        )
+        val db = databaseLifetime.acquire()
+        try {
+            val pesukim = PesukimLoader.load(db, perekId, appContext.assets)
+            val metric = ReadingMetricsLoader.loadPerekMetric(db, perekId)
+            val pasukMetrics = ReadingMetricsLoader.loadPasukMetrics(db, perekId)
+            val units = pasukMetrics.map { ReadingProgressUnit(it.pasuk.toString(), it.wordCount, it.cumulativeWords) }
+            return PerekReaderController.PerekPayload(
+                perekId = perekId,
+                pesukim = pesukim,
+                progressUnits = units,
+                totalWords = metric?.wordCount,
+                estimatedSeconds = metric?.estimatedSeconds,
+                hebrewDateText = loadHebrewDateText(db, perekId),
+            )
+        } finally {
+            databaseLifetime.release(db)
+        }
     }
 
     /**
@@ -151,34 +128,59 @@ class PerekLoadPipeline(
         return date.toDateNumber()
     }
 
-    /** Opens the bundled database once — the reader holds its connection for its lifetime. */
-    @Synchronized
-    private fun openDatabase(): SqliteDatabase {
-        database?.let { return it }
-        check(!closed && !databaseFailed) { DB_UNAVAILABLE }
+    /** Opens the bundled database once; the lifetime owner keeps it shared until surface retirement. */
+    private fun openBundledDatabase(): SqliteDatabase {
         val bundled = AndroidContentDatabaseFactory.create(
             appContext,
             BundledContentDatabaseContracts.TANAH_VIEW,
-            null,
+            "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}",
         )
         return when (val opened = bundled.open()) {
-            is ContentDatabaseOpenResult.Unavailable -> {
-                databaseFailed = true
-                throw IllegalStateException(DB_UNAVAILABLE)
-            }
-            is ContentDatabaseOpenResult.Ready -> {
-                database = opened.database
-                opened.database
-            }
+            is ContentDatabaseOpenResult.Unavailable -> throw IllegalStateException(DB_UNAVAILABLE)
+            is ContentDatabaseOpenResult.Ready -> opened.database
         }
     }
 
-    /** Releases the database connection and prevents retired background work from reopening it. */
-    @Synchronized
-    fun close() {
-        closed = true
-        database?.close()
-        database = null
+    /** Retires the pipeline without closing its connection underneath an in-flight background read. */
+    fun close() = databaseLifetime.close()
+
+    /** Main-thread publication of loading and terminal states, separated from payload retrieval. */
+    private inner class ResultPublisher {
+        /** Publishes Loading after the input-critical navigation turn without reviving a superseded state. */
+        fun loading(perekId: Int) {
+            handler.post {
+                if (stateMachine.state(perekId) is PerekReaderController.LoadState.Loading) {
+                    publish(perekId, PerekReaderController.LoadState.Loading)
+                }
+            }
+        }
+
+        /** Applies one attempt's result only while it is still the live attempt of its own perek. */
+        fun result(
+            perekId: Int,
+            token: Int,
+            result: Result<PerekReaderController.PerekPayload>,
+        ) {
+            result.fold(
+                onSuccess = { payload ->
+                    val state = PerekReaderController.LoadState.Loaded(payload)
+                    if (stateMachine.finish(perekId, token, state)) {
+                        publish(perekId, state)
+                    }
+                },
+                onFailure = { error ->
+                    val foregroundConsumer = stateMachine.isForeground(perekId)
+                    val state = if (foregroundConsumer) {
+                        PerekReaderController.LoadState.Failed(error.message ?: LOAD_ERROR_FALLBACK)
+                    } else {
+                        PerekReaderController.LoadState.Idle
+                    }
+                    if (stateMachine.finish(perekId, token, state) && foregroundConsumer) {
+                        publish(perekId, state)
+                    }
+                },
+            )
+        }
     }
 
     /** Pipeline constants. */

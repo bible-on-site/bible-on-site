@@ -12,7 +12,8 @@ internal class RecitationPlan(
     private val request: RecitationRequest,
     private val track: RecitationTrack,
     private val ranges: List<RecitationRange>?,
-    private val pauseMs: Double,
+    /** Inter-pasuk silence baked into the clip, in source milliseconds. */
+    val pauseMs: Double,
 ) {
     /** The playable file; fails for changed text or unapproved intervals. Background lane. */
     fun prepare(library: RecitationLibrary, clipper: RecitationClipper): File {
@@ -254,6 +255,9 @@ internal class RecitationFocusHold(
 ) {
     private var held = false
     private val abandon = Runnable { release() }
+
+    /** Whether focus is still held, including the short post-playback linger. */
+    val active: Boolean get() = held
 
     /** Takes or keeps focus; a later loss runs [onLost]. */
     fun claim(onLost: () -> Unit): Boolean {

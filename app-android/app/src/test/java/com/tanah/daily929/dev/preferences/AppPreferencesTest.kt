@@ -103,5 +103,20 @@ class AppPreferencesTest {
         assertEquals("lastLearntPerek", AppPreferences.KEY_LAST_LEARNT_PEREK)
         assertEquals("masoraMenuEnabled", AppPreferences.KEY_MASORA_MENU_ENABLED)
         assertEquals("inAppBackButton", AppPreferences.KEY_IN_APP_BACK_BUTTON)
+        assertEquals("lessonsVolume", AppPreferences.KEY_LESSONS_VOLUME)
+    }
+
+    /** Lessons volume persists as an independent normalized channel. */
+    @Test
+    fun `lessons volume defaults to full volume and normalizes at the boundary`() {
+        val store = FakeStore()
+        val prefs = AppPreferences(store)
+        assertEquals(1.0, prefs.lessonsVolume, 0.0)
+        prefs.lessonsVolume = 0.35
+        assertEquals(0.35, store.doubles.getValue(AppPreferences.KEY_LESSONS_VOLUME), 0.0)
+        store.doubles[AppPreferences.KEY_LESSONS_VOLUME] = 2.0
+        assertEquals(1.0, AppPreferences(store).lessonsVolume, 0.0)
+        store.doubles[AppPreferences.KEY_LESSONS_VOLUME] = Double.NaN
+        assertEquals(1.0, AppPreferences(store).lessonsVolume, 0.0)
     }
 }

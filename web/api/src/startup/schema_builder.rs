@@ -149,6 +149,21 @@ mod tests {
         }
     }
 
+    fn tanahpedia_entry_model(id: &str) -> entities::tanahpedia::entry::Model {
+        let now = chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+        entities::tanahpedia::entry::Model {
+            id: id.to_string(),
+            unique_name: "avraham".to_string(),
+            title: "Avraham".to_string(),
+            content: Some("<p>Existing</p>".to_string()),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
     fn revision_model(
         id: &str,
         entry_id: Option<&str>,
@@ -753,6 +768,60 @@ mod tests {
         assert_eq!(revision["proposedTitle"], "Avraham");
         assert_eq!(revision["source"], "gpt-test");
         assert_eq!(revision["status"], "PENDING");
+    }
+
+    #[tokio::test]
+    async fn schema_apply_revision_reports_the_post_commit_revalidation_outcome() {
+        let mut revision = revision_model("rev-1", Some("entry-1"));
+        revision.proposed_content = None;
+        let exec_result = MockExecResult {
+            last_insert_id: 0,
+            rows_affected: 1,
+        };
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<
+                    entities::tanahpedia::entry_revision::Model,
+                    Vec<entities::tanahpedia::entry_revision::Model>,
+                    _,
+                >([vec![revision]])
+                .append_query_results::<
+                    entities::tanahpedia::entry::Model,
+                    Vec<entities::tanahpedia::entry::Model>,
+                    _,
+                >([vec![tanahpedia_entry_model("entry-1")]])
+                .append_query_results::<
+                    entities::tanahpedia::entry_revision::Model,
+                    Vec<entities::tanahpedia::entry_revision::Model>,
+                    _,
+                >([vec![]])
+                .append_exec_results([exec_result.clone(), exec_result])
+                .into_connection(),
+        );
+        let schema = build_schema(&db, &ArticleSearchIndex::new(db.clone()));
+
+        let response = schema
+            .execute(
+                Request::new(
+                    r#"mutation { applyEntryRevision(id: "rev-1") { id entryId status revalidation } }"#,
+                )
+                .data(crate::common::auth::ApiAuth::with_revision_api_key(
+                    Some("revision-test-key".to_string()),
+                    Some("revision-test-key".to_string()),
+                )),
+            )
+            .await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        let json = response.data.into_json().unwrap();
+        let applied = &json["applyEntryRevision"];
+        assert_eq!(applied["id"], "rev-1");
+        assert_eq!(applied["entryId"], "entry-1");
+        assert_eq!(applied["status"], "APPLIED");
+        assert!(
+            ["APPLIED", "FAILED", "SKIPPED"].contains(&applied["revalidation"].as_str().unwrap()),
+            "unexpected revalidation payload: {applied}"
+        );
     }
 
     #[tokio::test]

@@ -127,66 +127,130 @@ public enum DivineNameMasking {
             }
         }
         let token = String(letters)
-        guard token != demonstrative, let form = forms[token],
-            let replacement = replacement(form, marks: marks, options: options)
-        else {
+        guard token != demonstrative, let form = forms[token] else {
             return String(word)
         }
-        let prefix = String(letters.prefix(form.prefixLength))
-        let suffix = String(letters.dropFirst(form.prefixLength + form.stem.count))
+        // Matching is mark-blind, but letters that survive the transform keep their marks.
+        let markedLetters = zip(letters, marks).map { letter, letterMarks in
+            var marked = String.UnicodeScalarView()
+            marked.append(letter)
+            marked.append(contentsOf: letterMarks)
+            return String(marked)
+        }
+        let stemStart = form.prefixLength
+        let stemEnd = stemStart + form.stem.count
+        let stem = Array(markedLetters[stemStart..<stemEnd])
+        guard let replacement = replacement(form, stem: stem, marks: marks, options: options) else {
+            return String(word)
+        }
+        let prefix = markedLetters.prefix(form.prefixLength).joined()
+        let suffix = markedLetters.dropFirst(stemEnd).joined()
         return prefix + replacement + suffix + String(word[end...])
     }
 
-    private static func replacement(_ form: Form, marks: [[Unicode.Scalar]], options: Options) -> String? {
+    private static func replacement(
+        _ form: Form, stem: [String], marks: [[Unicode.Scalar]], options: Options
+    ) -> String? {
         let start = form.prefixLength
         switch form.name {
         case .yhwh:
-            return yhwh(style: options.yhwh)
+            return yhwh(style: options.yhwh, stem: stem)
         case .elohim:
-            return elohim(stem: form.stem, style: options.elohim)
+            return elohim(stem: stem, style: options.elohim)
         case .elName:
             return options.maskEl && (marks[start].contains("\u{05B5}") || !marks[start].contains(where: isNiqqud))
-                ? "א-ל" : nil
+                ? hyphenated(stem, at: 1) : nil
         case .shaddai:
             guard !marks[start].contains("\u{05C2}"),
                 marks[start + 1].contains("\u{05BC}") || !marks[start...].joined().contains(where: isNiqqud)
             else {
                 return nil
             }
-            return shaddai(style: options.shaddai)
+            return shaddai(style: options.shaddai, stem: stem)
         }
     }
 
-    private static func yhwh(style: YhwhStyle) -> String? {
+    private static func yhwh(style: YhwhStyle, stem: [String]) -> String? {
         switch style {
-        case .heh: return "ה'"
-        case .dalet: return "ד'"
-        case .custom(let value): return custom(value)
+        case .heh: return chantedReplacement("ה'", stem: stem)
+        case .dalet: return chantedReplacement("ד'", stem: stem)
+        case .custom(let value): return custom(value, stem: stem)
         }
     }
 
-    private static func elohim(stem: String, style: ElohimStyle) -> String? {
-        switch style {
-        case .asIs: return nil
-        case .hyphen: return "א-" + stem.dropFirst()
-        case .elokim:
-            let replaced = stem.replacingOccurrences(of: "ה", with: "ק")
-            return stem.hasSuffix("ה") ? replaced + "ה" : replaced
-        case .custom(let value): return custom(value)
-        }
-    }
-
-    private static func shaddai(style: ShaddaiStyle) -> String? {
+    private static func elohim(stem: [String], style: ElohimStyle) -> String? {
         switch style {
         case .asIs: return nil
-        case .hyphen: return "שד-י"
-        case .custom(let value): return custom(value)
+        case .hyphen: return hyphenated(stem, at: 1)
+        case .elokim: return elokimStem(stem)
+        case .custom(let value): return custom(value, stem: stem)
         }
     }
 
-    private static func custom(_ value: String) -> String? {
+    private static func shaddai(style: ShaddaiStyle, stem: [String]) -> String? {
+        switch style {
+        case .asIs: return nil
+        case .hyphen: return hyphenated(stem, at: 2)
+        case .custom(let value): return custom(value, stem: stem)
+        }
+    }
+
+    private static func custom(_ value: String, stem: [String]) -> String? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        return trimmed.isEmpty ? nil : chantedReplacement(trimmed, stem: stem)
+    }
+
+    private static func hyphenated(_ stem: [String], at index: Int) -> String {
+        stem.prefix(index).joined() + "-" + stem.dropFirst(index).joined()
+    }
+
+    /// אלוהים→אלוקים convention: first ה→ק. A stem-final ה is restored after it
+    /// and takes back its mappiq; the vowel is read with the ק.
+    private static func elokimStem(_ stem: [String]) -> String {
+        guard let hehIndex = stem.firstIndex(where: { $0.unicodeScalars.first == "ה" }) else {
+            return stem.joined()
+        }
+        let isFinal = hehIndex == stem.count - 1
+        var kofMarks = String.UnicodeScalarView()
+        var mappiq: Unicode.Scalar?
+        for mark in stem[hehIndex].unicodeScalars.dropFirst() {
+            if isFinal, mark == "\u{05BC}", mappiq == nil {
+                mappiq = mark
+            } else {
+                kofMarks.append(mark)
+            }
+        }
+        var replacement = "ק" + String(kofMarks)
+        if isFinal {
+            replacement += "ה" + (mappiq.map(String.init) ?? "")
+        }
+        return stem.prefix(hehIndex).joined() + replacement + stem.dropFirst(hehIndex + 1).joined()
+    }
+
+    /// Whole-stem replacements cannot carry the stem's vowels. They do carry
+    /// its taamim — meteg included, because silluq is written with it — once
+    /// each, on the last Hebrew letter of the replacement.
+    private static func chantedReplacement(_ replacement: String, stem: [String]) -> String {
+        var seen: Set<Unicode.Scalar> = []
+        var taamim = String.UnicodeScalarView()
+        for letter in stem {
+            for scalar in letter.unicodeScalars where isTaam(scalar) && seen.insert(scalar).inserted {
+                taamim.append(scalar)
+            }
+        }
+        let scalars = replacement.unicodeScalars
+        var end = scalars.endIndex
+        while end > scalars.startIndex {
+            let previous = scalars.index(before: end)
+            if isHebrewLetter(scalars[previous]) {
+                break
+            }
+            end = previous
+        }
+        guard end > scalars.startIndex else {
+            return replacement
+        }
+        return String(scalars[..<end]) + String(taamim) + String(scalars[end...])
     }
 
     private static func isHebrewLetter(_ scalar: Unicode.Scalar) -> Bool {
@@ -199,6 +263,11 @@ public enum DivineNameMasking {
 
     private static func isNiqqud(_ scalar: Unicode.Scalar) -> Bool {
         (0x05B0...0x05BD).contains(scalar.value) || scalar.value == 0x05C7
+    }
+
+    /// Cantillation accents, and the meteg that also writes silluq.
+    private static func isTaam(_ scalar: Unicode.Scalar) -> Bool {
+        (0x0591...0x05AE).contains(scalar.value) || scalar.value == 0x05BD
     }
 
     private static func isPresentationForm(_ scalar: Unicode.Scalar) -> Bool {

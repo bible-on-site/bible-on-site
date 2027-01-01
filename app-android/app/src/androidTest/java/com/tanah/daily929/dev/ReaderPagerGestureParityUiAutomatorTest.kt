@@ -152,7 +152,7 @@ class ReaderPagerGestureParityUiAutomatorTest {
             drag(surface, forward, end = MotionEvent.ACTION_UP)
             instrumentation.onMain {
                 assertEquals("Reduced motion should commit on release", target, surface.carousel.position)
-                assertFlatPage(surface.activePage(), 0, surface.carousel.width)
+                assertFlatPage(surface.activePage(), 0f, surface.carousel.width)
             }
             awaitSettled(surface, target)
         }
@@ -195,7 +195,7 @@ class ReaderPagerGestureParityUiAutomatorTest {
             instrumentation.onMain {
                 assertTrue(
                     "Drag did not cross the distance threshold",
-                    abs(surface.activePage().left) > surface.carousel.width / 4,
+                    abs(visualLeft(surface.activePage())) > surface.carousel.width / 4,
                 )
             }
         } finally {
@@ -238,19 +238,29 @@ private fun PerekReaderSurface.assertFlatDrag(forward: Boolean) {
     val direction = if (forward) 1 else -1
     val next = checkNotNull(carousel.pageAt(displayedPerekId + direction))
     assertEquals("Drag committed before release", displayedPerekId, carousel.position)
-    assertTrue("Active page did not follow the drag", page.left * direction in -(width - 1)..-1)
-    assertFlatPage(page, page.left, width)
-    assertFlatPage(next, page.left + direction * width, width, roundingTolerance = 1)
+    val visual = visualLeft(page)
+    assertTrue("Active page did not follow the drag", visual * direction in -(width - 1).toFloat()..-1f)
+    assertFlatPage(page, visual, width)
+    assertFlatPage(next, visual + direction * width, width, roundingTolerance = 1f)
 }
 
-private fun assertFlatPage(page: View, expectedLeft: Int, width: Int, roundingTolerance: Int = 0) {
+/** The pager relocates pages through translations during gesture motion; the visual edge is layout plus translation. */
+private fun visualLeft(page: View): Float = page.left + page.translationX
+
+private fun assertFlatPage(page: View, expectedVisualLeft: Float, width: Int, roundingTolerance: Float = 0f) {
+    val visual = visualLeft(page)
     assertTrue(
-        "Page left was ${page.left}, expected $expectedLeft within $roundingTolerance px",
-        abs(page.left - expectedLeft) <= roundingTolerance,
+        "Page visual left was $visual, expected $expectedVisualLeft within $roundingTolerance px " +
+            "(layout left ${page.left}, translationX ${page.translationX})",
+        abs(visual - expectedVisualLeft) <= roundingTolerance,
     )
     assertEquals(0, page.top)
     assertEquals(width, page.width)
-    assertTrue("Pager applied a transform instead of a flat slide", page.matrix.isIdentity)
+    assertEquals("Pager rotated the page instead of a flat slide", 0f, page.rotation, 0f)
+    assertEquals("Pager tilted the page instead of a flat slide", 0f, page.rotationX, 0f)
+    assertEquals("Pager tilted the page instead of a flat slide", 0f, page.rotationY, 0f)
+    assertEquals("Pager scaled the page instead of a flat slide", 1f, page.scaleX, 0f)
+    assertEquals("Pager scaled the page instead of a flat slide", 1f, page.scaleY, 0f)
 }
 
 private fun Instrumentation.injectPagerTouch(downTime: Long, action: Int, x: Float, y: Float) {

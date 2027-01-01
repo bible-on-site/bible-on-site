@@ -34,9 +34,7 @@ internal class ReaderTypographyObserver(
         }
     }
 
-    init {
-        preferences.addChangeListener(listener)
-    }
+    private val releaseListener = preferences.addChangeListener(listener)
 
-    fun release() = preferences.removeChangeListener(listener)
+    fun release() = releaseListener()
 }

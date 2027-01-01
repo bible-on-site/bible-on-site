@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.reader.text
 
+import com.tanah.daily929.dev.reader.data.NiqqudFeature
+import com.tanah.daily929.dev.reader.data.NiqqudReading
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
 
@@ -42,6 +44,9 @@ class TikkunWord(
 
     /** Text word or a section-break token. */
     val kind: TikkunWordKind = TikkunWordKind.TEXT,
+
+    /** Cluster ranges relative to the merged word, before any marks are hidden. */
+    val features: List<NiqqudFeature> = emptyList(),
 ) {
     /** Convenience shape for pieces without merged canonical coverage. */
     constructor(
@@ -115,31 +120,8 @@ object TikkunKorimTextBuilder {
     /** Note and marker size as a fraction of the pasuk base — 14pt furniture over 18pt body. */
     const val NOTE_FONT_SCALE = 14f / 18f
 
-    /**
-     * Removes Hebrew niqqud and taamim while preserving letters, maqaf, sof
-     * pasuq, and all spacing/word order. Stripped: U+0591–U+05BD
-     * (taamim/accents), U+05BF–U+05C2 (niqqud), U+05C4–U+05C5 (marks),
-     * U+05C7 (qamats qatan). Kept: U+05BE maqaf and U+05C3 sof pasuq —
-     * punctuation, not vocalization.
-     */
-    fun stripMarks(text: String?): String {
-        if (text.isNullOrEmpty()) {
-            return ""
-        }
-        val builder = StringBuilder(text.length)
-        for (c in text) {
-            if (!isMark(c)) {
-                builder.append(c)
-            }
-        }
-        return builder.toString()
-    }
-
-    internal fun isMark(c: Char): Boolean =
-        c in '\u0591'..'\u05BD' || // U+0591–U+05BD cantillation accents (taamim)
-            c in '\u05BF'..'\u05C2' || // U+05BF–U+05C2 niqqud
-            c in '\u05C4'..'\u05C5' || // U+05C4–U+05C5 upper/lower dots
-            c == '\u05C7' // U+05C7 qamats qatan
+    /** Hide vocalization, accents and their joiners while preserving maqaf, paseq and sof pasuq. */
+    fun stripMarks(text: String?): String = NiqqudReading.stripMarks(text.orEmpty())
 
     /**
      * Builds the word sequence for the whole perek — pesukim flow inline,
@@ -188,11 +170,12 @@ object TikkunKorimTextBuilder {
         for (i in pasuk.segments.indices) {
             val segment = pasuk.segments[i]
             val displayValue = PasukDisplaySpans.displayValueOf(pasuk, segment, i, inputs.taamim, inputs.taamimMode)
+            val text = DivineNameMasking.maskText(displayValue, inputs.masking)
             val canonicalSegmentIndex = pasuk.segmentIndexOffset + i + 1
             when (segment.type) {
                 PasukSegment.Type.PTUHA -> words.add(TikkunWord.PTUHA_BREAK)
                 PasukSegment.Type.STUMA -> words.add(TikkunWord.STUMA_GAP)
-                PasukSegment.Type.QRI -> if (segment.isQriDifferentThanKtiv) {
+                PasukSegment.Type.KTIV, PasukSegment.Type.QRI -> if (segment.isQriDifferentThanKtiv) {
                     // Qri differs from ktiv: "(קְרִי: value)" — the note label
                     // pieces glue to the value with no space before ")".
                     val noteStyle = TikkunWordStyle(
@@ -204,7 +187,7 @@ object TikkunKorimTextBuilder {
                     )
                     appendText(words, PasukDisplaySpans.QRI_OPEN, noteStyle, joinPrevious)
                     appendText(
-                        words, DivineNameMasking.maskText(displayValue, inputs.masking),
+                        words, text,
                         TikkunWordStyle(
                             PasukSpanColor.QRI,
                             1f,
@@ -213,11 +196,12 @@ object TikkunKorimTextBuilder {
                             copyIndex = copyIndex,
                         ),
                         glueToPrevious = false,
+                        features = segment.featuresFor(text),
                     )
                     appendText(words, PasukDisplaySpans.QRI_CLOSE, noteStyle, glueToPrevious = true)
                 } else {
                     appendText(
-                        words, DivineNameMasking.maskText(displayValue, inputs.masking),
+                        words, text,
                         TikkunWordStyle(
                             null,
                             1f,
@@ -226,19 +210,7 @@ object TikkunKorimTextBuilder {
                             copyIndex = copyIndex,
                         ),
                         joinPrevious,
-                    )
-                }
-                PasukSegment.Type.KTIV -> {
-                    appendText(
-                        words, DivineNameMasking.maskText(displayValue, inputs.masking),
-                        TikkunWordStyle(
-                            null,
-                            1f,
-                            pasuk.pasukNum,
-                            canonicalSegmentIndex,
-                            copyIndex = copyIndex,
-                        ),
-                        joinPrevious,
+                        features = segment.featuresFor(text),
                     )
                 }
             }
@@ -256,12 +228,17 @@ object TikkunKorimTextBuilder {
         text: String?,
         style: TikkunWordStyle,
         glueToPrevious: Boolean,
+        features: List<NiqqudFeature> = emptyList(),
     ) {
         if (text.isNullOrEmpty()) {
             return
         }
         var glue = glueToPrevious
+        var cursor = 0
         for (piece in text.split(' ').filter { it.isNotEmpty() }) {
+            val start = text.indexOf(piece, cursor)
+            cursor = start + piece.length
+            val runs = features.filter { it.start >= start && it.end <= cursor }.map { it.shifted(-start) }
             if (glue && words.isNotEmpty() && words.last().kind == TikkunWordKind.TEXT) {
                 val last = words.removeAt(words.size - 1)
                 words.add(
@@ -277,11 +254,12 @@ object TikkunKorimTextBuilder {
                         ),
                         last.bold,
                         last.kind,
+                        last.features + runs.map { it.shifted(last.text.length) },
                     ),
                 )
             } else {
                 words.add(
-                    TikkunWord(piece, style, bold = false),
+                    TikkunWord(piece, style, bold = false, features = runs),
                 )
             }
             glue = false

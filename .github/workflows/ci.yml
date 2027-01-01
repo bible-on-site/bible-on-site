@@ -998,6 +998,7 @@ jobs:
         run: |
           python ../../data/recitation/publish.py
           python ../../data/recitation/audit.py
+          python -B -m unittest discover -s ../../data/niqqud -p test_compile_reading.py
 
       - name: Setup bun, Node.js and dependencies
         id: bun-cache
@@ -1296,6 +1297,7 @@ jobs:
         run: |
           python ../../data/recitation/publish.py
           python ../../data/recitation/audit.py
+          python -B -m unittest discover -s ../../data/niqqud -p test_compile_reading.py
 
       - name: Setup bun, Node.js and dependencies
         id: bun-cache
@@ -3032,6 +3034,16 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Upload UI automation screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-ios-ui-screenshots
+          path: /tmp/tanah-ui-screenshots/
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: ignore
+
   bulletin_ci:
     timeout-minutes: 60
     name: Bulletin CI
@@ -4570,7 +4582,7 @@ jobs:
       module_name: website
       module_directory: ${{ needs.setup_env.outputs.website_directory }}
       # Keep in sync with website extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["data/recitation/recitation.sqlite", "app/BibleOnSite/Resources/Raw/recitation-audio.html", "web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/tanahpedia/geojson.ts", "web/shared/mysql", "web/shared/reading-metrics", "web/shared/branding", "web/shared/taamim/aseret-hadibrot.json"]'
+      extra_module_paths: '["data/recitation/recitation.sqlite", "app/BibleOnSite/Resources/Raw/recitation-audio.html", "web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/tanahpedia/geojson.ts", "web/shared/mysql", "web/shared/reading-metrics", "web/shared/branding", "web/shared/taamim/aseret-hadibrot.json", "web/shared/niqqud/reading.json"]'
       module_version: ${{ needs.package_website.outputs.module_version }}
       # ARM64-only delivery (#3794): a single native archive bound to
       # released_arm64_artifact_name; no canonical amd64 asset is published.
@@ -4592,7 +4604,7 @@ jobs:
       module_name: api
       module_directory: ${{ needs.setup_env.outputs.api_directory }}
       # Keep in sync with api extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["web/shared/article-relationships"]'
+      extra_module_paths: '["web/shared/article-relationships", "web/shared/reading-metrics-rs"]'
       module_version: ${{ needs.package_api.outputs.module_version }}
       artifacts_json: '[{"name": "${{ needs.package_api.outputs.docker_artifact_name }}", "path": "web/api/.release", "glob": "*-arm64.tar.gz", "label": "Linux ARM64", "cd_key": "released_arm64_artifact_name"}]'
       cd_event_type: deploy-aws
@@ -4612,7 +4624,7 @@ jobs:
       module_name: app
       module_directory: app
       # Keep in sync with app extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["data/recitation/recitation.sqlite", "web/bible-on-site/src/data/recitation/opus-playback.json", "web/shared/branding", "web/shared/taamim/aseret-hadibrot.json"]'
+      extra_module_paths: '["data/recitation/recitation.sqlite", "web/bible-on-site/src/data/recitation/opus-playback.json", "web/shared/branding", "web/shared/taamim/aseret-hadibrot.json", "web/shared/niqqud/reading.json"]'
       module_version: ${{ needs.package_app.outputs.module_version }}
       artifacts_json: |
         [

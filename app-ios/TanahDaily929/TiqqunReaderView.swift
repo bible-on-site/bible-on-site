@@ -57,6 +57,7 @@ struct TiqqunReaderView: View {
     @State private var openColumn = 0
     @State private var requestedColumn: Int?
     @State private var startRequests = 0
+    @State private var openedAtStart = false
 
     private var ink: TiqqunInk { .ink(contrast: contrast) }
 
@@ -148,6 +149,11 @@ struct TiqqunReaderView: View {
                 .padding(.horizontal, isCompact ? 1 : 12)
                 .padding(.vertical, 6)
             }
+            .onAppear {
+                guard !openedAtStart else { return }
+                openedAtStart = true
+                startRequests += 1
+            }
             .onChange(of: startRequests) { _ in
                 requestedColumn = columns.first?.number
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.5)) {
@@ -174,7 +180,8 @@ struct TiqqunReaderView: View {
     private func startMarker(_ columns: [TorahScrollColumn], letterSize: CGFloat) -> some View {
         let row = columns.first?.rows.firstIndex { $0.blocks.joined().contains(where: \.inUnit) } ?? 0
         return VStack(spacing: 0) {
-            Color.clear.frame(height: letterSize * TiqqunColumnSideView.rowHeight * CGFloat(row))
+            Color.clear.frame(
+                height: letterSize * (Self.upperMargin + TiqqunColumnSideView.rowHeight * CGFloat(row)))
             Color.clear.frame(height: 1).id(Self.startMarkerID)
         }
         .accessibilityHidden(true)

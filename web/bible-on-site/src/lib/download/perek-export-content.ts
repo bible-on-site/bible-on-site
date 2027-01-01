@@ -8,10 +8,11 @@ import { isQriDifferentThanKtiv } from "@/data/db/tanah-view-types";
 import { getPerekByPerekId } from "@/data/perek-dto";
 import {
 	type DivineNameMaskingSettings,
-	maskDivineNameValue,
+	maskDivineNameText,
 } from "@/lib/divine-name-masking";
 import { perekImageUrl } from "@/lib/seo/perek-illustrations";
 import { getPerekImagesByChapter } from "@/lib/seo/perek-images-data";
+import { pointedSegment } from "@/lib/tanach/niqqud";
 import { ExportError } from "./export-error";
 
 export interface BulletinSegment {
@@ -82,7 +83,12 @@ export async function buildPerakimContent(
 							: isQriDifferentThanKtiv(segment)
 								? "qri"
 								: "word";
-					return [{ kind, value: maskDivineNameValue(segment.value, masking) }];
+					return [
+						{
+							kind,
+							value: maskDivineNameText(pointedSegment(segment), masking),
+						},
+					];
 				}),
 			);
 			const where = `${perek.sefer} ${perek.perekHeb}`;

@@ -45,11 +45,14 @@ struct TiqqunColumnSideView: View {
     private var width: CGFloat { columnWidth + (side == .pointed ? Self.marginWidth : 0) }
 
     var body: some View {
+        // Build the fonts on the main actor. Canvas measures and draws the same prepared words.
+        let drawings = column.rows.map { row in
+            TiqqunRowDrawing(
+                row: row, side: side, letterSize: letterSize, columnWidth: columnWidth, ink: ink,
+                preferences: preferences)
+        }
         Canvas { context, _ in
-            for (index, row) in column.rows.enumerated() {
-                let drawing = TiqqunRowDrawing(
-                    row: row, side: side, letterSize: letterSize, columnWidth: columnWidth, ink: ink,
-                    preferences: preferences)
+            for (index, drawing) in drawings.enumerated() {
                 drawing.draw(in: context, top: CGFloat(index) * rowHeight, height: rowHeight)
             }
         }
@@ -57,11 +60,12 @@ struct TiqqunColumnSideView: View {
         .environment(\.layoutDirection, .leftToRight)
         .frame(width: width, height: rowHeight * CGFloat(column.rows.count))
         .accessibilityChildren {
-            VStack {
+            VStack(spacing: 0) {
                 ForEach(column.rows.indices, id: \.self) { index in
-                    if !column.rows[index].blocks.isEmpty {
-                        Text(accessibilityText(column.rows[index]))
-                    }
+                    Text(accessibilityText(column.rows[index]))
+                        .frame(height: rowHeight)
+                        .accessibilityIdentifier("TiqqunRow-\(column.number)-\(index)")
+                        .accessibilityHidden(column.rows[index].blocks.isEmpty)
                 }
             }
         }
@@ -76,6 +80,12 @@ struct TiqqunColumnSideView: View {
 }
 
 private struct TiqqunRowDrawing {
+    private struct DisplayWord {
+        let word: TorahScrollWord
+        let value: String
+        let styled: Text?
+    }
+
     private struct Glyphs {
         let text: GraphicsContext.ResolvedText
         let size: CGSize
@@ -97,7 +107,35 @@ private struct TiqqunRowDrawing {
     let letterSize: CGFloat
     let columnWidth: CGFloat
     let ink: TiqqunInk
-    let preferences: ShellPreferenceSnapshot
+    private let displayBlocks: [[DisplayWord]]
+
+    @MainActor
+    init(
+        row: TorahScrollRow, side: TiqqunSide, letterSize: CGFloat, columnWidth: CGFloat, ink: TiqqunInk,
+        preferences: ShellPreferenceSnapshot
+    ) {
+        self.row = row
+        self.side = side
+        self.letterSize = letterSize
+        self.columnWidth = columnWidth
+        self.ink = ink
+        let size = letterSize * Self.pointedScale
+        displayBlocks = row.blocks.map { words in
+            words.map { word in
+                if side == .written {
+                    return DisplayWord(word: word, value: word.displayWritten(preferences: preferences), styled: nil)
+                }
+                let reading = word.pointedReading(preferences: preferences)
+                guard !reading.features.isEmpty else {
+                    return DisplayWord(word: word, value: reading.text, styled: nil)
+                }
+                let text = AppTypography.scripture(reading, prefix: "\u{200F}", suffix: "\u{200F}", size: size)
+                return DisplayWord(
+                    word: word, value: reading.text,
+                    styled: text.font(AppTypography.fixedFont(size: size)).foregroundColor(ink.text))
+            }
+        }
+    }
 
     private var fontSize: CGFloat { side == .written ? letterSize : letterSize * Self.pointedScale }
     private var wordSpace: CGFloat { fontSize * 0.3 }
@@ -110,7 +148,7 @@ private struct TiqqunRowDrawing {
         } else {
             drawMargin(in: context, top: top, height: height)
         }
-        let blocks = row.blocks.map { words in
+        let blocks = displayBlocks.map { words in
             words.compactMap { glyphs(for: $0, in: context) }
         }.filter { !$0.isEmpty }
         let widths = blocks.map(naturalWidth)
@@ -176,12 +214,11 @@ private struct TiqqunRowDrawing {
             + CGFloat(block.dropLast().filter { !$0.joinsNext }.count) * wordSpace
     }
 
-    private func glyphs(for word: TorahScrollWord, in context: GraphicsContext) -> Glyphs? {
-        let value =
-            side == .written
-            ? word.displayWritten(preferences: preferences) : word.displayPointed(preferences: preferences)
+    private func glyphs(for display: DisplayWord, in context: GraphicsContext) -> Glyphs? {
+        let word = display.word
+        let value = display.value
         guard !value.isEmpty else { return nil }
-        var text = styled(value, size: fontSize)
+        var text = display.styled ?? styled(value, size: fontSize)
         var severed: (offset: CGFloat, width: CGFloat)?
         // A masked word no longer holds the letter that the index points to.
         if side == .written, value == word.written, let special = word.special,

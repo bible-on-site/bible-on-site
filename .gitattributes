@@ -8,6 +8,7 @@
 # binary = -diff -merge -text
 # -delta = skip delta compression (only for already-compressed files)
 # linguist-generated = GitHub excludes from stats & collapses diffs
+web/shared/niqqud/reading.json binary linguist-generated
 web/bible-on-site/src/data/db/*.tanah_view.json binary linguist-generated
 app/BibleOnSite/Resources/Raw/*.tanah_view.sqlite binary -delta linguist-generated
 app/BibleOnSite/Resources/Raw/*.perushim_catalog.sqlite binary -delta linguist-generated

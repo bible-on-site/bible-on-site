@@ -48,7 +48,15 @@ internal class ReaderScrollView(context: Context) : ScrollView(context) {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> isTouchDown = false
         }
-        return super.dispatchTouchEvent(event)
+        val handled = super.dispatchTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            // ScrollView interrupts an active smooth scroll on touch-down by disallowing
+            // parent interception, wherever inside its child dispatch that stop is consumed.
+            // The reader's vertical ownership rules already let a vertical drag return here
+            // after slop, so that stop must not also veto a horizontal page turn.
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return handled
     }
 
     override fun onDetachedFromWindow() {

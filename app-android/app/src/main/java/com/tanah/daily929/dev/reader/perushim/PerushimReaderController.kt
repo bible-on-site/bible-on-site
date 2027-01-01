@@ -60,7 +60,7 @@ class PerushimReaderController(
             progressProjection = PerushProgressProjection.HIDDEN,
             chapterLoadSettled = false,
         )
-        lane.notifyChanged()
+        lane.notifyLoadStarted(stamp, perekId)
         background.execute {
             try {
                 performLoad(stamp, perekId)
@@ -105,9 +105,15 @@ class PerushimReaderController(
         lane.notifyChanged()
     }
 
-    /** Restores session checked ids across process death; availability reconciliation still applies. */
+    /** Restores session checked ids atomically; availability reconciliation still applies after the chapter loads. */
     fun restoreCheckedPerushim(ids: List<Int>) {
-        sessionCheckedIds = ids.distinct().take(preferences.inlineCommentaryLimit)
+        val restored = ids.distinct().take(preferences.inlineCommentaryLimit)
+        sessionCheckedIds = restored
+        snapshot = snapshot.copy(
+            checkedPerushim = restored,
+            progressProjection = PerushProgressProjection.HIDDEN,
+        )
+        lane.notifyChanged()
     }
 
     /** Rebuilds the pure validated commentary axis after payload render or selection changes. */
@@ -202,6 +208,15 @@ class PerushimReaderController(
                     chapterLoadSettled = true,
                 )
                 notifyChanged()
+            }
+        }
+
+        /** Publishes a load start after the initiating input turn has yielded. */
+        fun notifyLoadStarted(stamp: Long, perekId: Int) {
+            handler.post {
+                if (!closed && loadGate.isCurrent(stamp, perekId)) {
+                    notifyChanged()
+                }
             }
         }
 

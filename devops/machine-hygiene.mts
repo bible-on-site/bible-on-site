@@ -13,6 +13,9 @@
  *   3. bos_* Android emulators — only the disposable AVD naming prefix used by
  *      agent lanes. A live emulator lock protects a running device, and the
  *      matching .ini is removed only after the .avd tree was removed.
+ *   4. AVD quickboot snapshots — pure boot cache the emulator rewrites on
+ *      every close, swept far more aggressively than the AVDs themselves
+ *      because they measure roughly half the fleet's emulator footprint.
  *
  * Every candidate tree is recursively inspected before deletion. A tree with a
  * symlink/junction, an unreadable entry, or a scan-budget overrun is treated as
@@ -21,7 +24,8 @@
  *
  * Usage:
  *   node <repo>/devops/machine-hygiene.mts [--yes] [--repo <path>]
- *     [--temp-days N=1] [--cargo-days N=3] [--avd-days N=7] [--log <file>]
+ *     [--temp-days N=1] [--cargo-days N=3] [--avd-days N=7]
+ *     [--snapshot-days N=1] [--log <file>]
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -146,6 +150,7 @@ export interface CliOptions {
 	tempDays: number;
 	cargoDays: number;
 	avdDays: number;
+	snapshotDays: number;
 	repoRoot: string;
 	log?: string;
 }
@@ -199,6 +204,7 @@ export interface MachineHygieneOptions extends SweepOptions {
 	tempMaxAgeMs: number;
 	cargoMaxAgeMs: number;
 	avdMaxAgeMs: number;
+	snapshotMaxAgeMs: number;
 }
 
 function positiveDays(value: string | undefined, flag: string): number {
@@ -224,6 +230,7 @@ export function parseArgs(argv: string[]): CliOptions {
 		tempDays: 1,
 		cargoDays: 3,
 		avdDays: 7,
+		snapshotDays: 1,
 		repoRoot: resolve(dirname(fileURLToPath(import.meta.url)), ".."),
 	};
 	for (let i = 0; i < argv.length; i++) {
@@ -245,6 +252,10 @@ export function parseArgs(argv: string[]): CliOptions {
 		} else if (flag === "--avd-days") {
 			const parsed = optionValue(argv, i, inline, flag);
 			cli.avdDays = positiveDays(parsed.value, flag);
+			i = parsed.next;
+		} else if (flag === "--snapshot-days") {
+			const parsed = optionValue(argv, i, inline, flag);
+			cli.snapshotDays = positiveDays(parsed.value, flag);
 			i = parsed.next;
 		} else if (flag === "--repo") {
 			const parsed = optionValue(argv, i, inline, flag);
@@ -818,6 +829,33 @@ export interface MachineHygieneResults {
 	temp: SweepResult;
 	cargo: SweepResult;
 	avd: SweepResult;
+	snapshots: SweepResult;
+}
+
+/**
+ * Quickboot snapshot entries inside every inactive owned AVD. Snapshots
+ * are pure boot cache — the emulator rewrites them on every close — so
+ * they are swept far more aggressively than the AVDs themselves: a day
+ * idle means the fast boot they buy is no longer paying for their mass
+ * (snapshots measure 2.5–6 GiB per emulator, roughly half the fleet's
+ * AVD footprint). An emulator with a live qemu lock is left alone: its
+ * snapshot may be mid-write and its session is clearly still using it.
+ */
+export function avdSnapshotCandidatePaths(
+	avdHome: string,
+	isLive: (pid: number) => boolean = pidIsLive,
+): string[] {
+	const paths: string[] = [];
+	for (const avd of avdCandidatePaths(avdHome)) {
+		try {
+			if (lstatSync(avd).isSymbolicLink()) continue;
+		} catch {
+			continue;
+		}
+		if (avdIsActive(avd, isLive)) continue;
+		paths.push(...candidateChildren(join(avd, "snapshots"), () => true));
+	}
+	return paths;
 }
 
 export function performSweeps(options: MachineHygieneOptions): MachineHygieneResults {
@@ -834,6 +872,11 @@ export function performSweeps(options: MachineHygieneOptions): MachineHygieneRes
 			options,
 		),
 		avd: sweepAvds(options.avdHome, options.avdMaxAgeMs, options),
+		snapshots: sweepOwnedPaths(
+			avdSnapshotCandidatePaths(options.avdHome, options.isLivePid),
+			options.snapshotMaxAgeMs,
+			options,
+		),
 	};
 }
 
@@ -886,6 +929,7 @@ function runCli(): void {
 		tempMaxAgeMs: cli.tempDays * DAY_MS,
 		cargoMaxAgeMs: cli.cargoDays * DAY_MS,
 		avdMaxAgeMs: cli.avdDays * DAY_MS,
+		snapshotMaxAgeMs: cli.snapshotDays * DAY_MS,
 		now,
 		apply: cli.yes,
 	});
@@ -895,6 +939,7 @@ function runCli(): void {
 	reportSweep("temp test scratch", results.temp, log, now);
 	reportSweep("cargo incremental", results.cargo, log, now);
 	reportSweep("bos_* AVDs", results.avd, log, now);
+	reportSweep("AVD snapshots", results.snapshots, log, now);
 	if (!cli.yes) log("dry-run only; pass --yes to apply");
 	if (cli.log) {
 		mkdirSync(dirname(cli.log), { recursive: true });

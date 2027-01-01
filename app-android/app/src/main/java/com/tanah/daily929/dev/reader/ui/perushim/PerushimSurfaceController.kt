@@ -129,19 +129,21 @@ class PerushimSurfaceController(
     fun closeSheet(): Boolean = selector.close()
 
     /** Inline render context of one carousel payload; adjacent pages never receive stale current-perek notes. */
-    fun inlineContextFor(perekId: Int): InlinePerushimRenderContext = InlinePerushimRenderContext(
-        displaysForPasuk = { pasukNum ->
-            if (perekId == surface.displayedPerekId) feature.currentSnapshot.displaysForPasuk(pasukNum) else emptyList()
-        },
-        chapterLoadSettled = perekId != surface.displayedPerekId || feature.currentSnapshot.chapterLoadSettled,
-        bindInputs = InlinePerushimBindInputs(
-            fontFactor = preferences.perushFontFactor,
-            background = background,
-            handler = handler,
-            onLink = { href -> linkRouter.route(href) },
-            onContentReady = { progressHairline.update() },
-        ),
-    )
+    fun inlineContextFor(perekId: Int): InlinePerushimRenderContext {
+        val contentSnapshot = feature.currentSnapshot.takeIf { perekId == surface.displayedPerekId }
+        return InlinePerushimRenderContext(
+            contentSnapshot = contentSnapshot,
+            displaysForPasuk = { pasukNum -> contentSnapshot?.displaysForPasuk(pasukNum).orEmpty() },
+            chapterLoadSettled = contentSnapshot?.chapterLoadSettled ?: true,
+            bindInputs = InlinePerushimBindInputs(
+                fontFactor = preferences.perushFontFactor,
+                background = background,
+                handler = handler,
+                onLink = { href -> linkRouter.route(href) },
+                onContentReady = { progressHairline.update() },
+            ),
+        )
+    }
 
     /** Restores sheet interaction after lifecycle-validated process restoration. */
     fun restoreSheet(state: PerushimSheetInteraction) {
@@ -161,11 +163,17 @@ class PerushimSurfaceController(
     }
 
     private fun publishFeatureState() {
-        sheetSnapshot = feature.currentSnapshot
+        val snapshot = feature.currentSnapshot
+        sheetSnapshot = snapshot
         sheetSelectionLimit = preferences.inlineCommentaryLimit
         focusedPasuk.overlay.refreshDisplays()
-        surface.refreshPerushimPages()
-        progressHairline.rebuildProgress()
+        // Navigation publishes an empty in-flight snapshot before any commentary exists.
+        // That snapshot must not re-render every neighboring page on the input-critical path;
+        // terminal load and selection publications still invalidate the rows that use them.
+        if (snapshot.chapterLoadSettled) {
+            surface.refreshPerushimPages()
+            progressHairline.rebuildProgress()
+        }
     }
 
     private fun updateChevron() {

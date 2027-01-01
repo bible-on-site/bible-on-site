@@ -51,11 +51,16 @@ extension TanahDaily929UITests {
     @MainActor
     func testTiqqunOpensFromTheParashaInBothCasings() {
         let app = launchIsolatedApp()
-        openParasha("בראשית", in: app)
+        openParasha("נח", in: app)
         app.buttons["ReadingUnitTiqqun"].firstMatch.tap()
 
         let next = app.buttons["TiqqunNextColumn"]
         XCTAssertTrue(next.waitForExistence(timeout: 10))
+        let startRow = app.staticTexts["TiqqunRow-6-31"].firstMatch
+        XCTAssertTrue(startRow.waitForExistence(timeout: 5))
+        let startRowVisible = NSPredicate { _, _ in startRow.isHittable }
+        expectation(for: startRowVisible, evaluatedWith: startRow)
+        waitForExpectations(timeout: 5)
         captureScreenshot(name: "tiqqun-rollers")
         app.buttons["תיק"].firstMatch.tap()
         captureScreenshot(name: "tiqqun-tik")
@@ -142,16 +147,23 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
-    private func tapRTLSwitch(_ toggle: XCUIElement) {
+    func tapRTLSwitch(_ toggle: XCUIElement) {
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: 40, dy: 0))
             .tap()
     }
 
     @MainActor
-    private func waitForSwitchValue(_ expected: String, on toggle: XCUIElement) -> Bool {
+    func waitForSwitchValue(_ expected: String, on toggle: XCUIElement) -> Bool {
         let predicate = NSPredicate(format: "value == %@", expected)
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: toggle)
+        return XCTWaiter().wait(for: [expectation], timeout: 5) == .completed
+    }
+
+    @MainActor
+    private func waitForPickerValue(_ expected: String, on picker: XCUIElement) -> Bool {
+        let predicate = NSPredicate(format: "value == %@", expected)
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: picker)
         return XCTWaiter().wait(for: [expectation], timeout: 5) == .completed
     }
 
@@ -213,6 +225,39 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
+    func verifyPreferencesUpdateMasoraTile(app: XCUIApplication) {
+        let preferences = app.buttons["HomePreferences"]
+        let masora = app.buttons["HomeMasora"]
+        let back = app.buttons["TopBarBackButton"]
+        let toggle = app.switches["MasoraMenuEnabled"]
+        // XCTest reports the whole RTL Form row; the switch is inset from its left edge.
+        let switchControl = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 40, dy: 0))
+
+        tapWhenNavigationIdle(preferences, in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+        XCTAssertEqual(toggle.value as? String, "0")
+        switchControl.tap()
+        XCTAssertTrue(waitForSwitchValue("1", on: toggle))
+        captureScreenshot(name: "after-preferences-masora-enabled")
+        verifyScripturePreferences(app: app)
+        tapWhenNavigationIdle(back, in: app)
+        XCTAssertTrue(masora.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+
+        tapWhenNavigationIdle(preferences, in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+        switchControl.tap()
+        XCTAssertTrue(waitForSwitchValue("0", on: toggle))
+        tapWhenNavigationIdle(back, in: app)
+        XCTAssertTrue(preferences.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+        XCTAssertFalse(masora.exists)
+    }
+
+    @MainActor
     func verifyScripturePreferences(app: XCUIApplication) {
         let picker = app.buttons["TaamimModePicker"]
         let masking = app.switches["DivineNameMaskingEnabled"]
@@ -226,13 +271,13 @@ extension TanahDaily929UITests {
         picker.tap()
         XCTAssertTrue(app.buttons["תחתון"].waitForExistence(timeout: 5))
         app.buttons["תחתון"].tap()
-        XCTAssertEqual(picker.value as? String, "תחתון")
+        XCTAssertTrue(waitForPickerValue("תחתון", on: picker))
         switchControl.tap()
-        XCTAssertEqual(masking.value as? String, "0")
+        XCTAssertTrue(waitForSwitchValue("0", on: masking))
         captureScreenshot(name: "after-scripture-preferences-tachton-unmasked")
         picker.tap()
         XCTAssertTrue(app.buttons["עליון"].waitForExistence(timeout: 5))
         app.buttons["עליון"].tap()
-        XCTAssertEqual(picker.value as? String, "עליון")
+        XCTAssertTrue(waitForPickerValue("עליון", on: picker))
     }
 }
