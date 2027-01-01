@@ -29,7 +29,7 @@ final class TanahDaily929UITests: XCTestCase {
 
         let termsButton = app.buttons["HomeTerms"]
         XCTAssertTrue(termsButton.waitForExistence(timeout: 5))
-        termsButton.tap()
+        tapWhenNavigationIdle(termsButton, in: app)
 
         XCTAssertTrue(app.navigationBars["תנאי שימוש ופרטיות"].waitForExistence(timeout: 5))
         captureScreenshot(name: "after-destination-native-navigation")
@@ -38,18 +38,20 @@ final class TanahDaily929UITests: XCTestCase {
         let homeButton = app.buttons["TopBarHomeButton"]
         XCTAssertTrue(homeButton.exists)
 
-        homeButton.tap()
+        tapWhenNavigationIdle(homeButton, in: app)
         XCTAssertTrue(app.buttons["HomeGlobalSearch"].waitForExistence(timeout: 5))
 
         let searchButton = app.buttons["HomeGlobalSearch"]
-        searchButton.tap()
+        tapWhenNavigationIdle(searchButton, in: app)
         XCTAssertTrue(app.navigationBars["חיפוש"].waitForExistence(timeout: 5))
         XCTAssertTrue(backButton.waitForExistence(timeout: 5))
-        backButton.tap()
+        tapWhenNavigationIdle(backButton, in: app)
         XCTAssertTrue(app.buttons["HomeDailyPerek"].waitForExistence(timeout: 5))
 
-        searchButton.tap()
+        tapWhenNavigationIdle(searchButton, in: app)
         XCTAssertTrue(app.navigationBars["חיפוש"].waitForExistence(timeout: 5))
+        // UIKit's interactive-pop recognizer vetoes the swipe until the push settles.
+        waitForInteractivePopReadiness(in: app)
         let window = app.windows.firstMatch
         let trailingEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: 0.5))
         // UIKit correctly cancels a shallow interactive pop. Drive past its
@@ -291,63 +293,57 @@ final class TanahDaily929UITests: XCTestCase {
 
 extension TanahDaily929UITests {
     @MainActor
-    private func verifyPreferencesUpdateMasoraTile(app: XCUIApplication) {
-        let preferences = app.buttons["HomePreferences"]
-        let masora = app.buttons["HomeMasora"]
-        let back = app.buttons["TopBarBackButton"]
-        let toggle = app.switches["MasoraMenuEnabled"]
-        // XCTest reports the whole RTL Form row; the switch is inset from its left edge.
-        let switchControl = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .withOffset(CGVector(dx: 40, dy: 0))
+    private func waitForInteractivePopReadiness(in app: XCUIApplication) {
+        let probe = app.descendants(matching: .any).matching(identifier: "ShellNavigationInteractionProbe").firstMatch
+        let readiness = NSPredicate(format: "value == %@", "interactive-pop-ready")
+        expectation(for: readiness, evaluatedWith: probe)
+        waitForExpectations(timeout: 5)
+    }
 
-        preferences.tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertEqual(toggle.value as? String, "0")
-        switchControl.tap()
-        XCTAssertEqual(toggle.value as? String, "1")
-        captureScreenshot(name: "after-preferences-masora-enabled")
-        verifyScripturePreferences(app: app)
-        back.tap()
-        XCTAssertTrue(masora.waitForExistence(timeout: 5))
+    @MainActor
+    func waitForNavigationIdle(in app: XCUIApplication) {
+        let probe = app.descendants(matching: .any).matching(identifier: "ShellNavigationIdleProbe").firstMatch
+        let readiness = NSPredicate(format: "value == %@", "navigation-idle")
+        expectation(for: readiness, evaluatedWith: probe)
+        waitForExpectations(timeout: 5)
+    }
 
-        preferences.tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        switchControl.tap()
-        XCTAssertEqual(toggle.value as? String, "0")
-        back.tap()
-        XCTAssertTrue(preferences.waitForExistence(timeout: 5))
-        XCTAssertFalse(masora.exists)
+    @MainActor
+    func tapWhenNavigationIdle(_ element: XCUIElement, in app: XCUIApplication) {
+        waitForNavigationIdle(in: app)
+        element.tap()
     }
 
     @MainActor
     private func verifySearchResultNavigation(app: XCUIApplication) {
-        app.buttons["HomeGlobalSearch"].tap()
+        tapWhenNavigationIdle(app.buttons["HomeGlobalSearch"], in: app)
         let input = app.textFields["HomeSearchInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
         let termsResult = app.buttons["SearchResult-terms"]
         XCTAssertFalse(termsResult.exists)
         input.tap()
         input.typeText("terms\n")
         XCTAssertTrue(termsResult.waitForExistence(timeout: 5))
         captureScreenshot(name: "after-search-query-results")
-        termsResult.tap()
+        tapWhenNavigationIdle(termsResult, in: app)
         XCTAssertTrue(app.navigationBars["תנאי שימוש ופרטיות"].waitForExistence(timeout: 5))
-        app.buttons["TopBarHomeButton"].tap()
+        tapWhenNavigationIdle(app.buttons["TopBarHomeButton"], in: app)
     }
 
     @MainActor
     private func verifyNativeCatalogLists(app: XCUIApplication) {
         let moadim = app.buttons["HomeMoadim"]
         XCTAssertTrue(moadim.waitForExistence(timeout: 5))
-        moadim.tap()
+        tapWhenNavigationIdle(moadim, in: app)
         XCTAssertTrue(app.scrollViews["MoadimList"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["MoadimListRetry"].exists, app.buttons.debugDescription)
         captureScreenshot(name: "after-native-moadim-list-offline")
-        app.buttons["TopBarBackButton"].tap()
+        tapWhenNavigationIdle(app.buttons["TopBarBackButton"], in: app)
 
         let authors = app.buttons["HomeAuthors"]
         XCTAssertTrue(authors.waitForExistence(timeout: 5))
-        authors.tap()
+        tapWhenNavigationIdle(authors, in: app)
         XCTAssertTrue(app.textFields["AuthorsSearchInput"].waitForExistence(timeout: 5))
         captureScreenshot(name: "after-native-authors-list")
     }

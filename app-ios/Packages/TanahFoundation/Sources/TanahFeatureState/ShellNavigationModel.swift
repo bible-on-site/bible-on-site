@@ -121,6 +121,31 @@ public enum ShellNavigationCommand: Equatable, Sendable {
     case openAppLink(AppLinkTarget)
 }
 
+/// Interactive-pop admission shared by UIKit's gesture delegate and the
+/// UI-test readiness probe. The probe must never pass while the real gesture
+/// would still veto the swipe.
+public enum ShellInteractivePopEligibility {
+    public static func isEligible(
+        controllerCount: Int,
+        hasActiveTransition: Bool,
+        navigationInFlight: Bool
+    ) -> Bool {
+        controllerCount > 1
+            && isIdle(
+                hasActiveTransition: hasActiveTransition,
+                navigationInFlight: navigationInFlight
+            )
+    }
+
+    /// Whether UIKit and the shell command lane have both settled enough for a new user interaction.
+    public static func isIdle(
+        hasActiveTransition: Bool,
+        navigationInFlight: Bool
+    ) -> Bool {
+        !hasActiveTransition && !navigationInFlight
+    }
+}
+
 public enum ShellNavigationAdmissionAction: Equatable, Sendable {
     case performed
     case absorbed

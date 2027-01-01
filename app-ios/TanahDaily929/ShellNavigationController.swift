@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import TanahFeatureState
 import UIKit
@@ -39,12 +40,14 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         // Install them before UIKit's initial didShow so that presentation is
         // not mistaken for a system Back pop of every restored destination.
         context.coordinator.synchronize(navigationController: navigationController, allowsAnimatedTransitions: false)
+        ShellNavigationUITestProbe.update(navigationController: navigationController, model: model)
         return navigationController
     }
 
     func updateUIViewController(_ navigationController: UINavigationController, context: Context) {
         context.coordinator.updateTypography(on: navigationController.navigationBar, sizeCategory: sizeCategory)
         context.coordinator.synchronize(navigationController: navigationController)
+        ShellNavigationUITestProbe.update(navigationController: navigationController, model: model)
     }
 
     final class Coordinator: NSObject, UINavigationControllerDelegate, UIGestureRecognizerDelegate {
@@ -83,9 +86,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
             guard let navigationController else {
                 return false
             }
-            return navigationController.viewControllers.count > 1
-                && navigationController.transitionCoordinator == nil
-                && !model.navigationInFlight
+            return interactivePopEligible(in: navigationController, model: model)
         }
 
         // Replacing the system delegate to re-enable the custom-back-button pop
@@ -206,6 +207,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
             didShow viewController: UIViewController,
             animated: Bool
         ) {
+            defer { ShellNavigationUITestProbe.update(navigationController: navigationController, model: model) }
             if viewController !== navigationController.viewControllers.first {
                 // Reassert after presentation so the stock button cannot duplicate
                 // the automation-identified replacement.
