@@ -26,7 +26,7 @@ enum TiqqunDisplay: String, CaseIterable, Identifiable {
     }
 }
 
-struct TiqqunRowMetrics {
+struct TiqqunRowMetrics: Equatable {
     /// Y of row zero's top in the vertical scroll viewport.
     let rowZeroY: CGFloat
     let rowHeight: CGFloat
