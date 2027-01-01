@@ -60,11 +60,12 @@ struct TiqqunColumnSideView: View {
         .environment(\.layoutDirection, .leftToRight)
         .frame(width: width, height: rowHeight * CGFloat(column.rows.count))
         .accessibilityChildren {
-            VStack {
+            VStack(spacing: 0) {
                 ForEach(column.rows.indices, id: \.self) { index in
-                    if !column.rows[index].blocks.isEmpty {
-                        Text(accessibilityText(column.rows[index]))
-                    }
+                    Text(accessibilityText(column.rows[index]))
+                        .frame(height: rowHeight)
+                        .accessibilityIdentifier("TiqqunRow-\(column.number)-\(index)")
+                        .accessibilityHidden(column.rows[index].blocks.isEmpty)
                 }
             }
         }
