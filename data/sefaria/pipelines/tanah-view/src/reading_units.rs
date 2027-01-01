@@ -1515,13 +1515,9 @@ fn verify_torah_scroll_layout(
         let Some(first_block) = column_rows.iter().flat_map(|row| &row.blocks).next() else {
             bail!("torah scroll layout: column {column_number} has no words");
         };
-        let Some(word_index) = index_by_first.get(&first_block.first.key()).copied() else {
-            bail!(
-                "torah scroll layout: column {column_number} starts at unknown word {}",
-                first_block.first
-            );
-        };
-        let word = &words[word_index];
+        // The coverage proof above already established that every block
+        // starts at a canonical word start.
+        let word = &words[index_by_first[&first_block.first.key()]];
         let written = spelling_by_coordinate
             .get(&first_block.first.key())
             .copied()
@@ -1549,13 +1545,17 @@ pub fn torah_scroll_layout_path() -> std::path::PathBuf {
         .join("../../../../web/bible-on-site/src/data/parasha/torah-scroll-layout.json")
 }
 
-/// Load and parse the shared scroll-layout source table.
-pub fn load_torah_scroll_layout() -> Result<TorahScrollLayoutSource> {
-    let path = torah_scroll_layout_path();
-    let json = std::fs::read_to_string(&path)
+/// Load and parse a scroll-layout source table from an explicit path.
+fn load_torah_scroll_layout_from(path: &Path) -> Result<TorahScrollLayoutSource> {
+    let json = std::fs::read_to_string(path)
         .with_context(|| format!("Failed to read Torah scroll layout {}", path.display()))?;
     serde_json::from_str(&json)
         .with_context(|| format!("Failed to parse Torah scroll layout {}", path.display()))
+}
+
+/// Load and parse the shared scroll-layout source table.
+pub fn load_torah_scroll_layout() -> Result<TorahScrollLayoutSource> {
+    load_torah_scroll_layout_from(&torah_scroll_layout_path())
 }
 
 /// Insert the Torah-scroll rows, blocks, word exceptions, and provenance.
@@ -3185,11 +3185,465 @@ mod tests {
         );
     }
 
+    #[test]
+    fn torah_scroll_coordinate_parsing_rejects_malformed_input() {
+        for bad in ["1:1", "1:1:0:0", ""] {
+            let err = parse_torah_scroll_coordinate(bad, "test context").unwrap_err();
+            assert!(err.to_string().contains("bad coordinate"), "{bad}: {err}");
+        }
+        for bad in ["1:x:0", "x:1:0", "1:1:x", "1:1:"] {
+            let err = parse_torah_scroll_coordinate(bad, "test context").unwrap_err();
+            assert!(
+                err.to_string().contains("non-numeric coordinate"),
+                "{bad}: {err}"
+            );
+        }
+        for bad in ["0:1:0", "1:0:0", "1:1:-1"] {
+            let err = parse_torah_scroll_coordinate(bad, "test context").unwrap_err();
+            assert!(
+                err.to_string().contains("impossible coordinate"),
+                "{bad}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn torah_scroll_row_parsing_rejects_malformed_rows() {
+        let err = parse_torah_scroll_row("1:1:0-1:1:1.1:2:0-1:2:1", 1, 1).unwrap_err();
+        assert!(
+            err.to_string().contains("misplaced open-section marker"),
+            "{err}"
+        );
+
+        let err = parse_torah_scroll_row(".", 1, 1).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("open-section marker without words"),
+            "{err}"
+        );
+
+        for bad in ["|1:1:0-1:1:1", "1:1:0-1:1:1||1:2:0-1:2:1"] {
+            let err = parse_torah_scroll_row(bad, 1, 1).unwrap_err();
+            assert!(err.to_string().contains("empty block"), "{bad}: {err}");
+        }
+
+        let err = parse_torah_scroll_row("1:1:0-1:1:1|", 1, 1).unwrap_err();
+        assert!(err.to_string().contains("trailing separator"), "{err}");
+
+        for bad in ["1:1:0", "1:1:0-", "-1:1:1", "1:1:0-1:1:1-1:1:2"] {
+            let err = parse_torah_scroll_row(bad, 1, 1).unwrap_err();
+            assert!(err.to_string().contains("bad block"), "{bad}: {err}");
+        }
+
+        let err = parse_torah_scroll_row("1:1:5-1:1:0", 1, 1).unwrap_err();
+        assert!(err.to_string().contains("backwards block"), "{err}");
+    }
+
+    #[test]
+    fn torah_scroll_rows_reject_structural_mismatches() {
+        let layout = load_torah_scroll_layout().unwrap();
+
+        let mut bad = layout.clone();
+        bad.version += 1;
+        let err = parse_torah_scroll_rows(&bad).unwrap_err();
+        assert!(
+            err.to_string().contains("unsupported format version"),
+            "{err}"
+        );
+
+        let mut bad = layout.clone();
+        bad.rows_per_column -= 1;
+        let err = parse_torah_scroll_rows(&bad).unwrap_err();
+        assert!(err.to_string().contains("rows per column"), "{err}");
+
+        let mut bad = layout.clone();
+        bad.columns.pop();
+        let err = parse_torah_scroll_rows(&bad).unwrap_err();
+        assert!(err.to_string().contains("244 columns"), "{err}");
+
+        let mut bad = layout.clone();
+        bad.columns[0].pop();
+        let err = parse_torah_scroll_rows(&bad).unwrap_err();
+        assert!(err.to_string().contains("column 1 has 41 rows"), "{err}");
+    }
+
+    fn scroll_corpus_sefer(perakim: Option<Vec<Perek>>) -> Sefer {
+        Sefer {
+            id: "torah-scroll".to_string(),
+            name: "בראשית".to_string(),
+            tanach_us_name: None,
+            helek: "תורה".to_string(),
+            pesukim_count: 1,
+            perek_from: 1,
+            perek_to: 1,
+            additionals: None,
+            perakim,
+        }
+    }
+
+    fn hebrew_word_segment() -> Segment {
+        Segment {
+            value: Some("אב".to_string()),
+            segment_type: "qri".to_string(),
+            recording_time_frame: None,
+            ktiv_offset: None,
+            qri_offset: None,
+        }
+    }
+
+    fn paired_qri_segment() -> Segment {
+        Segment {
+            ktiv_offset: Some(0),
+            ..hebrew_word_segment()
+        }
+    }
+
+    /// The inverted nun carries no Hebrew letters, so it extends the
+    /// preceding written word instead of becoming a word itself.
+    fn letterless_segment() -> Segment {
+        Segment {
+            value: Some("׆".to_string()),
+            ..hebrew_word_segment()
+        }
+    }
+
+    #[test]
+    fn torah_scroll_corpus_rejects_orphaned_extensions() {
+        // A paired qri as the corpus's very first segment has no word
+        // to extend.
+        let sefarim = vec![scroll_corpus_sefer(Some(vec![perek(
+            1,
+            vec![pasuk(vec![paired_qri_segment()])],
+        )]))];
+        let err = corpus_scroll_words(&sefarim).unwrap_err();
+        assert!(err.to_string().contains("no preceding word"), "{err}");
+
+        // A letterless sign opening a new pasuk cannot extend a word
+        // that ended in the previous pasuk.
+        let sefarim = vec![scroll_corpus_sefer(Some(vec![perek(
+            1,
+            vec![
+                pasuk(vec![hebrew_word_segment()]),
+                pasuk(vec![letterless_segment(), hebrew_word_segment()]),
+            ],
+        )]))];
+        let err = corpus_scroll_words(&sefarim).unwrap_err();
+        assert!(
+            err.to_string().contains("outside its word's pasuk"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn torah_scroll_corpus_requires_perakim_and_contiguous_ids() {
+        let sefarim = vec![scroll_corpus_sefer(None)];
+        let err = corpus_scroll_words(&sefarim).unwrap_err();
+        assert!(err.to_string().contains("no perakim list"), "{err}");
+
+        let sefarim = vec![scroll_corpus_sefer(Some(vec![perek(
+            5,
+            vec![pasuk(vec![hebrew_word_segment()])],
+        )]))];
+        let err = corpus_scroll_words(&sefarim).unwrap_err();
+        assert!(err.to_string().contains("where 1 is expected"), "{err}");
+    }
+
+    fn scroll_test_word(pasuk: i32, first_segment: i32, last_segment: i32) -> CorpusScrollWord {
+        CorpusScrollWord {
+            sefer_name: "בראשית".to_string(),
+            perek_id: 1,
+            pasuk,
+            first_segment_index: first_segment,
+            last_segment_index: last_segment,
+            text: "אב".to_string(),
+        }
+    }
+
+    fn scroll_test_block(
+        first: (i32, i32, i32),
+        last: (i32, i32, i32),
+        separator: Option<TorahScrollSeparator>,
+    ) -> TorahScrollBlock {
+        TorahScrollBlock {
+            first: TorahScrollCoordinate {
+                perek_id: first.0,
+                pasuk: first.1,
+                segment_index: first.2,
+            },
+            last: TorahScrollCoordinate {
+                perek_id: last.0,
+                pasuk: last.1,
+                segment_index: last.2,
+            },
+            separator,
+        }
+    }
+
+    fn scroll_test_row(
+        column_number: i32,
+        row_number: i32,
+        ends_open_section: bool,
+        blocks: Vec<TorahScrollBlock>,
+    ) -> TorahScrollRow {
+        TorahScrollRow {
+            column_number,
+            row_number,
+            ends_open_section,
+            blocks,
+        }
+    }
+
+    fn bare_scroll_layout() -> TorahScrollLayoutSource {
+        TorahScrollLayoutSource {
+            version: TORAH_SCROLL_FORMAT_VERSION,
+            provenance: TorahScrollProvenanceSource {
+                name: String::new(),
+                repository: String::new(),
+                license: String::new(),
+                copyright: String::new(),
+                commit: String::new(),
+                retrieved: String::new(),
+            },
+            rows_per_column: TORAH_SCROLL_ROWS_PER_COLUMN as i32,
+            spelling: BTreeMap::new(),
+            special_letters: BTreeMap::new(),
+            columns: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn torah_scroll_validation_rejects_duplicate_word_coordinates() {
+        let layout = bare_scroll_layout();
+
+        let words = vec![scroll_test_word(1, 0, 1), scroll_test_word(1, 0, 2)];
+        let err = verify_torah_scroll_layout(&layout, &[], &words).unwrap_err();
+        assert!(err.to_string().contains("duplicate word start"), "{err}");
+
+        let words = vec![scroll_test_word(1, 0, 2), scroll_test_word(1, 1, 2)];
+        let err = verify_torah_scroll_layout(&layout, &[], &words).unwrap_err();
+        assert!(err.to_string().contains("duplicate word end"), "{err}");
+    }
+
+    #[test]
+    fn torah_scroll_validation_rejects_broken_block_coverage() {
+        let layout = bare_scroll_layout();
+        let words = vec![
+            scroll_test_word(1, 0, 0),
+            scroll_test_word(1, 1, 1),
+            scroll_test_word(1, 2, 2),
+        ];
+
+        // A block ending where no canonical word ends.
+        let rows = vec![scroll_test_row(
+            1,
+            1,
+            false,
+            vec![scroll_test_block((1, 1, 0), (1, 1, 5), None)],
+        )];
+        let err = verify_torah_scroll_layout(&layout, &rows, &words).unwrap_err();
+        assert!(err.to_string().contains("bad row end"), "{err}");
+
+        // A block ending on an earlier word's end.
+        let rows = vec![scroll_test_row(
+            1,
+            1,
+            false,
+            vec![
+                scroll_test_block((1, 1, 0), (1, 1, 1), None),
+                scroll_test_block((1, 1, 2), (1, 1, 1), None),
+            ],
+        )];
+        let err = verify_torah_scroll_layout(&layout, &rows, &words).unwrap_err();
+        assert!(err.to_string().contains("ends before it starts"), "{err}");
+
+        // Rows ending before all canonical words are covered.
+        let rows = vec![scroll_test_row(
+            1,
+            1,
+            false,
+            vec![scroll_test_block((1, 1, 0), (1, 1, 0), None)],
+        )];
+        let err = verify_torah_scroll_layout(&layout, &rows, &words).unwrap_err();
+        assert!(err.to_string().contains("canonical words"), "{err}");
+
+        // Complete coverage with wrong section totals.
+        let rows = vec![scroll_test_row(
+            1,
+            1,
+            false,
+            vec![scroll_test_block((1, 1, 0), (1, 1, 2), None)],
+        )];
+        let err = verify_torah_scroll_layout(&layout, &rows, &words).unwrap_err();
+        assert!(err.to_string().contains("closed sections"), "{err}");
+    }
+
+    /// Mutating the real layout trips each independent exception check
+    /// without weakening the passing full-corpus proof.
+    #[test]
+    fn torah_scroll_validation_rejects_bad_word_exceptions() {
+        let sefarim = corpus_sefarim();
+        let base = load_torah_scroll_layout().unwrap();
+        let rows = parse_torah_scroll_rows(&base).unwrap();
+        let words = corpus_scroll_words(&sefarim).unwrap();
+        let real_word_key = words[1].first_coordinate().to_string();
+
+        // Spelling override for a coordinate no canonical word starts at.
+        let mut layout = base.clone();
+        layout
+            .spelling
+            .insert("999:1:0".to_string(), "א".to_string());
+        let err = verify_torah_scroll_layout(&layout, &rows, &words).unwrap_err();
+        assert!(
+            err.to_string().contains("spelling for unknown word"),
+            "{err}"
+        );
+
+        // Special letter at a coordinate no canonical word starts at.
+        let mut layout = base.clone();
+        layout.special_letters.insert(
+            "999:1:0".to_string(),
+            TorahScrollSpecialLetterSource {
+                letter: 0,
+                form: "large".to_string(),
+            },
+        );
+        let err = verify_torah_scroll_layout(&layout, &rows, &words).unwrap_err();
+        assert!(
+            err.to_string().contains("special letter in unknown word"),
+            "{err}"
+        );
+
+        // Negative letter index on a real word start.
+        let mut layout = base.clone();
+        layout.special_letters.insert(
+            real_word_key.clone(),
+            TorahScrollSpecialLetterSource {
+                letter: -1,
+                form: "large".to_string(),
+            },
+        );
+        let err = verify_torah_scroll_layout(&layout, &rows, &words).unwrap_err();
+        assert!(
+            err.to_string().contains("negative special letter index"),
+            "{err}"
+        );
+
+        // Form outside the contract's large/small/broken vocabulary.
+        let mut layout = base.clone();
+        layout.special_letters.insert(
+            real_word_key.clone(),
+            TorahScrollSpecialLetterSource {
+                letter: 0,
+                form: "giant".to_string(),
+            },
+        );
+        let err = verify_torah_scroll_layout(&layout, &rows, &words).unwrap_err();
+        assert!(
+            err.to_string().contains("unknown special letter form"),
+            "{err}"
+        );
+
+        // Index beyond the word's letters.
+        let mut layout = base.clone();
+        layout.special_letters.insert(
+            real_word_key,
+            TorahScrollSpecialLetterSource {
+                letter: 99_999,
+                form: "large".to_string(),
+            },
+        );
+        let err = verify_torah_scroll_layout(&layout, &rows, &words).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("special letter index out of range"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn torah_scroll_validation_enforces_column_openings() {
+        let sefarim = corpus_sefarim();
+        let base = load_torah_scroll_layout().unwrap();
+        let rows = parse_torah_scroll_rows(&base).unwrap();
+        let words = corpus_scroll_words(&sefarim).unwrap();
+
+        let effective_written =
+            |layout: &TorahScrollLayoutSource, block: &TorahScrollBlock| -> (String, usize) {
+                let word = words
+                    .iter()
+                    .find(|word| word.first_coordinate().key() == block.first.key())
+                    .unwrap();
+                let written = layout
+                    .spelling
+                    .get(&block.first.to_string())
+                    .map(String::as_str)
+                    .unwrap_or(word.text.as_str());
+                (written.to_string(), written.chars().count())
+            };
+
+        // A non-exception column forced to open without a leading vav.
+        // The replacement preserves the written length, so the letter
+        // totals still hold and the column-opening rule is what fires.
+        let first_block = rows[TORAH_SCROLL_ROWS_PER_COLUMN].blocks.first().unwrap();
+        let (_, length) = effective_written(&base, first_block);
+        let mut layout = base.clone();
+        layout
+            .spelling
+            .insert(first_block.first.to_string(), "א".repeat(length));
+        let err = verify_torah_scroll_layout(&layout, &rows, &words).unwrap_err();
+        assert!(err.to_string().contains("not ו"), "{err}");
+
+        // An exception column forced off its documented opening.
+        let first_block = rows[0].blocks.first().unwrap();
+        let (_, length) = effective_written(&base, first_block);
+        let replacement: String = std::iter::repeat_n('ת', length).collect();
+        let mut layout = base.clone();
+        layout
+            .spelling
+            .insert(first_block.first.to_string(), replacement);
+        let err = verify_torah_scroll_layout(&layout, &rows, &words).unwrap_err();
+        assert!(err.to_string().contains("column 1 opens with"), "{err}");
+
+        // A column whose rows carry no words at all. Moving column 1's
+        // blocks into column 2's first row preserves the canonical
+        // concatenation order, so coverage still passes and the
+        // per-column check is what fires.
+        let mut rows = parse_torah_scroll_rows(&base).unwrap();
+        let mut relocated = Vec::new();
+        for row in rows.iter_mut().take(TORAH_SCROLL_ROWS_PER_COLUMN) {
+            relocated.append(&mut row.blocks);
+        }
+        let mut combined = relocated;
+        combined.append(&mut rows[TORAH_SCROLL_ROWS_PER_COLUMN].blocks);
+        rows[TORAH_SCROLL_ROWS_PER_COLUMN].blocks = combined;
+        let err = verify_torah_scroll_layout(&base, &rows, &words).unwrap_err();
+        assert!(err.to_string().contains("column 1 has no words"), "{err}");
+    }
+
+    #[test]
+    fn torah_scroll_layout_loading_reports_read_and_parse_failures() {
+        let missing = torah_scroll_layout_path().with_file_name("no-such-scroll-layout.json");
+        let err = load_torah_scroll_layout_from(&missing).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Failed to read Torah scroll layout"),
+            "{err}"
+        );
+
+        let not_json =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../sqlite/tanah_structure.sql");
+        let err = load_torah_scroll_layout_from(&not_json).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Failed to parse Torah scroll layout"),
+            "{err}"
+        );
+    }
+
     fn torah_scroll_schema_connection() -> Connection {
         let schema_path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../sqlite/tanah_structure.sql");
-        let schema = fs::read_to_string(&schema_path)
-            .unwrap_or_else(|e| panic!("Failed to read schema {}: {e}", schema_path.display()));
+        let schema = fs::read_to_string(&schema_path).expect("tanah_structure.sql readable");
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(&schema).unwrap();
         for perek_id in 1..=187 {
@@ -3254,55 +3708,55 @@ mod tests {
         // Rebuild every compact source row from the relational rows. This
         // checks all block ordering and endpoint coordinates, not only the
         // samples below.
-        let mut block_rows = conn
+        let mut scroll_row_stmt = conn
             .prepare(
-                "SELECT r.column_number, r.row_number, r.ends_open_section,
-                   b.first_perek_id, b.first_pasuk, b.first_segment_index,
-                   b.last_perek_id, b.last_pasuk, b.last_segment_index, b.separator
-                 FROM tanah_scroll_row r
-                 LEFT JOIN tanah_scroll_block b
-                   ON b.column_number = r.column_number AND b.row_number = r.row_number
-                 ORDER BY r.column_number, r.row_number, b.block_index",
+                "SELECT column_number, row_number, ends_open_section
+                 FROM tanah_scroll_row
+                 ORDER BY column_number, row_number",
             )
             .unwrap();
-        let mut rows_iter = block_rows.query([]).unwrap();
+        let mut scroll_block_stmt = conn
+            .prepare(
+                "SELECT first_perek_id, first_pasuk, first_segment_index,
+                   last_perek_id, last_pasuk, last_segment_index, separator
+                 FROM tanah_scroll_block
+                 WHERE column_number = ?1 AND row_number = ?2
+                 ORDER BY block_index",
+            )
+            .unwrap();
         let mut serialized_rows = Vec::new();
-        let mut current_row: Option<(i64, i64)> = None;
-        let mut current_is_open = false;
-        let mut serialized = String::new();
+        let mut rows_iter = scroll_row_stmt.query([]).unwrap();
         while let Some(row) = rows_iter.next().unwrap() {
             let column_number = row.get::<_, i64>(0).unwrap();
             let row_number = row.get::<_, i64>(1).unwrap();
-            if current_row != Some((column_number, row_number)) {
-                if current_row.is_some() {
-                    if current_is_open {
-                        serialized.push('.');
-                    }
-                    serialized_rows.push(std::mem::take(&mut serialized));
-                }
-                current_row = Some((column_number, row_number));
-                current_is_open = row.get::<_, i64>(2).unwrap() != 0;
-            }
-            if let Some(first_perek_id) = row.get::<_, Option<i64>>(3).unwrap() {
+            let mut serialized = String::new();
+            let mut blocks_iter = scroll_block_stmt
+                .query((column_number, row_number))
+                .unwrap();
+            while let Some(block) = blocks_iter.next().unwrap() {
                 serialized.push_str(&format!(
                     "{}:{}:{}-{}:{}:{}",
-                    first_perek_id,
-                    row.get::<_, i64>(4).unwrap(),
-                    row.get::<_, i64>(5).unwrap(),
-                    row.get::<_, i64>(6).unwrap(),
-                    row.get::<_, i64>(7).unwrap(),
-                    row.get::<_, i64>(8).unwrap(),
+                    block.get::<_, i64>(0).unwrap(),
+                    block.get::<_, i64>(1).unwrap(),
+                    block.get::<_, i64>(2).unwrap(),
+                    block.get::<_, i64>(3).unwrap(),
+                    block.get::<_, i64>(4).unwrap(),
+                    block.get::<_, i64>(5).unwrap(),
                 ));
-                match row.get::<_, Option<String>>(9).unwrap().as_deref() {
+                let separator = block.get::<_, Option<String>>(6).unwrap();
+                if let Some(separator) = &separator {
+                    assert!(
+                        separator == "stuma" || separator == "song",
+                        "unexpected separator {separator}"
+                    );
+                }
+                match separator.as_deref() {
                     Some("stuma") => serialized.push('|'),
                     Some("song") => serialized.push('/'),
-                    None => {}
-                    Some(separator) => panic!("unexpected separator {separator}"),
+                    _ => {}
                 }
             }
-        }
-        if current_row.is_some() {
-            if current_is_open {
+            if row.get::<_, i64>(2).unwrap() != 0 {
                 serialized.push('.');
             }
             serialized_rows.push(serialized);
@@ -3519,5 +3973,30 @@ mod tests {
             })
             .unwrap();
         assert_eq!(rows, 0);
+    }
+
+    /// When the word table rejects an insert (here: written must stay
+    /// non-NULL, which the special-letter-only exception rows violate),
+    /// the failure propagates through the execute `?` after the row
+    /// and block inserts already succeeded.
+    #[test]
+    fn insert_torah_scroll_layout_propagates_word_insert_failures() {
+        let sefarim = corpus_sefarim();
+        let mut conn = torah_scroll_schema_connection();
+        conn.execute_batch(
+            "DROP TABLE tanah_scroll_word;
+             CREATE TABLE tanah_scroll_word (
+                 perek_id INTEGER NOT NULL,
+                 pasuk INTEGER NOT NULL,
+                 segment_index INTEGER NOT NULL,
+                 written TEXT NOT NULL,
+                 special_letter_index INTEGER,
+                 special_letter_form TEXT
+             );",
+        )
+        .unwrap();
+        let tx = conn.transaction().unwrap();
+        let err = insert_torah_scroll_layout(&tx, &sefarim).unwrap_err();
+        assert!(err.to_string().contains("NOT NULL"), "{err}");
     }
 }
