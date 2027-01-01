@@ -17,6 +17,18 @@ public partial class PerushNoteDisplay : ObservableObject
     /// </summary>
     public int PerushId { get; set; }
 
+    /// <summary>
+    /// Persisted reading metric for this perush's notes on the current perek
+    /// (issue #2607); null when the notes pack predates the metric tables.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ReadingTimeBadge))]
+    private ReadingMetric? _readingMetric;
+
+    /// <summary>"זמן קריאה משוער: X" badge text or null when nothing to show.</summary>
+    public string? ReadingTimeBadge =>
+        Helpers.ReadingTimeFormatter.FormatReadingTimeLabel(ReadingMetric?.EstimatedSeconds);
+
     /// <summary>Loads only this source and verse when its native cell is realized.</summary>
     public Func<Task<List<string>>>? ContentLoader { get; set; }
 

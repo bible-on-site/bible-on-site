@@ -80,6 +80,11 @@ public sealed class PerushReadingProgressTests(PerushReadingProgressFixture fixt
             TimeSpan.FromSeconds(10))).Should().NotBeNull("the sheet closes back to the reader");
         (await fixture.WaitForVisibleAsync("InlinePerushName")).Should().NotBeNull(
             "selecting the row renders Ibn Ezra inline");
+        var inlineReadingTime = await fixture.WaitForVisibleAsync("InlinePerushReadingTimeBadge");
+        inlineReadingTime.Should().NotBeNull(
+            "the rendered inline perush carries the packaged metric's estimate, not only the picker row");
+        inlineReadingTime!.Name.Should().Be("זמן קריאה משוער: 11 דקות",
+            "the visible badge is Ibn Ezra's stored per-perek estimate, not the chapter or another perush metric");
 
         var perushBar = await fixture.WaitForVisibleAsync("PerushReadingProgressBar");
         perushBar.Should().NotBeNull(

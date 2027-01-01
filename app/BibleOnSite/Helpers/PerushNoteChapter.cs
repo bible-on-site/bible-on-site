@@ -155,11 +155,18 @@ internal sealed class PerushNoteChapter
     {
         var available = _perushIdsByPasuk.GetValueOrDefault(pasuk) ?? [];
         return perushim.Where(p => available.Contains(p.Id) && (selected == null || selected.Contains(p.Id)))
-            .Select(p => existing?.FirstOrDefault(d => d.PerushId == p.Id) ?? new PerushNoteDisplay
+            .Select(p =>
             {
-                PerushId = p.Id,
-                PerushName = p.Name,
-                ContentLoader = () => Task.Run(() => NotesFor(pasuk, p.Id))
+                var display = existing?.FirstOrDefault(d => d.PerushId == p.Id) ?? new PerushNoteDisplay
+                {
+                    PerushId = p.Id,
+                    PerushName = p.Name,
+                    ContentLoader = () => Task.Run(() => NotesFor(pasuk, p.Id))
+                };
+                // Reused cells keep their lazy content loader, while the metric
+                // decoration follows the catalog object that produced this row.
+                display.ReadingMetric = p.ReadingMetric;
+                return display;
             }).ToList();
     }
 }

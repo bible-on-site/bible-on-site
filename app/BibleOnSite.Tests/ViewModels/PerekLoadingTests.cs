@@ -871,6 +871,10 @@ public class PerekLoadingTests
         vm.Perushim.Single(p => p.Id == 2).ReadingMetric.Should().BeNull("no stored row — the badge hides");
 
         vm.ToggleCheckedPerush(1);
+        var renderedRashi = vm.Perek!.Pasukim.Single().PerushNotes.Single(note => note.PerushId == 1);
+        renderedRashi.ReadingMetric.Should().BeSameAs(rashi.ReadingMetric,
+            "the rendered inline perush row carries the same stored metric as its picker row");
+        renderedRashi.ReadingTimeBadge.Should().Be("זמן קריאה משוער: פחות מדקה");
         vm.HasPerushReadingProgress.Should().BeTrue(
             "the same batched notes-pack read carries the ordered note units behind the progress hairline");
         vm.RefreshReadingProgressContentEnd(contentEndVisible: true);

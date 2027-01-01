@@ -170,6 +170,51 @@ public class PerekViewModelPerushimTests
     }
 
     [Fact]
+    public void ToggleCheckedPerush_PropagatesTheStoredMetricToInlineAndFocusedDisplays()
+    {
+        var vm = CreateViewModelWithPerushimAndNotes();
+        var metric = new ReadingMetric
+        {
+            WordCount = 880,
+            EstimatedSeconds = 240,
+            WordsPerMinute = 220,
+            CalcVersion = 1,
+            SourceHash = "hash",
+        };
+        vm.Perushim.Single(perush => perush.Id == 1).ReadingMetric = metric;
+
+        vm.ToggleCheckedPerush(1);
+
+        vm.Perek!.Pasukim[0].PerushNotes.Single(note => note.PerushId == 1)
+            .ReadingTimeBadge.Should().Be("זמן קריאה משוער: 4 דקות");
+        vm.GetPerushimForPasuk(1).Single(note => note.PerushId == 1)
+            .ReadingMetric.Should().BeSameAs(metric);
+    }
+
+    [Fact]
+    public void FocusedVerseWithAStaleCatalogIdLeavesItsReadingMetricEmpty()
+    {
+        var vm = CreateViewModelWithPerushimAndNotes();
+        var field = typeof(PerekViewModel).GetField("_perushNotesCache",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        var notes = (List<PerekPerushNote>)field!.GetValue(vm)!;
+        notes.Add(new()
+        {
+            PerushId = 999,
+            PerushName = "פירוש ישן",
+            PerekId = 1,
+            Pasuk = 1,
+            NoteIdx = 0,
+            NoteContent = "ערכים שנשארו מחבילה קודמת"
+        });
+
+        var stale = vm.GetPerushimForPasuk(1).Single(note => note.PerushId == 999);
+
+        stale.ReadingMetric.Should().BeNull("a note whose perush is absent from the catalog has no stored metric to surface");
+        stale.ReadingTimeBadge.Should().BeNull();
+    }
+
+    [Fact]
     public void ToggleCheckedPerush_ShouldShowMultiplePerushimOnSamePasuk()
     {
         var vm = CreateViewModelWithPerushimAndNotes();

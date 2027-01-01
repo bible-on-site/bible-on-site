@@ -228,10 +228,27 @@ public class CommentaryMemoryTests
     public void AddingACommentaryPreservesExistingDisplayObjects()
     {
         var chapter = new PerushNoteChapter(PerushNoteBlob.Encode([new(1, 1, 0, "A"), new(2, 1, 0, "B")]));
-        List<Perush> sources = [new() { Id = 1, Name = "A" }, new() { Id = 2, Name = "B" }];
+        var metric = new ReadingMetric
+        {
+            WordCount = 120,
+            EstimatedSeconds = 33,
+            WordsPerMinute = 220,
+            CalcVersion = 1,
+            SourceHash = "hash",
+        };
+        var firstPerush = new Perush { Id = 1, Name = "A" };
+        List<Perush> sources = [firstPerush, new() { Id = 2, Name = "B" }];
         var first = chapter.GetDisplays(1, sources, new HashSet<int> { 1 });
+        first[0].ReadingMetric.Should().BeNull("a pre-metric catalog object leaves the badge hidden");
+
+        firstPerush.ReadingMetric = metric;
         var second = chapter.GetDisplays(1, sources, new HashSet<int> { 1, 2 }, first);
+
         second[0].Should().BeSameAs(first[0]);
+        second[0].ReadingMetric.Should().BeSameAs(metric,
+            "reused native cells still receive the metric decoration when it becomes available");
+        second[0].ReadingTimeBadge.Should().Be("זמן קריאה משוער: פחות מדקה");
+        second[1].ReadingTimeBadge.Should().BeNull("a perush without a stored metric row remains hidden");
     }
 
     [Fact]
