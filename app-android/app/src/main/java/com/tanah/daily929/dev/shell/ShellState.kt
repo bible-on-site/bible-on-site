@@ -91,6 +91,9 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     /** Whether startup completed — the shell renders loading until it does. */
     var startupComplete by mutableStateOf(false)
 
+    /** Whether a restored session must rehydrate without showing loading again. */
+    var suppressStartupLoading by mutableStateOf(false)
+
     /** Render version incremented by the navigator whenever the active route rendering changes. */
     var navigationVersion by mutableIntStateOf(0)
 
@@ -120,6 +123,9 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
 
     /** The scaffold resolution summary captured for the currently rendered non-home route. */
     var scaffoldResolutionSummary by mutableStateOf<List<Pair<String, String>>>(emptyList())
+
+    /** Dynamic center-pill title supplied by a destination whose route alone cannot name the detail page. */
+    var capsuleTitleOverride by mutableStateOf<String?>(null)
 
     /** The live perek reader surface while a reader route renders — the Back pipeline consults it. */
     var readerSurface by mutableStateOf<com.tanah.daily929.dev.reader.ui.PerekReaderSurface?>(null)

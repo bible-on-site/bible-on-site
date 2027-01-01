@@ -33,10 +33,14 @@ import { startTurnQualificationTrace } from "../util/turn-qualification-trace";
 // Every mode/book/gesture has its own unchanged 20s local / 60s CI deadline.
 // Full Chromium also uses the desktop rendering path locally; archive hardware
 // metadata with results so software-rendered CI is not labelled desktop GPU fps.
+const forceSoftware = process.env.SEFER_TURN_SOFTWARE === "1";
 test.use({
 	channel: "chromium",
 	viewport: { width: 1440, height: 900 },
-	launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
+	launchOptions: {
+		ignoreDefaultArgs: ["--hide-scrollbars"],
+		...(forceSoftware ? { args: ["--disable-gpu"] } : {}),
+	},
 });
 test.describe.configure({ retries: 0 });
 test.skip(({ isMobile }) => isMobile, "Desktop Chrome/Edge regression profile");
@@ -142,6 +146,7 @@ for (const [chapter, bookmarks] of [
 				const hardware = await system.send("SystemInfo.getInfo");
 				await system.detach();
 				const renderingProfile = turnRenderingProfile(hardware.gpu);
+				if (forceSoftware) expect(renderingProfile).toBe("software-work");
 				const { cpuRate, limits } = turnProfileSettings(renderingProfile);
 				const client = await page.context().newCDPSession(page);
 				const inputPoint = await prepareTurnInput(page, gesture);
@@ -290,6 +295,43 @@ for (const [chapter, bookmarks] of [
 		}
 	}
 }
+
+test("a blocked press counts toward the first native drag response", async ({
+	page,
+}) => {
+	await page.setContent(
+		'<div class="he-book"><div class="page current-page" style="width:400px;height:300px"></div></div>',
+	);
+	await page.evaluate(() => {
+		const paper = document.querySelector(".page");
+		paper?.addEventListener("pointerdown", () => {
+			const end = performance.now() + 250;
+			while (performance.now() < end) {
+				/* deliberate positive control */
+			}
+			document.addEventListener(
+				"pointermove",
+				() => paper.classList.add("page--flipping"),
+				{ once: true },
+			);
+		});
+	});
+	const point = await prepareTurnInput(page, "drag");
+	const client = await page.context().newCDPSession(page);
+	await startTurnProbe(page, "drag");
+	await dispatchTurnInput(client, "drag", point);
+	await page.waitForFunction(
+		() => typeof window.__seferTurns?.inputs[0]?.responseFrame === "number",
+	);
+	const { inputs } = await stopTurnProbe(page);
+	await client.detach();
+	expect(inputs).toHaveLength(1);
+	const [drag] = inputs;
+	expect(drag.trusted).toBe(true);
+	expect(drag.firstMove?.at).toBeGreaterThanOrEqual(drag.at);
+	expect(drag.firstMove?.receivedAt).toBeGreaterThanOrEqual(drag.at + 250);
+	expect(drag.responseFrame).toBeGreaterThanOrEqual(drag.at + 250);
+});
 
 test("turn probe retains visibility changes and removes its listener", async ({
 	page,

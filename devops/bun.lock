@@ -27,6 +27,7 @@
         "@types/node": "26.6.12",
         "@types/semver": "7.8.0",
         "@types/yargs": "17.0.35",
+        "@unicode/unicode-18.0.0": "2.1.1",
         "mysql2": "3.27.0",
       },
     },
@@ -111,6 +112,8 @@
     "@types/yargs": ["@types/yargs@17.0.35", "", { "dependencies": { "@types/yargs-parser": "*" } }, "sha512-qUHkeCyQFxMXg79wQfTtfndEC+N9ZZg76HJftDJp+qH2tV7Gj4OJi7l+PiWwJ+pWtW8GwSmqsDj/oymhrTWXjg=="],
 
     "@types/yargs-parser": ["@types/yargs-parser@21.0.3", "", {}, "sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ=="],
+
+    "@unicode/unicode-18.0.0": ["@unicode/unicode-18.0.0@2.1.1", "", {}, "sha512-ZRlZWWjoEFxAQ96kUjXpT3l3e8vqREi94V+Pfu/vAfSHERgJFEwvci2P/b5LH4b2ytRAWWo97CIYE4LoriFVoA=="],
 
     "ansi-regex": ["ansi-regex@6.4.0", "", {}, "sha512-KzTVk2tCWAHtYrvvvaP8bJKJq2pVinhLcGEQdtLIYPbmNGNyYe8QwNaTUYQp2J7/vIsUKt5QCqAfUkYyG9DkOw=="],
 

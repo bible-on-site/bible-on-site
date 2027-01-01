@@ -19,6 +19,7 @@ val productionBuildType = "production"
 val implicitReleaseBuildType = "release"
 val laneBuildTypes = setOf(debugBuildType, internalBuildType, productionBuildType)
 val verificationTaskGroup = "verification"
+val firebaseAnalyticsDeactivatedPlaceholder = "firebaseAnalyticsCollectionDeactivated"
 val debugShellPackagePath = "com/tanah/daily929/dev/debugshell/"
 val nonDebugLaneSourceRoots = listOf("src/main", "src/internal", "src/production")
 // Opt-in local validation only: `-PfirebaseEmulator` points debug/internal at
@@ -30,9 +31,15 @@ val buildConfigBooleanType = "boolean"
 
 val sharedRawResources = rootProject.layout.projectDirectory.dir("../app/BibleOnSite/Resources/Raw")
 // The production Firebase configuration is already public repository content;
-// every lane bundles it as an asset for programmatic continuity/sync wiring.
+// every lane bundles it as an asset for programmatic continuity/sync wiring
+// and the analytics edge's default-app initialization.
 val googleServicesJsonSource =
     rootProject.layout.projectDirectory.file("../app/BibleOnSite/Platforms/Android/google-services.json")
+// CI secret injection writes this gitignored file before packaging exactly as it does
+// for the MAUI raw-asset channel. Its deliberate absence is the unsigned development
+// lane, so the copy below must tolerate a missing source instead of failing the build.
+val apiSigningKeySource =
+    rootProject.layout.projectDirectory.file("../app/BibleOnSite/Resources/Raw/api-signing-key.txt")
 // The upgrade harness shares one application id and signing identity between
 // the MAUI donor artifact and this native target, which is what makes the
 // genuine in-place upgrade path exercisable. `-PupgradeHarness` shifts the
@@ -122,6 +129,12 @@ val copyTorahScrollLayoutAsset = tasks.register<Copy>("copyTorahScrollLayoutAsse
     }
     into(generatedAssetsDirectory)
 }
+val copyNiqqudAsset = tasks.register<Sync>("copyNiqqudAsset") {
+    val reading = rootProject.layout.projectDirectory.file("../web/shared/niqqud/reading.json")
+    doFirst { check(reading.asFile.isFile) { "Missing shared niqqud data: $reading" } }
+    from(reading)
+    into(layout.buildDirectory.dir("generated/niqqud-assets"))
+}
 val sharedFonts = rootProject.layout.projectDirectory.dir("../web/shared/branding/fonts")
 val alHeperekFonts = mapOf(
     "AlHeperekUI-Regular.ttf" to "al_heperek_regular.ttf",
@@ -149,6 +162,22 @@ val copyAlHeperekFontAssets = tasks.register<Sync>("copyAlHeperekFontAssets") {
 val copyAlHeperekFontResources = tasks.register<Sync>("copyAlHeperekFontResources") {
     copyAlHeperekFonts("font", resourceNames = true)
     into(layout.buildDirectory.dir("generated/al-heperek-font-resources"))
+}
+
+// Reuse the single checked-in Fluent font through a generated, resource-safe
+// file name instead of committing a duplicate binary into app-android.
+val fluentIconFontSource = rootProject.layout.projectDirectory.file(
+    "../app/BibleOnSite/Resources/Fonts/FluentSystemIcons-Regular.ttf",
+)
+val copyFluentIconFontResources = tasks.register<Sync>("copyFluentIconFontResources") {
+    val source = fluentIconFontSource.asFile
+    check(source.isFile) { "Missing shared Fluent icon font: $source" }
+    from(source.parentFile) {
+        include(source.name)
+        rename { "fluent_system_icons_regular.ttf" }
+        into("font")
+    }
+    into(layout.buildDirectory.dir("generated/fluent-icon-font-resources"))
 }
 // The internal/debug validation lanes carry the notes payload compressed. Store
 // PAD delivery remains outside this native slice, but explicit download must
@@ -233,6 +262,17 @@ val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
     into(generatedAssetsDirectory)
 }
 
+// Unlike google-services.json the signing key is optional by contract: packaging it
+// when CI materialized the file, and passing through unsigned when it did not. The
+// exclusive destination lets Gradle remove a stale key when the source disappears.
+val apiSigningKeyAssetsDirectory = layout.buildDirectory.dir("generated/api-signing-key-assets")
+val copyApiSigningKeyAsset = tasks.register<Sync>("copyApiSigningKeyAsset") {
+    from(apiSigningKeySource.asFile.parent) {
+        include(apiSigningKeySource.asFile.name)
+    }
+    into(apiSigningKeyAssetsDirectory)
+}
+
 android {
     namespace = "com.tanah.daily929.dev"
     compileSdk = 37
@@ -247,7 +287,7 @@ android {
         versionCode = upgradeHarnessVersionCodeOverride
             ?: versionMajor * 10_000_000 + versionMinor * 100_000 + versionPatch
         versionName = "$versionMajor.$versionMinor.$versionPatch"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.tanah.daily929.dev.AnalyticsSuppressingTestRunner"
         // Device tests exercise the native product shell. The debug lane is a
         // deliberately different contract shell, so AGP's single test lane is internal.
         testBuildType = internalBuildType
@@ -257,6 +297,7 @@ android {
         getByName(debugBuildType) {
             // The existing debug identity remains exactly com.tanah.daily929.dev.
             isDebuggable = true
+            manifestPlaceholders[firebaseAnalyticsDeactivatedPlaceholder] = "true"
             buildConfigField(
                 buildConfigBooleanType,
                 firebaseEmulatorBuildConfigField,
@@ -266,6 +307,7 @@ android {
         create(internalBuildType) {
             initWith(getByName(implicitReleaseBuildType))
             applicationIdSuffix = ".internal"
+            manifestPlaceholders[firebaseAnalyticsDeactivatedPlaceholder] = false.toString()
             isDebuggable = false
             isMinifyEnabled = false
             // Internal validation stays installable next to the debug lane without
@@ -282,6 +324,7 @@ android {
             // This is a non-publishable scaffold identity, not approval to use
             // the owner-gated production com.tanah.daily929 application id.
             applicationIdSuffix = ".production"
+            manifestPlaceholders[firebaseAnalyticsDeactivatedPlaceholder] = false.toString()
             isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
@@ -351,16 +394,25 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(copyGoogleServicesAsset) { task ->
             task.destinationDirectory
         }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyApiSigningKeyAsset) { task ->
+            task.destinationDirectory
+        }
         variant.sources.assets?.addGeneratedSourceDirectory(copyTaamimMappingAsset) { task ->
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyTorahScrollLayoutAsset) { task ->
             task.destinationDirectory
         }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyNiqqudAsset) { task ->
+            task.destinationDirectory
+        }
         variant.sources.assets?.addGeneratedSourceDirectory(copyAlHeperekFontAssets) { task ->
             task.destinationDirectory
         }
         variant.sources.res?.addGeneratedSourceDirectory(copyAlHeperekFontResources) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(copyFluentIconFontResources) { task ->
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyRecitationCatalogAsset) { task ->
@@ -569,7 +621,7 @@ dependencies {
         for (dependencyConstraint in listOf(libs.guava.android, libs.protobuf.javalite, libs.okio)) {
             add("implementation", dependencyConstraint) {
                 because(
-                    "Raise the Firebase closure's vulnerable transport-support transitives " +
+                    "Raise the Firebase continuity closure's vulnerable transport-support transitives " +
                         "to the reviewed secure floor without altering the firebase-* continuity pins.",
                 )
             }
@@ -585,12 +637,14 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.sqlite.bundled)
     // The pins reproduce the production Firebase closure exactly in every
-    // delivery lane: the debug upgrade harness observes the real plaintext
-    // persistence contract, and the product shell uses the same auth/firestore
-    // lane as the MAUI reference.
+    // delivery lane: continuity/sync and analytics share one programmatic
+    // default app and the same wire/persistence contract as the MAUI reference.
+    implementation(libs.firebase.analytics)
     implementation(libs.firebase.auth)
+    implementation(libs.firebase.common)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.installations)
+
     testImplementation(libs.junit)
     testImplementation(libs.sqlite.jdbc)
     androidTestImplementation(libs.androidx.test.ext.junit)

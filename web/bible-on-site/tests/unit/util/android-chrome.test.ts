@@ -33,6 +33,10 @@ function fakeAdb({
 			return "";
 		},
 		inputShown: async () => false,
+		inputRotation: async () => 0,
+		deviceStates: async () => [{ id: 0, name: "DEFAULT" }],
+		deviceState: async () => ({ id: 0, name: "DEFAULT" }),
+		packageTask: async () => ({ taskId: 1, mode: "fullscreen" }),
 		captureScreenshot: async () => {},
 		deviceDescription: async () => ({}),
 	};
@@ -53,6 +57,9 @@ describe("launchConfiguredAndroidChrome", () => {
 
 		expect(calls.join("\n")).not.toContain("set-debug-app");
 		expect(calls.join("\n")).not.toContain("force-stop");
+		expect(calls.indexOf("input keyevent KEYCODE_WAKEUP")).toBeLessThan(
+			calls.findIndex((call) => call.startsWith("am start ")),
+		);
 		expect(calls.at(-1)).toBe(
 			"am start -n com.android.chrome/com.google.android.apps.chrome.Main",
 		);

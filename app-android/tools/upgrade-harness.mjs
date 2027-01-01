@@ -25,6 +25,12 @@ const probePollMs = 100;
 // one application id and signing identity so the genuine in-place upgrade path
 // (install -r, never uninstall/reinstall) is exercisable end to end.
 const upgradePackage = "com.tanah.daily929.dev.upgrade";
+// The live default-preferences file inside the harness sandbox. At the
+// production identity donor and target share exactly one such file; the
+// harness namespace shifts that file's name the same way it shifts the
+// signing identity, so seeding it with the identical golden bytes models the
+// structural continuity path faithfully rather than inventing a second store.
+const upgradeLivePreferencesRemotePath = `shared_prefs/${upgradePackage}_preferences.xml`;
 const continuityProbeExtra = "com.tanah.daily929.dev.extra.RUN_FIREBASE_CONTINUITY_PROBE";
 const continuityReportRemotePath = "files/debug-contract-shell/firebase-continuity-probe-report.json";
 const firebaseAppName = "[DEFAULT]";
@@ -116,6 +122,34 @@ const expectedPerushCatalogEntries = 111;
 const expectedBookmarkNames = Object.freeze({
 	2: "מדורת & \"quoted\" <tag>",
 	42: "בראשית י א",
+});
+
+// The durable-state dimensions durable-state#AC-1 pins, expected off the
+// golden fixture bytes as the native typed surface normalizes them. Every
+// dimension carries at least one non-default value so the adoption evidence
+// can never be satisfied by an untouched store: fontFactor 1.25 (font sizes),
+// divineNameMaskingEnabled false plus the אלהים custom text (masking customs),
+// and the full recitation channel (audio settings).
+export const expectedAdoptedPreferences = Object.freeze({
+	fontFactor: 1.25,
+	pasukFontPercent: 100,
+	perushFontPercent: 112.5,
+	articleFontPercent: 87.5,
+	readingLetterSpacing: 0.65,
+	divineNameMaskingEnabled: false,
+	divineNameMaskElohim: "hyphen",
+	divineNameMaskElohimCustom: "א&<",
+	divineNameMaskYhwh: "heh",
+	divineNameMaskYhwhCustom: "",
+	divineNameMaskEl: "hyphen",
+	divineNameMaskShaddai: "asis",
+	divineNameMaskShaddaiCustom: "",
+	recitationSpeed: 1.5,
+	recitationVolume: 0.75,
+	lessonsVolume: 0.5,
+	effectsVolume: 0.25,
+	recitationVersePauseMs: 250,
+	recitationAutoScroll: false,
 });
 
 const scenarios = Object.freeze({
@@ -695,6 +729,20 @@ async function waitForReport(serial) {
 	await waitForRemoteFile(serial, debugPackage, reportRemotePath);
 }
 
+/**
+ * The adoptive-continuity half of the upgrade evidence: the native typed
+ * preference surface must read every durable-state dimension off the live
+ * store exactly as the golden donor bytes normalize, proving font sizes,
+ * masking customs and audio settings survive the in-place upgrade intact.
+ */
+export function validateAdoptedPreferences(report) {
+	assert.deepEqual(
+		report.adoptedPreferences,
+		expectedAdoptedPreferences,
+		"the native typed preference surface adopts every durable-state dimension in place",
+	);
+}
+
 export function validateReport(scenarioName, scenario, report, expectedApplicationId = debugPackage) {
 	assert.equal(report.schemaVersion, 1, "report schema version");
 	assert.equal(report.probe, "legacy-migration", "report probe name");
@@ -933,6 +981,10 @@ async function runUpgradeContinuityScenario(serial, donorApk) {
 	const bookmarkBytes = await readFile(path.join(fixtureRoot, scenarios["current-file-backed"].bookmarkNamesFixture));
 	await writeRemoteFile(serial, upgradePackage, preferencesRemotePath, preferencesBytes);
 	await writeRemoteFile(serial, upgradePackage, bookmarkNamesRemotePath, bookmarkBytes);
+	// The same donor state at the live store path — the file the native
+	// surface actually reads at the harness identity, exactly as the single
+	// shared file serves both sides at the production identity.
+	await writeRemoteFile(serial, upgradePackage, upgradeLivePreferencesRemotePath, preferencesBytes);
 	// The in-place upgrade itself: never an uninstall, never a pm clear.
 	await installApkInPlace(serial, apkPath);
 	const launchedAtMs = Date.now();
@@ -959,6 +1011,7 @@ async function runUpgradeContinuityScenario(serial, donorApk) {
 	);
 	const migration = await readMigrationReport(serial);
 	validateReport("upgrade-continuity", scenarios["current-file-backed"], migration, upgradePackage);
+	validateAdoptedPreferences(migration);
 	console.log(
 		`PASS upgrade-continuity: uid ${donor.uid} survived in place; fid ${donor.fid} survived; ` +
 			`migration state ${JSON.stringify(migration.state)}; report landed ${reportElapsedMs}ms after launch`,

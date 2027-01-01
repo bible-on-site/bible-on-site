@@ -21,9 +21,9 @@ dependencies = [
 
 [[package]]
 name = "actix-http"
-version = "3.23.3"
+version = "3.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4f74f87ab22ee452311b8af50a8260fef3d6bf2fd910275bffd0057304e6bce"
+checksum = "770448076ead16092c394daa258635742e5f4eb923234426cd7afa8bd2836aa8"
 dependencies = [
  "actix-codec",
  "actix-service",
@@ -124,9 +124,9 @@ dependencies = [
 
 [[package]]
 name = "actix-web"
-version = "4.25.0"
+version = "4.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69af45a3327f12eb4e92df90d24decf6198d270e91c580acd48699e9dea71033"
+checksum = "cc77d9274732f8d16e2a9da3386a342121fd079681132c6713a4ef0321f1aaf7"
 dependencies = [
  "actix-codec",
  "actix-http",
@@ -1765,9 +1765,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.55.0"
+version = "1.55.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
+checksum = "a24fcb985fb3225094813ef0a31bf46ac93c9cae3c875f0930cf111b55c347ec"
 dependencies = [
  "bytes",
  "libc",

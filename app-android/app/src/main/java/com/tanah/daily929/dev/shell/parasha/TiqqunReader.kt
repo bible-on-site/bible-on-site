@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.calendar.Gematria
+import com.tanah.daily929.dev.parasha.ParashaUnit
 import com.tanah.daily929.dev.parasha.ScrollColumn
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.shell.automationResourceId
@@ -55,7 +56,22 @@ import kotlinx.coroutines.launch
 /** How the words and the margin notes are displayed. */
 internal class TiqqunInk(val inputs: PasukDisplayInputs, val notes: TiqqunMarginNotes)
 
-private class TiqqunPageStyle(val view: TiqqunView, val page: TiqqunPageSize, val notes: TiqqunMarginNotes)
+/** Builds the ink of one parasha from its aliyot and the reader's display settings. */
+@Composable
+internal fun rememberTiqqunInk(unit: ParashaUnit, data: ParashaReaderData, display: ParashaDisplay): TiqqunInk =
+    remember(unit, data.aliyahCustom, display.inputs, display.perekCatalog) {
+        val notes = TiqqunMarginNotes(unit.aliyahLayers, data.aliyahCustom) { perekId ->
+            display.perekCatalog?.getPerek(perekId)?.perekNumber
+        }
+        TiqqunInk(display.inputs, notes)
+    }
+
+private class TiqqunPageStyle(
+    val view: TiqqunView,
+    val page: TiqqunPageSize,
+    val inputs: PasukDisplayInputs,
+    val notes: TiqqunMarginNotes,
+)
 
 /** The open parasha as a Sefer Torah: its columns on parchment between the two rolls. */
 @Composable
@@ -79,6 +95,7 @@ private fun TiqqunScroll(state: TiqqunState, ink: TiqqunInk) {
         val isWide = maxWidth >= BOTH_SIDES_MIN_WIDTH_DP.dp
         val view = if (!isWide && state.view == TiqqunView.BOTH) TiqqunView.SCROLL else state.view
         val page = tiqqunPageSize(maxWidth - (ROLLER_WIDTH_DP * 2).dp, view)
+        val style = TiqqunPageStyle(view, page, ink.inputs, ink.notes)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Column(Modifier.fillMaxSize()) {
                 TiqqunToolbar(state, view, isWide) {
@@ -94,7 +111,7 @@ private fun TiqqunScroll(state: TiqqunState, ink: TiqqunInk) {
                     TiqqunRoller((open - 1f) / TORAH_COLUMNS, state.casing, COPY_PREVIOUS, roller) {
                         scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) }
                     }
-                    TiqqunParchment(state, view, page, ink, pager, Modifier.weight(1f))
+                    TiqqunParchment(state, style, pager, Modifier.weight(1f))
                     TiqqunRoller((TORAH_COLUMNS - open) / TORAH_COLUMNS, state.casing, COPY_NEXT, roller) {
                         scope.launch {
                             pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(columns.lastIndex))
@@ -132,20 +149,18 @@ private fun TiqqunChip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun TiqqunParchment(
     state: TiqqunState,
-    view: TiqqunView,
-    page: TiqqunPageSize,
-    ink: TiqqunInk,
+    style: TiqqunPageStyle,
     pager: PagerState,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
-    val inputs = ink.inputs
+    val inputs = style.inputs
     val typeface = remember(context) { AlHeperekFace.Regular.load(context) }
     val painter = remember(inputs, typeface) { TiqqunColumnPainter(inputs, typeface) }
     HorizontalPager(
         state = pager,
-        pageSize = PageSize.Fixed(page.width),
-        modifier = modifier.padding(vertical = TIQQUN_HANDLE_DP.dp).height(page.height)
+        pageSize = PageSize.Fixed(style.page.width),
+        modifier = modifier.padding(vertical = TIQQUN_HANDLE_DP.dp).height(style.page.height)
             .background(Color(TIQQUN_PARCHMENT)).automationResourceId("TiqqunParchment"),
     ) { index ->
         val column = state.columns[index]
@@ -155,7 +170,7 @@ private fun TiqqunParchment(
                 .clickable(onClickLabel = COPY_TOGGLE, onClick = state::toggleText)
                 .semantics { contentDescription = spoken },
         ) {
-            drawColumn(painter, column, TiqqunPageStyle(view, page, ink.notes))
+            drawColumn(painter, column, style)
         }
     }
 }

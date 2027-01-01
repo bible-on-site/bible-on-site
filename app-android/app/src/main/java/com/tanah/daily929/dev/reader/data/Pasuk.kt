@@ -21,7 +21,15 @@ class PasukSegment(
      * display bracket rule keys on.
      */
     val pairedOffset: Int?,
+
+    /** Optional display instruction for this exact raw segment, including its suffix. */
+    readingToken: String? = null,
 ) {
+    internal val reading = if (type == Type.QRI) NiqqudReading.decode(value, readingToken) else null
+
+    // Masked names and alternative cantillation can change the clusters and their UTF-16 positions.
+    internal fun featuresFor(text: String) = reading?.takeIf { it.text == text }?.features.orEmpty()
+
     /** Whether this qri segment diverges from its paired ktiv. */
     val isQriDifferentThanKtiv: Boolean get() = type == Type.QRI && pairedOffset != null
 

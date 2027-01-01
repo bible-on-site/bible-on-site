@@ -1,1 +1,1 @@
-"""Local GPU transcription and reviewable article export."""
+"""Local NVIDIA GPU or Google Colab GPU transcription and article export."""

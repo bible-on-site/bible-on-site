@@ -22,7 +22,7 @@ internal const val LAST_PEREK_ID = 929
  */
 class PerekReaderController(
     context: Context,
-    handler: Handler,
+    private val handler: Handler,
     background: ExecutorService,
     private val preferences: AppPreferences,
     private val catalog: PerekCatalog,
@@ -145,7 +145,7 @@ class PerekReaderController(
         currentPerekId = perekId
         if (changed) {
             clearSelection()
-            preferences.lastLearntPerek = perekId
+            handler.post { preferences.lastLearntPerek = perekId }
             if (userInitiated) {
                 onUserPerekNavigation?.invoke(perekId)
             }

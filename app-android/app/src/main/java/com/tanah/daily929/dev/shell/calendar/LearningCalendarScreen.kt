@@ -58,7 +58,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val CAPSULE_CLEARANCE_DP = 56
+private const val CAPSULE_CLEARANCE_DP = 84
 private const val PINNED_CONTROLS_MIN_HEIGHT_DP = 560
 private const val DATE_REFRESH_MILLIS = 60_000L
 

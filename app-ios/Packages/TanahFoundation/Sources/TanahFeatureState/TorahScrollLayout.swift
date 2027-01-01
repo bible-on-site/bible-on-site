@@ -19,6 +19,7 @@ public struct TorahScrollWord: Equatable, Sendable {
     /// 0-based index into the pasuk's canonical segments.
     public let segmentIndex: Int
     public let pointed: String
+    let display: PasukDisplayText
     /// Letters of the scroll; empty when written with the previous word.
     public let written: String
     public let special: TorahScrollSpecialLetter?
@@ -26,11 +27,12 @@ public struct TorahScrollWord: Equatable, Sendable {
 
     /// The vocalized word in the reader's taamim and divine-name settings.
     public func displayPointed(preferences: ShellPreferenceSnapshot) -> String {
-        let value = TaamimVariants.displayValue(
-            perekID: perekID, pasuk: pasuk, segmentIndex: segmentIndex + 1, canonical: pointed,
-            mode: TaamimMode(rawValue: preferences.taamimMode) ?? .meshulav
-        )
-        return masked(value, preferences: preferences)
+        pointedReading(preferences: preferences).text
+    }
+
+    /// Features follow the spoken segments, even when the scroll shows their shared ktiv.
+    public func pointedReading(preferences: ShellPreferenceSnapshot) -> NiqqudReading {
+        display.formatted(preferences: preferences, verse: (perekID, pasuk))
     }
 
     /// The scroll letters, honouring the divine-name setting. Matching runs on
@@ -148,9 +150,13 @@ public struct TorahScrollLayout: Decodable, Sendable {
                     else { return nil }
                     let key = "\(perekID):\(pasuk.number):\(index)"
                     let isNun = segment.value.unicodeScalars.contains("\u{05C6}")
+                    let spoken = Self.pointedSegments(pasuk.segments, at: index)
                     return TorahScrollWord(
                         perekID: perekID, pasuk: pasuk.number, segmentIndex: index,
-                        pointed: isNun ? Self.invertedNun : Self.pointed(pasuk.segments, at: index),
+                        pointed: isNun ? Self.invertedNun : spoken.map { $0.value }.joined(separator: " "),
+                        display: isNun
+                            ? PasukDisplayText(canonical: Self.invertedNun)
+                            : Self.display(spoken, perekID: perekID, pasuk: pasuk.number),
                         written: isNun
                             ? Self.invertedNun
                             : spelling[key]
@@ -166,14 +172,34 @@ public struct TorahScrollLayout: Decodable, Sendable {
         }
     }
 
-    private static func pointed(_ segments: [TanahPasukSegment], at index: Int) -> String {
-        guard segments[index].type == .ktiv else { return segments[index].value }
+    private static func pointedSegments(
+        _ segments: [TanahPasukSegment], at index: Int
+    ) -> [(index: Int, value: String)] {
+        guard segments[index].type == .ktiv else { return [(index, segments[index].value)] }
         return segments.indices.compactMap { candidate in
             guard segments[candidate].type == .qri, let offset = segments[candidate].pairedOffset,
                 candidate + offset == index
             else { return nil }
-            return segments[candidate].value
-        }.joined(separator: " ")
+            return (candidate, segments[candidate].value)
+        }
+    }
+
+    private static func display(
+        _ spoken: [(index: Int, value: String)], perekID: Int, pasuk: Int
+    ) -> PasukDisplayText {
+        PasukDisplayText(perekID: perekID) { mode in
+            var result = NiqqudReading()
+            for segment in spoken {
+                if !result.text.isEmpty { result.append(NiqqudReading(" ")) }
+                result.append(
+                    TaamimVariants.reading(
+                        perekID: perekID, pasuk: pasuk, segmentIndex: segment.index + 1,
+                        canonical: segment.value, mode: mode
+                    )
+                )
+            }
+            return result
+        }
     }
 
     private static func aliyot(of unit: ReadingUnit, custom: String?) -> [AliyahBoundary] {

@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using BibleOnSite.Tests.MobileE2E.Platforms;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
@@ -465,7 +466,12 @@ public sealed class FailureDiagnosticsTests : IDisposable
                 Assert.Equal((byte)'\n', notification[32]);
                 var id = Encoding.ASCII.GetString(notification, 0, 32);
                 Assert.Matches("^[a-f0-9]{32}$", id);
-                Assert.True(File.Exists(Path.Join(directory, $"{id}.request.json")));
+                if (!Regex.IsMatch(id, "^[a-f0-9]{32}$", RegexOptions.CultureInvariant))
+                {
+                    throw new InvalidDataException("Invalid request id.");
+                }
+                var requestPath = Path.Join(directory, $"{id}.request.json");
+                Assert.True(File.Exists(requestPath));
                 receive(id, stream, cancellation).GetAwaiter().GetResult();
             }
         }
@@ -507,6 +513,12 @@ public sealed class FailureDiagnosticsTests : IDisposable
         public MobileTestConfiguration Configuration { get; } = new(MobilePlatform.IOS,
             "/test/app", "test-device", artifacts, new Uri("http://127.0.0.1:4723"));
         public AppiumDriver? Driver => null;
+        public bool LastAcquireSoftReset => false;
+        public void InvalidateProcessEnvironment()
+        {
+            // The fake never soft-resets, so there is no process
+            // environment signature to forget.
+        }
         public void Acquire(IReadOnlyDictionary<string, string>? environment)
         {
             // This fixture exercises failure handling without creating a native device session.
@@ -525,6 +537,11 @@ public sealed class FailureDiagnosticsTests : IDisposable
         public MobileTestConfiguration Configuration { get; } = new(MobilePlatform.IOS,
             "/test/app", "test-device", artifacts, new Uri("http://127.0.0.1:4723"));
         public AppiumDriver Driver { get; } = driver;
+        public bool LastAcquireSoftReset => false;
+        public void InvalidateProcessEnvironment()
+        {
+            // These scenarios never invalidate; the stub only needs the interface shape.
+        }
         public int Acquisitions { get; private set; }
         public IReadOnlyDictionary<string, string>? LastEnvironment { get; private set; }
         public void Acquire(IReadOnlyDictionary<string, string>? environment)

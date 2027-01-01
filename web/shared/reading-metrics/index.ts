@@ -14,6 +14,7 @@ export {
 	countTextWords,
 	normalizeForCount,
 } from "./count";
+export { READING_METRICS_UNICODE_VERSION } from "./unicode-data";
 export type { CorpusPasuk, CorpusSegment } from "./perek";
 export { pasukCountedText } from "./perek";
 export {

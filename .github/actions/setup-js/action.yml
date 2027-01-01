@@ -85,4 +85,9 @@ runs:
       shell: bash
       run: |
         node --version && bun --version
-        bun install --frozen-lockfile
+        attempt=1
+        while ! bun install --frozen-lockfile; do
+          if [ "$attempt" -eq 3 ]; then exit 1; fi
+          sleep "$((attempt * 5))"
+          attempt=$((attempt + 1))
+        done

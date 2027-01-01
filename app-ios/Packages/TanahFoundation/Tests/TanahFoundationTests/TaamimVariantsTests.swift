@@ -51,6 +51,24 @@ final class TaamimVariantsTests: XCTestCase {
         XCTAssertEqual(introRow.text, "אנכי יהוה אלהיך")
     }
 
+    func testMasoraSpacingFollowsTheSelectedMelody() throws {
+        let pasuk = SegmentedPerekPasuk(
+            number: 3,
+            segments: [
+                TanahPasukSegment(type: .qri, value: "לֹא־"),
+                TanahPasukSegment(type: .qri, value: "יִהְיֶֽה־"),
+                TanahPasukSegment(type: .qri, value: "לְךָ")
+            ])
+        let rows = MasoraUnitTextFactory.rows(
+            for: makeTaamimReadingUnit(pasuk: 3), pesukimByPerek: [70: [pasuk]]
+        )
+        let row = try XCTUnwrap(rows.first)
+        var preferences = ShellPreferenceSnapshot(taamimMode: TaamimMode.tachton.rawValue)
+        XCTAssertEqual(row.displayText(preferences: preferences), "לֹֽא־יִהְיֶ֥ה לְךָ֛")
+        preferences.taamimMode = TaamimMode.elyon.rawValue
+        XCTAssertEqual(row.displayText(preferences: preferences), "לֹ֣א יִהְיֶֽה־לְךָ֩")
+    }
+
     private func variant(_ perek: Int, _ pasuk: Int, _ index: Int, _ mode: TaamimMode) -> String {
         TaamimVariants.displayValue(perekID: perek, pasuk: pasuk, segmentIndex: index, canonical: "קנוני", mode: mode)
     }

@@ -7,7 +7,7 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var startupComplete = false
     @Published public private(set) var navigationPath: [ShellRoute] = []
     @Published public private(set) var navigationInFlight = false
-    @Published public private(set) var pasukLinkReplay: PasukLinkReplay?
+    @Published public private(set) var pasukLinkCommand: PasukLinkCommand?
     @Published public private(set) var homeState: HomeFeaturedState = .idle
     @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @Published public private(set) var moadimCatalog = MoadimCatalogState()
@@ -110,6 +110,8 @@ public final class ShellViewModel: ObservableObject {
             await synchronizeNavigation()
             if let generation = admission.generation, admission.action == .performed {
                 scheduleSettle(generation: generation)
+            } else if admission.action == .completedWithoutTransition {
+                await persistNavigation()
             }
         }
     }
@@ -162,7 +164,7 @@ public final class ShellViewModel: ObservableObject {
 
     private func synchronizeNavigation() async {
         let state = await services.navigationCoordinator.state()
-        applyLinkedPasukAnchors(in: state)
+        pasukLinkCommand = state.pasukLinkCommand
         recordLastLearntPerek(from: state.stack.last)
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
@@ -210,6 +212,19 @@ public final class ShellViewModel: ObservableObject {
             }
             await synchronizeNavigation()
             await persistNavigation()
+        }
+    }
+
+    /// The live reader received a durable pasuk command and invoked its
+    /// scroll. Completion is sequenced so a stale page cannot consume a newer
+    /// retargeting command.
+    public func pasukLinkCommandDidDeliver(sequence: Int) {
+        Task {
+            let completed = await services.navigationCoordinator.completePasukLinkCommand(sequence: sequence)
+            guard completed else {
+                return
+            }
+            await synchronizeNavigation()
         }
     }
 
@@ -340,20 +355,6 @@ extension ShellViewModel {
         if state.navigationInFlight, let generation = state.currentGeneration {
             scheduleSettle(generation: generation)
         }
-    }
-
-    private func applyLinkedPasukAnchors(in state: ShellNavigationState) {
-        let replay = state.pasukLinkReplay == pasukLinkReplay ? nil : state.pasukLinkReplay
-        for (index, route) in state.stack.enumerated() {
-            guard case .calendarReader(let target) = route, let pasuk = target.pasukNumber,
-                !navigationPath.indices.contains(index) || navigationPath[index] != route
-                    || (index == state.stack.count - 1 && replay?.target == target)
-            else {
-                continue
-            }
-            updateReaderVisiblePasuk(pasuk, forPerek: target.unitID)
-        }
-        if let replay { pasukLinkReplay = replay }
     }
 
     private func recordLastLearntPerek(from route: ShellRoute?) {

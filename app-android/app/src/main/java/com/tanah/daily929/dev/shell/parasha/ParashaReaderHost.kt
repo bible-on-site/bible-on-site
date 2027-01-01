@@ -55,9 +55,8 @@ internal fun ParashaReaderHost(
             aliyahCustom = uiState.aliyahCustom,
             haftaraCustom = uiState.haftaraCustom,
             playback = playback.data,
-            tiqqun = uiState.tiqqun,
         ),
-        display = parashaReaderDisplay(state, uiState.taamimTable, input.chrome.layout, scroll),
+        display = parashaReaderDisplay(state, uiState.taamimTable, input.chrome.layout, scroll, uiState.tiqqun),
         callbacks = ParashaReaderCallbacks(
             onShowPicker = onShowPicker,
             onOpenPerek = { scroll.openPerek(it, navigation.onOpenPerek) },

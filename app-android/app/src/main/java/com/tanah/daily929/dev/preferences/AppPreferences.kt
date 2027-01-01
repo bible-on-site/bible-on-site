@@ -226,6 +226,14 @@ class AppPreferences(
             notifyChanged()
         }
 
+    /** The lessons channel volume — normalized to the same persisted 0–1 channel range. */
+    var lessonsVolume: Double
+        get() = normalizeAudio(store.getDouble(KEY_LESSONS_VOLUME, 1.0), 1.0, RECITATION_VOLUME_RANGE)
+        set(value) {
+            store.putDouble(KEY_LESSONS_VOLUME, normalizeAudio(value, 1.0, RECITATION_VOLUME_RANGE))
+            notifyChanged()
+        }
+
     /** MAUI stores the pause as a double; the engine works in whole milliseconds. */
     override var recitationVersePauseMs: Int
         get() = normalizeVersePause(store.getDouble(KEY_RECITATION_VERSE_PAUSE_MS, ORIGINAL_PAUSES))
@@ -304,17 +312,14 @@ class AppPreferences(
         }
     }
 
-    /** Removes a listener registered with [addChangeListener]. */
-    fun removeChangeListener(listener: () -> Unit) {
-        changeListeners.remove(listener)
-    }
-
-    /** Listener registration for the single preferences-changed event shape. */
-    fun addChangeListener(listener: () -> Unit) {
+    /** Listener registration for the single preferences-changed event shape; the returned handle removes it. */
+    fun addChangeListener(listener: () -> Unit): () -> Unit {
         changeListeners.add(listener)
+        return { changeListeners.remove(listener) }
     }
 
-    internal fun notifyRemoteChanged() = notifyChanged()
+    /** Publishes a write that bypassed the typed accessors: cloud sync application or a direct store write. */
+    internal fun notifyExternalWrite() = notifyChanged()
 
     /** Raises the preferences-changed event every write funnels through. */
     private fun notifyChanged() {
@@ -373,6 +378,9 @@ class AppPreferences(
         /** Normative key for the recitation volume. */
         const val KEY_RECITATION_VOLUME = "recitationVolume"
 
+        /** Normative key for the lessons volume. */
+        const val KEY_LESSONS_VOLUME = "lessonsVolume"
+
         /** Normative key for the pause between pesukim. */
         const val KEY_RECITATION_VERSE_PAUSE_MS = "recitationVersePauseMs"
 
@@ -412,7 +420,7 @@ class AppPreferences(
         /** Default perek resolution — today's perek. */
         const val PEREK_TO_LOAD_DEFAULT = 0
 
-        /** The platform-default in-app back visibility — hidden on Android. */
+        /** The platform-default in-app back visibility — shown in the home-navigation chrome on Android. */
         const val IN_APP_BACK_DEFAULT = 0
 
         /** The explicit-show value of the in-app back tri-state. */

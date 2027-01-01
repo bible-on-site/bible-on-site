@@ -51,3 +51,14 @@ jobs:
       - name: Run unit tests, Android lint, and assemble the debug scaffold
         working-directory: app-android
         run: ./gradlew --no-daemon test lintDebug assembleDebug
+
+      # The production bundle is the artifact Play's technical quality gate
+      # scores: the verifier asserts the embedded r8.json and proguard.map
+      # metadata entries, the enabled R8 stages, and real obfuscation mappings
+      # — the same contract the MAUI packaging lanes enforce on their bundle.
+      - name: Bundle the production artifact
+        working-directory: app-android
+        run: ./gradlew --no-daemon bundleProduction
+
+      - name: Verify the production bundle R8 metadata
+        run: python3 app/devops/verify_android_dex_metadata.py --package app-android/app/build/outputs/bundle/production/app-production.aab

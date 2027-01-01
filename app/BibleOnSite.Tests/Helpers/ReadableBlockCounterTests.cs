@@ -68,12 +68,42 @@ public sealed class ReadableBlockCounterTests
         ReadableBlockCounter.Count("<style>t</style>א<script>s</script>").Should().Be(1);
         // '<scriptx' is not a script block — its text still counts.
         ReadableBlockCounter.Count("<scriptx>א</scriptx>").Should().Be(1);
-        // The shared scanners match the close by prefix ('</script' without
-        // the '>'), so whitespace or a stray suffix still ends the block.
-        ReadableBlockCounter.Count("א<script>x</script >").Should().Be(1);
-        ReadableBlockCounter.Count("א<script>x</scriptx>").Should().Be(1);
-        // Unterminated script removes to EOF.
+        // Hyphenated custom elements are ordinary tags, not raw-text script/style.
+        ReadableBlockCounter.Count("<style-note><p>א</p></style-note><p>ב</p>").Should().Be(2);
+        ReadableBlockCounter.Count("<script-note><p>א</p></script-note>").Should().Be(1);
+        // Uppercase and whitespace before '>' are valid closes; reading resumes.
+        ReadableBlockCounter.Count("<script>x</SCRIPT><p>א</p>").Should().Be(1);
+        ReadableBlockCounter.Count("<script>x</script ><p>א</p>").Should().Be(1);
+        // A letter suffix makes the close a raw-text lookalike, so nothing after
+        // it is visible when no valid close follows.
+        ReadableBlockCounter.Count("<script>x</scriptx><p>א</p>").Should().Be(0);
+        ReadableBlockCounter.Count("<script>x</scriptש><p>א</p>").Should().Be(0);
+        // Unterminated script/style raw text consumes through EOF, including a
+        // close-prefix fragment that itself reaches EOF without a closing '>'.
         ReadableBlockCounter.Count("א<script").Should().Be(1);
+        ReadableBlockCounter.Count("<script>hidden<p>א</p>").Should().Be(0);
+        ReadableBlockCounter.Count("<style>hidden<p>א</p>").Should().Be(0);
+        ReadableBlockCounter.Count("<script>x</script").Should().Be(0);
+    }
+
+    [Fact]
+    public void ScriptLookalikesInsideCommentsAndAttributes_DoNotHideVisibleText()
+    {
+        const string concrete = "<!-- <script>draft --><p>one</p><script>x</script><p>two</p>";
+        ReadableBlockCounter.Count(concrete).Should().Be(2);
+        ReadableBlockCounter.Count("<p title=\"<script>\">one</p><script>x</script><p>two</p>").Should().Be(2);
+        ReadableBlockCounter.Count("<p title='<style>'>one</p><style>x</style><p>two</p>").Should().Be(2);
+        // This case scans unquoted attribute text through its whitespace boundary,
+        // so the script-looking substring remains attribute text.
+        ReadableBlockCounter.Count("<p title=<script x>>one</p><script>x</script><p>two</p>").Should().Be(2);
+    }
+
+    [Fact]
+    public void ScriptCloseLookalikesInsideOpeningTagAttributes_DoNotLeakRawText()
+    {
+        ReadableBlockCounter.Count("<script type=\"</script>\"><p>א</p></script><p>ב</p>").Should().Be(1);
+        ReadableBlockCounter.Count("<style data-close='</style>'>hidden</style><p>א</p>").Should().Be(1);
+        ReadableBlockCounter.Count("<p>א</p><script type=\"unterminated>hidden</script><p>ב</p>").Should().Be(1);
     }
 
     [Fact]
@@ -102,6 +132,28 @@ public sealed class ReadableBlockCounterTests
         ReadableBlockCounter.Count("&#x110000;").Should().Be(1);
         // Far past int.MaxValue — overflow degrades to literal, never a throw.
         ReadableBlockCounter.Count("&#xFFFFFFFFF;").Should().Be(1);
+    }
+
+    [Fact]
+    public void SurrogateNumericEntities_BecomeReplacementIndependently()
+    {
+        ReadableBlockCounter.Count("&#xD800;").Should().Be(0);
+        ReadableBlockCounter.Count("&#xD800;&#xDC00;").Should().Be(0);
+        // A valid astral scalar remains word-bearing; it must not be confused
+        // with independently replaced surrogate-valued references.
+        ReadableBlockCounter.Count("&#x10000;").Should().Be(1);
+        ReadableBlockCounter.Count("<p>a&#xD800;&#xDC00;b</p>").Should().Be(1);
+    }
+
+    [Fact]
+    public void PinnedUnicode18_AstralLettersAndNumbersCountAsWordBearing()
+    {
+        ReadingMetricsUnicodeData.UnicodeVersion.Should().Be("18.0.0");
+        foreach (var codePoint in new[] { 0x0870, 0x1E2C0, 0x10D40, 0x16EBE })
+        {
+            var text = $"<p>{char.ConvertFromUtf32(codePoint)}</p>";
+            ReadableBlockCounter.Count(text).Should().Be(1, $"U+{codePoint:X} is a Unicode letter/number");
+        }
     }
 
     [Fact]
@@ -148,6 +200,7 @@ public sealed class ReadableBlockCounterTests
         // Niqqud/taamim carry no word char of their own.
         ReadableBlockCounter.Count("<p>ּ֑</p><p>א</p>").Should().Be(1);
     }
+
     [Fact]
     public void Count_ArticleFootnotesExcluded_OrdinaryListsRemain()
     {
@@ -160,5 +213,13 @@ public sealed class ReadableBlockCounterTests
     {
         const string html = "<p>א</p><ol class=\"footnotes\"><li id=\"fn:1\">ב <a class=\"footnote-backref\" href=\"#fnref:1\">↩</a></li></ol>";
         ReadableBlockCounter.Count(html).Should().Be(1);
+    }
+
+    [Fact]
+    public void QuotedGreaterThan_InsideCustomElementAttribute_DoesNotLeakIntoBlocks()
+    {
+        const string html = "<style-note title=\"Score > target\"></style-note><style>p { color: black }</style><p>Visible words</p>";
+        ReadableBlockCounter.Count(html).Should().Be(1);
+        ReadableBlockCounter.Count("<style-note title=\"Score > target\"></style-note>").Should().Be(0);
     }
 }

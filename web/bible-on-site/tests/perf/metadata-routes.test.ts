@@ -128,7 +128,7 @@ test.describe("Production metadata snapshots", () => {
 		);
 		expect(
 			paths.filter((path) => /^\/תיקון-קוראים(?:\/|$)/.test(path)),
-		).toHaveLength(55);
+		).toHaveLength(55 + 46);
 		expect(
 			paths.filter((path) => /^\/(?:מסורה|masora)(?:\/|$)/.test(path)),
 		).toEqual([]);

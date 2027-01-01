@@ -59,21 +59,25 @@ export function withApiRetries(operation, attempts = apiAttempts, delayMs = 1500
 }
 
 const exec = (endpoint, body) =>
-	JSON.parse(
-		execFileSync(
-			"gh",
-			["api", endpoint, ...(body ? ["--method", "POST", "--input", "-"] : [])],
-			{
-				input: body ? JSON.stringify(body) : undefined,
-				encoding: "utf8",
-				maxBuffer: 16 * 1024 * 1024,
-			},
-		),
+	execFileSync(
+		"gh",
+		["api", endpoint, ...(body ? ["--method", "POST", "--input", "-"] : [])],
+		{
+			input: body ? JSON.stringify(body) : undefined,
+			encoding: "utf8",
+			maxBuffer: 16 * 1024 * 1024,
+		},
 	);
 
 /**
  * GitHub REST call hardened for single-shot CI runners. `run` and `delayMs`
  * are injectable so tests can exercise the retry path without a network.
+ * Injected runners may answer with already-decoded objects; string output is
+ * decoded here, and the empty body of a mutation answer such as a workflow
+ * rerun's 201 decodes as null instead of misreading as a transport failure.
  */
 export const ghApi = (endpoint, body, run = exec, delayMs = 1500) =>
-	withApiRetries(() => run(endpoint, body), apiAttempts, delayMs);
+	withApiRetries(() => {
+		const output = run(endpoint, body);
+		return typeof output === "string" ? JSON.parse(output || "null") : output;
+	}, apiAttempts, delayMs);

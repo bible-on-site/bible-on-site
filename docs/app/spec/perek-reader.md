@@ -49,7 +49,7 @@ adapters), and the reading-measurement helpers
 
 The Kotlin reader uses the portable Android `FlipBook` pager from
 [doradsoft/flip-book](https://github.com/doradsoft/flip-book). Gradle resolves
-`io.github.doradsoft:flip-book:0.1.2` from Maven Central and checks its
+`io.github.doradsoft:flip-book:0.1.7` from Maven Central and checks its
 [signature](../android-dependency-verification.md). The [adaptive reading contract](adaptive-reading.md)
 defines the shared navigation and gesture rules.
 
@@ -302,6 +302,10 @@ preferences contract in [preferences-and-sync.md](preferences-and-sync.md).
   elokim-family substitution (ה→ק), hyphenation, `ה'`/`ד'` (yhwh only),
   custom text. Constraints: יהוה cannot render as-is; אל has no custom
   option.
+- A masked name keeps the vowels and taamim of every letter it keeps
+  (`אֱ-לֹהִ֑ים`, `אֵ֑-ל`, `לַה֑'`). `ה'`, `ד'` and custom text take only the taamim,
+  on their last letter. The website does this; the MAUI, Android and iOS apps
+  still drop both.
 - Masking is a display transform over the canonical text applied at render
   time; it composes with taamim variants through a shared text-display
   revision counter. It never affects search keys, recitation matching, or
@@ -541,6 +545,13 @@ The shared window/placement/focus contract is
   Left/Right arrows step one perek when no transient surface owns input —
   left means next and right means previous in Hebrew RTL reading flow.
   Focused controls keep their own caret/navigation/scrolling keys first.
+- **Unit actions and touch/pen**: the Windows toolbar carries explicit
+  previous/next chevrons (physical right for previous, physical left for
+  next) with `PageUp`/`PageDown` shortcut hints. A deliberate horizontal
+  touch or pen swipe on the reading surface follows the same Hebrew order;
+  vertical gestures scroll and mouse drags do not page. Keyboard activation
+  of a chevron returns focus to that persistent button when asynchronous
+  carousel navigation completes.
 - **Mouse wheel**: the wheel handler attaches to the reading surface, not
   the window. Ordinary vertical scrolling keeps priority. Only when the
   innermost vertical reading pane under the pointer is already at the

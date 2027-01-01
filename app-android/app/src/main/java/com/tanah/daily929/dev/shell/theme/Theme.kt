@@ -27,15 +27,16 @@ internal fun resolveColorScheme(
 }
 
 /**
- * The shell's Material 3 theme. Android 12+ uses the system dynamic palette;
- * older devices fall back to the brand schemes, with both schemes carrying
- * explicit light and dark mappings. The shell's Hebrew surfaces stay RTL in
- * every locale exactly like the programmatic contract they replace.
+ * The shell's Material 3 theme. The migrated app keeps the MAUI brand palette
+ * rather than wallpaper-derived dynamic color, because the specified chrome,
+ * tiles, and picker selection colors are brand identity rather than system
+ * personalization. The shell's Hebrew surfaces stay RTL in every locale exactly
+ * like the programmatic contract they replace.
  */
 @Composable
 internal fun BibleOnSiteTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current

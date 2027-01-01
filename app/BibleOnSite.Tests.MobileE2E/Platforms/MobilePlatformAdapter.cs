@@ -100,6 +100,98 @@ public abstract class MobilePlatformAdapter
     public virtual void DismissSearchSheet(AppiumDriver driver) => GoBack(driver);
 
     /// <summary>
+    /// The accessibility marker only the home screen carries — the tile the
+    /// startup flow taps into the daily reader.
+    /// </summary>
+    protected const string HomeTileAutomationId = "HomeDailyPerek";
+
+    /// <summary>
+    /// One back press without the correctness protocol <see cref="GoBack"/> pays
+    /// for: the reset loop's terminal home check is itself the verification, so
+    /// a press the transition consumed just costs one more iteration. Each slow
+    /// negative home lookup doubles as the settle window, so a second press
+    /// only ever fires into a finished pop.
+    /// </summary>
+    protected abstract void PressBackOnce(AppiumDriver driver);
+
+    /// <summary>
+    /// Cheap alternative to a process restart when the scenario's environment
+    /// already matches the running process (#4557): navigate back to the home
+    /// screen within the budget. Home is the Shell root, so reaching it proves
+    /// the navigation stack popped; persistent state (preferences, reading
+    /// positions) survives either restart path, and per-scenario coverage
+    /// attribution rides its own channel independently of the process. Returns
+    /// false when the loop cannot confirm home — the caller falls back to the
+    /// hard restart, so a wrong guess costs the attempts plus the restart the
+    /// scenario would have paid anyway.
+    /// </summary>
+    public virtual bool TryResetToHome(AppiumDriver driver, TimeSpan budget)
+    {
+        var deadline = DateTime.UtcNow + budget;
+        // Most scenarios end one or two pages deep (the startup reader is the
+        // first push off home); deeper states fall back rather than paying
+        // presses that approach the restart they try to avoid.
+        const int maxPresses = 2;
+        for (var presses = 0; presses <= maxPresses; presses++)
+        {
+            if (IsHomeVisible(driver))
+            {
+                return TryScrollHomeTileIntoView(driver, deadline);
+            }
+            if (presses == maxPresses || DateTime.UtcNow >= deadline)
+            {
+                return false;
+            }
+            PressBackOnce(driver);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Navigating home restores the page but not its scroll offset: a scenario
+    /// that ended scrolled down leaves the daily tile above the viewport
+    /// (negative y), where tree presence passes while the startup tap target
+    /// never becomes hittable. The fresh-launch home a process restart would
+    /// have produced always opens at its top, so the soft reset scrolls the
+    /// tile back inside the same budget. A surface that will not move fails
+    /// the reset into the proven hard restart rather than handing startup a
+    /// home it cannot use.
+    /// </summary>
+    private bool TryScrollHomeTileIntoView(AppiumDriver driver, DateTime deadline)
+    {
+        const int maxScrolls = 4;
+        var scrolls = 0;
+        while (true)
+        {
+            var tile = driver.FindElements(AutomationId(HomeTileAutomationId)).FirstOrDefault();
+            if (tile is null)
+            {
+                return false;
+            }
+            if (ReadFrame(tile).Location.Y >= 0)
+            {
+                return true;
+            }
+            if (scrolls == maxScrolls || DateTime.UtcNow >= deadline)
+            {
+                return false;
+            }
+            ScrollPageUp(driver);
+            scrolls++;
+        }
+    }
+
+    /// <summary>
+    /// Whether the home screen's daily tile is present in the tree. Presence
+    /// answers the navigation question only — whether the stack popped home —
+    /// while <see cref="TryScrollHomeTileIntoView"/> answers the usability one
+    /// the scroll offset decides. Skipping the per-element displayed read
+    /// halves the loop's round trips.
+    /// </summary>
+    protected virtual bool IsHomeVisible(AppiumDriver driver) =>
+        driver.FindElements(AutomationId(HomeTileAutomationId)).Count != 0;
+
+    /// <summary>
     /// Scrolls the page's scrollable surface one viewport down so a deeper
     /// section (e.g. הסתר שם השם under תצוגה preferences) enters view. Prefers
     /// the driver's own scroll command — a pointer drag that starts on a
@@ -493,6 +585,12 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
         }
     }
 
+    // The reset loop's home check runs between presses, and its slow full-tree
+    // negative lookup outlasts the shell's consume window — the quiet-tree
+    // protocol only matters when a single press must be attributed, not when
+    // the loop itself is the verification.
+    protected override void PressBackOnce(AppiumDriver driver) => driver.Navigate().Back();
+
     /// <summary>
     /// The tree once it has stayed unchanged for <see cref="BackQuietWindow"/>,
     /// bounded by the shell's own 2s consume bound (NavigationSettleWatch):
@@ -861,22 +959,7 @@ public sealed class IosPlatformAdapter : MobilePlatformAdapter
         {
             try
             {
-                // The shared capsule back is the app's visible back control on the
-                // custom top-bar pages (preferences, readers) — all outside UIKit's
-                // navigation bar (#2467).
-                var button = driver.FindElements(AutomationId("TopBarBackButton"))
-                    .FirstOrDefault(element => element.Displayed && CanTap(element))
-                    ?? driver.FindElements(By.XPath("//XCUIElementTypeNavigationBar/XCUIElementTypeButton[1]"))
-                        .FirstOrDefault(element => element.Displayed && CanTap(element));
-                if (button != null)
-                {
-                    Tap(driver, button);
-                }
-                else
-                {
-                    // Reader jumps keep the hamburger. Use iOS's standard RTL edge-back gesture.
-                    driver.PerformActions([CreateEdgeSwipeSequence(DriverTelemetry.WindowSize(driver))]);
-                }
+                PressBackOnce(driver);
             }
             catch (StaleElementReferenceException)
             {
@@ -887,6 +970,26 @@ public sealed class IosPlatformAdapter : MobilePlatformAdapter
             {
                 return;
             }
+        }
+    }
+
+    protected override void PressBackOnce(AppiumDriver driver)
+    {
+        // The shared capsule back is the app's visible back control on the
+        // custom top-bar pages (preferences, readers) — all outside UIKit's
+        // navigation bar (#2467).
+        var button = driver.FindElements(AutomationId("TopBarBackButton"))
+            .FirstOrDefault(element => element.Displayed && CanTap(element))
+            ?? driver.FindElements(By.XPath("//XCUIElementTypeNavigationBar/XCUIElementTypeButton[1]"))
+                .FirstOrDefault(element => element.Displayed && CanTap(element));
+        if (button != null)
+        {
+            Tap(driver, button);
+        }
+        else
+        {
+            // Reader jumps keep the hamburger. Use iOS's standard RTL edge-back gesture.
+            driver.PerformActions([CreateEdgeSwipeSequence(DriverTelemetry.WindowSize(driver))]);
         }
     }
     private static bool PageChanged(AppiumDriver driver, string before) =>

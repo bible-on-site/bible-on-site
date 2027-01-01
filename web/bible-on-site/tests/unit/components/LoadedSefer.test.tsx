@@ -102,12 +102,15 @@ it.each([new Error("network"), new BookRequestError(503)])(
 			expect(
 				screen.getByRole("link", { name: "רענן את הדף" }),
 			).toHaveAttribute("href", "/929/693/2215?book=");
-			expect(
-				screen.getByRole("link", { name: "חזרה לתצוגת הפרק" }),
-			).toHaveAttribute("href", "/929/693/2215");
+			const escapeLink = screen.getByRole("link", { name: "חזרה לתצוגת הפרק" });
+			expect(escapeLink).toHaveAttribute("href", "/929/693/2215");
+			// Run the preference handler without asking jsdom to navigate.
+			escapeLink.addEventListener("click", (event) => event.preventDefault(), {
+				once: true,
+			});
 			// The escape also clears the stored book preference — otherwise the
 			// flat page's composite would restore ?book and reopen the failure.
-			fireEvent.click(screen.getByRole("link", { name: "חזרה לתצוגת הפרק" }));
+			fireEvent.click(escapeLink);
 			expect(localStorage.getItem("perekViewMode")).toBe("seo");
 			// A manual retry issues exactly one new request per click.
 			mockLoad.mockResolvedValueOnce(seferFixture(perek(693)));

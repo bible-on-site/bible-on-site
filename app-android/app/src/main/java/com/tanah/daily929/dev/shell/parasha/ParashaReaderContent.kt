@@ -60,21 +60,28 @@ internal class ParashaReaderData(
     val aliyahCustom: String,
     val haftaraCustom: String,
     val playback: ParashaPlaybackData,
-    val tiqqun: TiqqunState,
 )
 
 internal class ParashaLayout(val capsuleVisible: Boolean, windowMetrics: ShellWindowMetrics) {
     val maxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics)
 }
 
+internal class ParashaReaderInteraction(
+    val modes: ParashaReadingModes,
+    val selection: ParashaSelection,
+    val tiqqun: TiqqunState,
+)
+
 internal class ParashaDisplay(
     val perekCatalog: PerekCatalog?,
     val preferences: AppPreferences?,
     val inputs: PasukDisplayInputs,
     val layout: ParashaLayout,
-    val modes: ParashaReadingModes,
-    val selection: ParashaSelection,
-)
+    val interaction: ParashaReaderInteraction,
+) {
+    val modes get() = interaction.modes
+    val selection get() = interaction.selection
+}
 
 internal class ParashaRowText(display: ParashaDisplay) {
     val inputs = display.inputs
@@ -140,7 +147,7 @@ internal fun ParashaReaderContent(
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         if (display.modes.scrollEnabled) {
-            TiqqunReader(unit.unitId, data.tiqqun, rememberTiqqunInk(unit, data, display), Modifier.weight(1f))
+            TiqqunReader(unit.unitId, display.interaction.tiqqun, rememberTiqqunInk(unit, data, display), Modifier.weight(1f))
         } else {
             ParashaReaderBody(
                 rows = rows.takeUnless { data.rowsLoading },
@@ -154,15 +161,6 @@ internal fun ParashaReaderContent(
     }
 }
 
-
-@Composable
-private fun rememberTiqqunInk(unit: ParashaUnit, data: ParashaReaderData, display: ParashaDisplay): TiqqunInk =
-    remember(unit, data.aliyahCustom, display.inputs, display.perekCatalog) {
-        val notes = TiqqunMarginNotes(unit.aliyahLayers, data.aliyahCustom) { perekId ->
-            display.perekCatalog?.getPerek(perekId)?.perekNumber
-        }
-        TiqqunInk(display.inputs, notes)
-    }
 
 @Composable
 private fun rememberParashaTitleActions(
@@ -196,7 +194,10 @@ private fun ParashaReaderBody(
     } else {
         LazyColumn(
             state = listState,
-            modifier = modifier.fillMaxWidth().divisionReaderSwipe(callbacks.unitActions),
+            modifier = modifier
+                .fillMaxWidth()
+                .automationResourceId("ParashaReaderRowsList")
+                .divisionReaderSwipe(callbacks.unitActions),
             contentPadding = PaddingValues(
                 horizontal = CONTENT_PADDING_DP.dp,
                 vertical = 12.dp,
@@ -386,7 +387,7 @@ private const val COPY_PREV_PARASHA = "הקודמת"
 private const val COPY_NEXT_PARASHA = "הבאה"
 private const val COPY_ALIYAH_ROW_LABEL = "עליות"
 private const val COPY_HAFTARA_ROW_LABEL = "הפטרה"
-private const val CAPSULE_CLEARANCE_DP = 68
+private const val CAPSULE_CLEARANCE_DP = 84
 private const val HEADER_PADDING_DP = 12
 private const val CONTENT_PADDING_DP = 16
 private const val BASE_PASUK_SP = 20.0

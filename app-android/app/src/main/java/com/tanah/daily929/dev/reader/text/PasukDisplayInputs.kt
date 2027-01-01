@@ -8,7 +8,7 @@ package com.tanah.daily929.dev.reader.text
  * display pipeline; bundling them keeps every signature honest and makes
  * the re-render input explicit.
  */
-class PasukDisplayInputs(
+data class PasukDisplayInputs(
     /** The divine-name masking snapshot. */
     val masking: DivineNameMaskingOptions,
 

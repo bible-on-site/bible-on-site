@@ -97,6 +97,25 @@ jobs:
       # that obfuscated builds still launch (#2708, #2373).
       MAUI_WORKLOAD_SET_ANDROID: "11.0.100.1"
     steps:
+      # Spotlight on an ephemeral CI runner is pure waste: nothing here is
+      # ever searched, yet mds/mds_stores measured ~220-250 core-seconds of a
+      # zero-idle 3-core host per iOS suite. Disabling indexing alone leaves
+      # the image-shipped store available for maintenance, and / is only the
+      # system half of the firmlink pair. Erase both stores before disabling
+      # indexing; erase must run while indexing is still on because mdutil
+      # refuses -E on a disabled volume.
+      - name: Erase Spotlight stores and disable indexing
+        if: runner.os == 'macOS'
+        run: |
+          sudo -n mdutil -E /
+          sudo -n mdutil -i off /
+          if [ -d /System/Volumes/Data ]; then
+            sudo -n mdutil -E /System/Volumes/Data
+            sudo -n mdutil -i off /System/Volumes/Data
+            mdutil -s /System/Volumes/Data
+          fi
+          mdutil -s /
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -315,12 +334,17 @@ jobs:
           if [ "${{ inputs.force_full_suite }}" == "true" ]; then
             FORCE_ARGS=(--force-full)
           fi
+          # A pull request diffs only its own change; see app-mobile-e2e.yml.
+          COMPARE_BASE_ARGS=()
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            COMPARE_BASE_ARGS=(--compare-base "${{ github.event.pull_request.base.sha }}")
+          fi
           node devops/github/ci/e2e-impact/e2e-impact.ts select \
             --suite app/mobile-e2e \
             --platform "${{ inputs.platform_id }}" \
             --tested-sha "${{ github.sha }}" \
             --out "$MOBILE_E2E_ARTIFACTS/selection-manifest.json" \
-            --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}"
+            --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}" "${COMPARE_BASE_ARGS[@]}"
 
       # The smoke leg builds the app too: devops/node_modules carries the tsx
       # the csproj's perushim decompress target runs. Its own scripts are
@@ -655,8 +679,13 @@ jobs:
             ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
             test -s "$ubuntu_sources"
             apt_options=(-o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0)
-            sudo apt-get "${apt_options[@]}" update
-            sudo apt-get "${apt_options[@]}" install --no-install-recommends -y libpulse0
+            attempt=1
+            while ! { sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update &&
+              sudo apt-get "${apt_options[@]}" install --no-install-recommends -y libpulse0; }; do
+              if [ "$attempt" -eq 3 ]; then exit 1; fi
+              sleep "$((attempt * 5))"
+              attempt=$((attempt + 1))
+            done
           fi
           sudo chmod 666 /dev/kvm
 

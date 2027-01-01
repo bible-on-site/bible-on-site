@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -46,6 +47,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.tanah.daily929.dev.analytics.AnalyticsScreens
+import com.tanah.daily929.dev.analytics.AnalyticsVisit
 import com.tanah.daily929.dev.content.BundledContentDatabase
 import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
 import com.tanah.daily929.dev.content.SqliteAccessException
@@ -114,12 +117,23 @@ internal fun MasoraReaderScreen(
     val catalog by produceState<MasoraCatalog?>(null, database) {
         value = database.read { MasoraUnitLoader.load(it) } ?: MasoraCatalog()
     }
+    val emptyCatalogVisit = remember { AnalyticsVisit<Int>() }
+    DisposableEffect(emptyCatalogVisit) {
+        emptyCatalogVisit.begin()
+        onDispose { emptyCatalogVisit.end() }
+    }
+    val loadedCatalog = catalog
+    LaunchedEffect(emptyCatalogVisit, loadedCatalog) {
+        if (loadedCatalog?.units?.isEmpty() == true) {
+            emptyCatalogVisit.report(0) { AnalyticsScreens.forPage("MasoraPage") }
+        }
+    }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Box(
             modifier = Modifier.fillMaxSize()
                 .automationResourceId("MasoraReaderSurface")
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = if (capsuleVisible) 64.dp else 16.dp),
+                .padding(top = if (capsuleVisible) 72.dp else 16.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
             val loaded = catalog
@@ -143,6 +157,16 @@ private fun MasoraReaderContent(
     var unitId by rememberSaveable { mutableIntStateOf(initialUnit.unitId) }
     var pickerVisible by rememberSaveable { mutableStateOf(false) }
     val unit = catalog.unitById[unitId] ?: initialUnit
+    val analyticsVisit = remember { AnalyticsVisit<Int>() }
+    DisposableEffect(analyticsVisit) {
+        analyticsVisit.begin()
+        onDispose { analyticsVisit.end() }
+    }
+    LaunchedEffect(analyticsVisit, unit.unitId) {
+        analyticsVisit.report(unit.unitId) {
+            AnalyticsScreens.forMasora(unit.unitId, unit.heading)
+        }
+    }
     val actions = DivisionReaderActions(
         previous = catalog.previousUnit(unit.unitId)?.let { previous -> { unitId = previous.unitId } },
         next = catalog.nextUnit(unit.unitId)?.let { next -> { unitId = next.unitId } },
@@ -205,9 +229,10 @@ private fun MasoraUnitReading(
     val preferences = dependencies.preferences
     val recitationEnvironment = dependencies.recitationEnvironment
     val preferenceVersion = dependencies.preferenceVersion
+    val assets = LocalContext.current.assets
     val reading by produceState<MasoraUnitPayload?>(null, database, unit) {
         value = database.read { db ->
-            MasoraUnitText.buildPayload(unit) { PesukimLoader.load(db, it) }
+            MasoraUnitText.buildPayload(unit) { PesukimLoader.load(db, it, assets) }
         } ?: MasoraUnitPayload(emptyList(), emptyMap())
     }
     val playbackKey = MasoraRecitation.playbackKey(unit)
@@ -265,7 +290,7 @@ private fun MasoraRows(
 ) {
     var focusedRow by remember(rows) { mutableIntStateOf(-1) }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().automationResourceId("MasoraRowsList"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(rows) { index, row ->

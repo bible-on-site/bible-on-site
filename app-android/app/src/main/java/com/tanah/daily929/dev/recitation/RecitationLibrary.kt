@@ -71,6 +71,9 @@ class RecitationLibrary(
             else -> RecitationInstallState.PARTIAL
         }
 
+    /** Catalogued sefer packs in catalog order. */
+    val books: List<RecitationBookPack> get() = catalog?.books.orEmpty()
+
     /** The catalogued track of [perekId]. */
     fun track(perekId: Int): RecitationTrack? = catalog?.content?.tracks?.firstOrNull { it.perekId == perekId }
 
@@ -113,20 +116,45 @@ class RecitationLibrary(
      */
     @Synchronized
     fun download(perekId: Int, cancelled: () -> Boolean = { false }) {
-        val loaded = checkNotNull(catalog) { "No recitation catalog." }
-        val book = checkNotNull(loaded.books.firstOrNull { perekId in it.perekIds }) { "No pack for perek $perekId." }
-        extract(loaded, book, cancelled)
+        val loaded = requireCatalog()
+        PackExtraction(loaded, loaded.requireBookForPerek(perekId), cancelled).run()
+    }
+
+
+    /** Extracts one sefer pack by id, reporting completed and total recording counts. */
+    @Synchronized
+    fun downloadBook(
+        seferId: Int,
+        cancelled: () -> Boolean = { false },
+        progress: (Int, Int) -> Unit = { _, _ -> },
+    ) {
+        val loaded = requireCatalog()
+        PackExtraction(loaded, loaded.requireBookForSefer(seferId), cancelled, progress).run()
     }
 
     /** Extracts every sefer pack, reporting completed and total counts. */
     @Synchronized
     fun downloadAll(cancelled: () -> Boolean, progress: (Int, Int) -> Unit) {
-        val loaded = checkNotNull(catalog) { "No recitation catalog." }
+        val loaded = requireCatalog()
         loaded.books.forEachIndexed { index, book ->
             progress(index, loaded.books.size)
-            extract(loaded, book, cancelled)
+            PackExtraction(loaded, book, cancelled).run()
         }
         progress(loaded.books.size, loaded.books.size)
+    }
+
+
+    /** Deletes the installed audio carried by one sefer pack. */
+    @Synchronized
+    fun removeBook(seferId: Int) {
+        val loaded = requireCatalog()
+        val book = loaded.requireBookForSefer(seferId)
+        val fileNames = loaded.content.tracks
+            .filter { it.perekId in book.perekIds }
+            .flatMap { listOf(it.playbackFileName, it.audioSha256 + ".mp3") }
+            .toSet()
+        fileNames.forEach { File(directory, it).delete() }
+        installed -= fileNames
     }
 
     /** Deletes all installed audio. */
@@ -136,63 +164,79 @@ class RecitationLibrary(
         installed = emptySet()
     }
 
-    private fun extract(loaded: RecitationCatalog, book: RecitationBookPack, cancelled: () -> Boolean) {
-        val wanted = loaded.content.tracks
-            .filter { it.perekId in book.perekIds && it.playbackFileName !in installed }
-            .associateBy { it.playbackFileName }
-            .toMutableMap()
-        if (wanted.isNotEmpty()) {
-            archiveValidator.validate(loaded, book, cancelled)
-            check(directory.isDirectory || directory.mkdirs()) { "Cannot create the recitation directory." }
-            ZipInputStream(archiveValidator.open(book)).use { zip ->
-                while (true) {
-                    checkCancelled(cancelled)
-                    val entry = zip.nextEntry ?: break
-                    wanted.remove(entry.name)?.let { install(zip, it, cancelled) }
-                }
-            }
-            check(wanted.isEmpty()) { "Corrupt recitation pack ${book.fileName}." }
-        }
-        sweepSupersededSources(loaded, book)
-    }
+    private fun requireCatalog(): RecitationCatalog = checkNotNull(catalog) { "No recitation catalog." }
 
-    /** Deletes archival MP3s only after their catalogued playback replacements are verified. */
-    private fun sweepSupersededSources(loaded: RecitationCatalog, book: RecitationBookPack) {
-        val playbackNames = loaded.content.tracks.mapTo(mutableSetOf()) { it.playbackFileName }
-        loaded.content.tracks
-            .filter { it.perekId in book.perekIds && it.playback != null }
-            .forEach { track ->
-                val sourceName = track.audioSha256 + ".mp3"
-                if (sourceName !in playbackNames) {
-                    File(directory, sourceName).delete()
+    /** One validated sefer-pack extraction pass into the library directory. */
+    private inner class PackExtraction(
+        private val loaded: RecitationCatalog,
+        private val book: RecitationBookPack,
+        private val cancelled: () -> Boolean,
+        private val progress: (Int, Int) -> Unit = { _, _ -> },
+    ) {
+        /** Validates the archive, then atomically installs every missing catalogued recording. */
+        fun run() {
+            val wanted = loaded.content.tracks
+                .filter { it.perekId in book.perekIds && it.playbackFileName !in installed }
+                .associateBy { it.playbackFileName }
+                .toMutableMap()
+            if (wanted.isNotEmpty()) {
+                val total = wanted.size
+                progress(0, total)
+                archiveValidator.validate(loaded, book, cancelled)
+                check(directory.isDirectory || directory.mkdirs()) { "Cannot create the recitation directory." }
+                ZipInputStream(archiveValidator.open(book)).use { zip ->
+                    while (true) {
+                        checkCancelled(cancelled)
+                        val entry = zip.nextEntry ?: break
+                        wanted.remove(entry.name)?.let {
+                            install(zip, it)
+                            progress(total - wanted.size, total)
+                        }
+                    }
                 }
+                check(wanted.isEmpty()) { "Corrupt recitation pack ${book.fileName}." }
             }
-    }
-
-    private fun install(input: InputStream, track: RecitationTrack, cancelled: () -> Boolean) {
-        val target = audioFile(track)
-        val temporary = File(directory, target.name + LegacyDownloadedContentReferences.DOWNLOAD_FRAGMENT_SUFFIX)
-        val digest = MessageDigest.getInstance(DIGEST_ALGORITHM)
-        try {
-            temporary.outputStream().use { output ->
-                val buffer = ByteArray(BUFFER_BYTES)
-                while (true) {
-                    checkCancelled(cancelled)
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    digest.update(buffer, 0, read)
-                    output.write(buffer, 0, read)
-                }
-                output.fd.sync()
-            }
-            if (digest.digest().toHex() != track.playbackSha256) {
-                throw IOException("Corrupt recitation recording ${target.name}.")
-            }
-            atomicRename.rename(temporary, target)
-        } finally {
-            temporary.delete()
+            sweepSupersededSources()
         }
-        installed = installed + target.name
+
+        /** Deletes archival MP3s only after their catalogued playback replacements are verified. */
+        private fun sweepSupersededSources() {
+            val playbackNames = loaded.content.tracks.mapTo(mutableSetOf()) { it.playbackFileName }
+            loaded.content.tracks
+                .filter { it.perekId in book.perekIds && it.playback != null }
+                .forEach { track ->
+                    val sourceName = track.audioSha256 + ".mp3"
+                    if (sourceName !in playbackNames) {
+                        File(directory, sourceName).delete()
+                    }
+                }
+        }
+
+        private fun install(input: InputStream, track: RecitationTrack) {
+            val target = audioFile(track)
+            val temporary = File(directory, target.name + LegacyDownloadedContentReferences.DOWNLOAD_FRAGMENT_SUFFIX)
+            val digest = MessageDigest.getInstance(DIGEST_ALGORITHM)
+            try {
+                temporary.outputStream().use { output ->
+                    val buffer = ByteArray(BUFFER_BYTES)
+                    while (true) {
+                        checkCancelled(cancelled)
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        digest.update(buffer, 0, read)
+                        output.write(buffer, 0, read)
+                    }
+                    output.fd.sync()
+                }
+                if (digest.digest().toHex() != track.playbackSha256) {
+                    throw IOException("Corrupt recitation recording ${target.name}.")
+                }
+                atomicRename.rename(temporary, target)
+            } finally {
+                temporary.delete()
+            }
+            installed = installed + target.name
+        }
     }
 }
 

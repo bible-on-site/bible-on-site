@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	captureFileName,
+	classifyInterference,
+	parseArgs,
+	planSurfaces,
+	SURFACE_PLAN,
+} from "./evidence-capture.mjs";
+
+const mainSourcesRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "app", "src", "main");
+
+test("parseArgs requires apk and out", () => {
+	assert.throws(() => parseArgs([]), /--apk is required/);
+	assert.throws(() => parseArgs(["--apk", "a.apk"]), /--out is required/);
+	const args = parseArgs(["--apk", "a.apk", "--out", "dir"]);
+	assert.equal(args.apk, "a.apk");
+	assert.equal(args.out, "dir");
+	assert.equal(args.tag, "capture");
+	assert.equal(args.serial, "emulator-5558");
+});
+
+test("parseArgs rejects unknown flags and missing values", () => {
+	assert.throws(() => parseArgs(["--apk", "a.apk", "--out", "dir", "--bogus", "x"]), /unknown flag/);
+	assert.throws(() => parseArgs(["--apk"]), /requires a value/);
+});
+
+test("parseArgs rejects filename-unsafe tags", () => {
+	assert.throws(() => parseArgs(["--apk", "a", "--out", "b", "--tag", "../evil"]), /filename-safe/);
+	assert.equal(parseArgs(["--apk", "a", "--out", "b", "--tag", "before-2"]).tag, "before-2");
+});
+
+test("parseArgs splits the surface selection", () => {
+	const args = parseArgs(["--apk", "a", "--out", "b", "--surfaces", "home, picker"]);
+	assert.deepEqual(args.surfaces, ["home", "picker"]);
+});
+
+test("planSurfaces defaults to the full ordered plan", () => {
+	assert.deepEqual(planSurfaces(undefined), [...SURFACE_PLAN]);
+	assert.equal(planSurfaces(undefined).length, 7);
+});
+
+test("planSurfaces preserves the requested order and validates names", () => {
+	const plan = planSurfaces(["picker", "home"]);
+	assert.deepEqual(plan.map((surface) => surface.name), ["picker", "home"]);
+	assert.throws(() => planSurfaces(["launcher"]), /unknown surface launcher/);
+});
+
+test("captureFileName numbers frames in plan order", () => {
+	assert.equal(captureFileName("after", "home"), "after-01-home.png");
+	assert.equal(captureFileName("before", "picker"), "before-07-picker.png");
+	assert.equal(captureFileName("after", "settings-perek"), "after-03-settings-perek.png");
+});
+
+test("every plan surface declares a marker and bounded scrolls", () => {
+	for (const surface of SURFACE_PLAN) {
+		assert.ok(surface.name.length > 0);
+		assert.ok(surface.marker.length > 0, `${surface.name} has no marker`);
+		for (const step of surface.steps) {
+			assert.ok(step.target.length > 0);
+			assert.ok(step.scrolls <= 5, `${surface.name}/${step.target} scrolls unbounded`);
+		}
+	}
+});
+
+test("no surface marker is one of its own navigation targets", () => {
+	// Tapping a row navigates away, so waiting for the tapped id afterwards can
+	// never succeed — the marker must identify the destination screen.
+	for (const surface of SURFACE_PLAN) {
+		for (const step of surface.steps) {
+			assert.notEqual(surface.marker, step.target, `${surface.name} waits for the row it taps away from`);
+		}
+	}
+});
+
+test("every plan automation id exists in the app main sources", () => {
+	const kotlinFiles = [];
+	(function walk(directory) {
+		for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+			const full = path.join(directory, entry.name);
+			if (entry.isDirectory()) walk(full);
+			else if (entry.name.endsWith(".kt")) kotlinFiles.push(full);
+		}
+	})(mainSourcesRoot);
+	assert.ok(kotlinFiles.length > 50, "source scan sanity — expected many app kotlin files");
+	const corpus = kotlinFiles.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+	for (const surface of SURFACE_PLAN) {
+		const ids = [surface.marker, ...surface.steps.map((step) => step.target)];
+		for (const id of ids) {
+			assert.ok(corpus.includes(`"${id}"`), `${surface.name} references automation id ${id} which does not exist in app main sources`);
+		}
+	}
+});
+
+test("classifyInterference explains a vanished package as device sharing", () => {
+	const message = classifyInterference({ packagePresent: false, activityResolves: false });
+	assert.match(message, /interference/);
+	assert.match(message, /another actor is sharing this device/);
+});
+
+test("classifyInterference flags a partial install state", () => {
+	const message = classifyInterference({ packagePresent: true, activityResolves: false });
+	assert.match(message, /launcher activity no longer resolves/);
+});
+
+test("classifyInterference passes a healthy package", () => {
+	assert.equal(classifyInterference({ packagePresent: true, activityResolves: true }), null);
+});

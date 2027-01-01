@@ -6,6 +6,7 @@ import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.composition.ReaderGraphQLServiceFactory
 import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
 import com.tanah.daily929.dev.content.AndroidAtomicFileRename
+import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.content.AndroidSqliteDatabase
 import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
@@ -79,6 +80,7 @@ internal object AndroidDebugContractShellFactory {
             reportFile = LegacyMigrationProbe.reportFile(applicationContext.filesDir),
             applicationId = BuildConfig.APPLICATION_ID,
             atomicRename = AndroidAtomicFileRename,
+            liveStore = AndroidPreferenceKeyValueStore(applicationContext),
         ),
         contentReferencesProbe = ContentReferencesProbe(
             filesDirectory = applicationContext.filesDir,

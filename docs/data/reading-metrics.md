@@ -16,8 +16,9 @@ content at request time.
   estimate. It remains distinct from unknown `NULL` metadata and must not
   be rounded into a fabricated one-minute estimate.
 - The TypeScript counter (`web/shared/reading-metrics/`) and its Rust port
-  (`data/reading-metrics`) feed admin writes, imports/packs, and the
-  backfill, so stored values share one definition.
+  (`web/shared/reading-metrics-rs/`) feed admin writes, GraphQL revision
+  applies, imports/packs, and the backfill, so stored values share one
+  definition.
 
 ### Counted content scope
 
@@ -41,12 +42,17 @@ HTML is converted to a counting view without modifying the stored authored
 text: script/style blocks vanish, markup and attributes drop, structural
 block closes plus `br`/`hr` form the ordered `*_metric_block` boundaries,
 and entities decode only after markup stripping so an encoded tag cannot
-become markup. The decoded non-breaking space is whitespace, not a joiner.
+become markup. Script/style raw text has no recovery boundary: when no valid
+close tag exists, it consumes the remainder of the fragment through EOF.
+Numeric character references decode one reference at a time; every
+surrogate-valued reference independently becomes U+FFFD and adjacent
+surrogate references never combine into an astral scalar. The decoded
+non-breaking space is whitespace, not a joiner.
 
 Plain-text tokenization then applies these rules:
 
-- NFD decomposition drops every combining mark (`\p{M}`), so niqqud and
-  taamim never become words and never split one.
+- Canonical decomposition drops every combining mark (Unicode `M*`), so
+  niqqud and taamim never become words and never split one.
 - ASCII/typographic quotes and Hebrew geresh/gershayim drop inside a token,
   so abbreviations such as תנ"ך and שליט"א remain single words.
 - Biblical maqaf (`־`) and the ASCII hyphen join the words around them:
@@ -56,9 +62,24 @@ Plain-text tokenization then applies these rules:
 - Joiners at token edges and a run containing only joiners do not count as
   words.
 
-`calc_version` pins the counting algorithm version. Version **2** is the
-current article policy: canonical/legacy footnote and endnote apparatus
-(for example `ol.footnotes`, `role="doc-endnotes"`, or a `section`
+Unicode classification and canonical decomposition are pinned to **Unicode
+18.0.0** for persisted metrics. TypeScript uses the generated tables in
+`web/shared/reading-metrics/unicode-data.ts`; Rust uses exact
+`unicode-normalization 0.1.26` and `unicode-properties 0.1.5` pins carrying
+the same Unicode data. Host JavaScript `\p{...}`/`normalize()` tables, ICU,
+and .NET category tables are deliberately outside the stored-metric contract,
+so a runtime upgrade cannot change already-defined counting semantics. The
+native app's `ReadableBlockCounter` does not tokenize or persist words, but it
+uses the same generated Unicode letter/number ranges when deciding whether a
+readable HTML segment carries a stored progress block.
+`devops/generate-reading-metrics-unicode-data.mjs` regenerates and checks the
+TypeScript/C# tables.
+
+`calc_version` pins the counting algorithm version. Corrections made before
+the first production backfill remain part of that pre-rollout version; once a
+version has operational rows, later semantic changes require the next version.
+Version **2** is the current article policy: canonical/legacy footnote and
+endnote apparatus (for example `ol.footnotes`, `role="doc-endnotes"`, or a `section`
 labelled `הערות שוליים`) is reference material rather than main prose, so
 article words and progress blocks stop at that boundary; ordinary headings,
 lists and non-reference superscripts remain counted. `source_hash` (SHA-256
@@ -114,18 +135,23 @@ write outage.
 
 ## Writers
 
-- **Admin write path** (`web/admin/src/server/reading-metrics.ts`):
-  article create/update and Tanahpedia entry create/revision-apply/
-  restore recompute metrics inside the same transaction — the content
-  change and its metric commit atomically. The metric upsert doubles as
-  the schema probe: its missing-schema failure degrades on pre-upgrade
-  databases, before anything was written. Once it succeeds the schema is
-  present, so any later failure — including a missing block table from a
-  partial migration — aborts the write instead of committing a metric
-  without its positional blocks.
+- **Admin and API write paths** (`web/admin/src/server/reading-metrics.ts`,
+  `web/api/src/services/tanahpedia_revisions_service.rs`): article
+  create/update, Tanahpedia entry create/revision-apply/restore, and GraphQL
+  `applyEntryRevision` recompute metrics inside the same transaction — the
+  content change and its metric commit atomically. The GraphQL revision
+  writer is conservative for existing entries: a metadata-only revision does
+  not fabricate metrics for content it did not overwrite. A null body on a
+  newly created entry is verified empty and receives the canonical zero-word
+  metric. The metric upsert doubles as the schema probe: its missing-schema
+  failure degrades on pre-upgrade databases, before anything was written.
+  Once it succeeds the schema is present, so any later failure — including a
+  missing block table from a partial migration — aborts the write instead of
+  committing a metric without its positional blocks.
 - **Perushim MySQL import** (`data/sefaria/pipelines/perushim-view`):
   the Rust generator computes note and perush×perek rows with the shared
-  `data/reading-metrics` counter and stages them beside the incoming notes.
+  `web/shared/reading-metrics-rs` counter and stages them beside the incoming
+  notes.
   Its merge replaces those rows for every changed work/chapter pair in the
   same transaction as the note replacement; unchanged pairs keep their rows,
   and pre-upgrade databases without the optional tables still import notes.
@@ -173,7 +199,8 @@ write outage.
   word-weighted scroll progress on the perek (offline pasuk rows),
   selected inline commentary (offline note rows), article and entry
   readers. Offline scripture/notes packs carry the same metric tables
-  via the tanah-view/perushim-view pipelines (`data/reading-metrics`).
+  via the tanah-view/perushim-view pipelines
+  (`web/shared/reading-metrics-rs`).
 
 ## Progress semantics
 

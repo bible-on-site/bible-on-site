@@ -67,13 +67,12 @@ internal fun Instrumentation.installRecitationFixture(
     val library = surface.recitation.privateField<RecitationLibrary>("library")
     val json = Json.encodeToString(RecitationCatalog.serializer(), catalog)
     library.setPrivateField("catalogText", { json })
-    library.setPrivateField(
-        "packs",
-        RecitationPackSource {
-            options.beforePackOpens()
-            pack.inputStream()
-        },
-    )
+    val packs = RecitationPackSource {
+        options.beforePackOpens()
+        pack.inputStream()
+    }
+    library.setPrivateField("packs", packs)
+    library.privateField<Any>("archiveValidator").setPrivateField("packs", packs)
     library.setPrivateField("verified", false)
     library.removeAll()
     library.refresh()
@@ -129,7 +128,7 @@ internal fun Instrumentation.readerSurface(previous: PerekReaderSurface? = null)
     error("Timed out waiting for the reader surface")
 }
 
-private fun Instrumentation.awaitPasukim(surface: PerekReaderSurface): List<Pasuk> {
+internal fun Instrumentation.awaitPasukim(surface: PerekReaderSurface): List<Pasuk> {
     var pasukim: List<Pasuk>? = null
     await("perek text") {
         val state = surface.controller.loads.loadState(surface.displayedPerekId)

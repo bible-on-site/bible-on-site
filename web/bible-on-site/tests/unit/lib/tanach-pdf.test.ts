@@ -131,6 +131,12 @@ function makePerek(
 }
 
 describe("segmentsToText", () => {
+	it("uses the verified pointing without leaking a feature mask to PDF text", () => {
+		expect(
+			segmentsToText([{ type: "qri", value: "וְאָמַרְתָּ֣", niqqud: "1@Bָֽ" }]),
+		).toBe("וְאָֽמַרְתָּ֣");
+	});
+
 	it("separates word-segments with spaces", () => {
 		const segments = [qri("וַיְדַבֵּר"), qri("יְהוָה"), qri("אֶל־"), qri("מֹשֶׁה")];
 		expect(segmentsToText(segments)).toBe("וַיְדַבֵּר יְהוָה אֶל־מֹשֶׁה");
@@ -424,9 +430,7 @@ describe("buildTanachPdfForPerekRange", () => {
 		] as Awaited<ReturnType<typeof getArticlesByPerekId>>);
 		await buildTanachPdfForPerekRange([1]);
 		const calls = pdfLib.__mockPages[0].drawText.mock.calls;
-		const titleMark = calls.find((call: [string]) =>
-			call[0].includes("ֽ"),
-		);
+		const titleMark = calls.find((call: [string]) => call[0].includes("ֽ"));
 		expect(titleMark[0]).toContain("אֹתָֽם׃");
 		expect(titleMark[1].font).toBe(pdfLib.__mockBoldFont);
 		const abstractMarks = calls.filter((call: [string]) =>

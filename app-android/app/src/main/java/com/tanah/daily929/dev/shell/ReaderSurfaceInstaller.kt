@@ -63,6 +63,7 @@ internal class ReaderSurfaceInstaller(
             environments = environments,
         )
         installCallbacks(surface)
+        surface.analytics.begin()
         val resolution = resolveReaderLaunch(route)
         val restoration = applyRestoration(surface, resolution)
         val pasukLanding = resolution.pasukNumber?.let { pasukNumber ->

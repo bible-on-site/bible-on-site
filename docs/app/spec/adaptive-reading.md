@@ -25,7 +25,7 @@ commit hash is the evidence source even if the open branch later advances.
 | Merged Android rewrite-shell behavior | master `5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c`, including #4312 and the perushim reader slice #4335 | Current Android rewrite-shell reference behavior |
 | Proposed iOS behavior | #4290 head `3bd72942538fbc6da200d3e49314c52ed0026363` | Prototype evidence only; not merged and not a shipping baseline |
 | Proposed Windows behavior | #4311 head `6d1af378bbd1bda56a63bc6e521b99632fbf338b` | Prototype evidence only; not merged and not a shipping baseline |
-| Browser library | [`doradsoft/flip-book` tag `v0.0.0-alpha.133`](https://github.com/doradsoft/flip-book/tree/v0.0.0-alpha.133) at `10c59fb4b0f849ea2987c57c2d15591a8a57cdaf` | Published React and vanilla packages pinned by the website |
+| Browser library | [`doradsoft/flip-book` tag `v0.1.5`](https://github.com/doradsoft/flip-book/tree/v0.1.5) at `b43f42c2476b4a9e0fa3585c47f44abc643f446e` | Published React and vanilla packages pinned by the website |
 
 Terms:
 
@@ -409,16 +409,17 @@ into required assertions instead of treating any prototype as complete.
 
 | Platform | Decision | Evidence and rationale |
 | --- | --- | --- |
-| Website | Continue consuming `html-flip-book-react`/`html-flip-book-vanilla` from npm. Keep upstream browser fixes in `doradsoft/flip-book`. | The library supports RTL, touch, mouse, keyboard, velocity and progress flipping, bounded leaves and bookmarks. Both the website and CI use the published `0.0.0-alpha.133` pair. |
+| Website | Continue consuming `html-flip-book-react`/`html-flip-book-vanilla` from npm. Keep upstream browser fixes in `doradsoft/flip-book`. | The library supports RTL, touch, mouse, keyboard, velocity and progress flipping, bounded leaves and bookmarks. The [website lockfile](../../../web/bible-on-site/bun.lock) pins the pair for development and CI. |
 | iOS/iPadOS | Consume the `FlipBook` Swift package from `doradsoft/flip-book`. | The #4290 prototype establishes that UIKit can handle page curl, centered spreads and reduced-motion scrolling. The library owns controller configuration, RTL navigation, paired panes, programmatic turns and completion or cancellation. The reader supplies SwiftUI content and observes the selected unit. |
 | Android | Consume the Kotlin `FlipBook` pager from `doradsoft/flip-book`. | The library owns drag direction, velocity and distance thresholds, edge resistance, keyboard turns, reduced-motion settling and a window of at most three attached pages. The [perek reader](perek-reader.md) supplies Hebrew content and handles committed turns. |
 | Windows MAUI/WinUI | Keep the MAUI `CarouselView`/WinUI infrastructure and the shared `ReaderCarousel` resilience layer. Port the behavior contract, not the TypeScript engine. | The Windows implementation already has virtualized unit navigation, resize resnap logic, keyboard/wheel input and the #4311 companion-spread prototype. A DOM fold engine has no useful runtime representation in WinUI. |
 
-Both [React](https://registry.npmjs.org/html-flip-book-react/0.0.0-alpha.133)
-and [vanilla](https://registry.npmjs.org/html-flip-book-vanilla/0.0.0-alpha.133)
+Both [React](https://registry.npmjs.org/html-flip-book-react/0.1.5)
+and [vanilla](https://registry.npmjs.org/html-flip-book-vanilla/0.1.5)
 identify the shared `doradsoft/flip-book` repository and the same tagged commit.
-The [comparison with the previous website pin](https://github.com/doradsoft/flip-book/compare/v0.0.0-alpha.130...v0.0.0-alpha.133)
-shows no changes under `base/src` or `react/src`.
+The [changes since the previous website pin](https://github.com/doradsoft/flip-book/compare/v0.0.0-alpha.142...v0.1.5)
+flatten fully masked paper while retaining its layout and give the vertical
+toolbar a transparent page field until the reader starts editing.
 
 At the original assessment on 2026-12-25 UTC, the website pinned
 `0.0.0-alpha.130` and both npm packages had `0.0.0-alpha.132` as `latest`. The
@@ -513,7 +514,7 @@ The app owns the selected perek, visible pasuk, companion content,
 recitation and route persistence. Its integration tests exercise the
 library with Hebrew reader content and the shared matrix in §7.
 
-The Android dependency is [`io.github.doradsoft:flip-book:0.1.2`](https://repo.maven.apache.org/maven2/io/github/doradsoft/flip-book/0.1.2/).
+The Android dependency is [`io.github.doradsoft:flip-book:0.1.7`](https://repo.maven.apache.org/maven2/io/github/doradsoft/flip-book/0.1.7/).
 Only adopt a new version once Maven Central serves the signed files. Pin the
 version in [the Android version catalog](../../../app-android/gradle/libs.versions.toml)
 and verify the resolved artifacts against Gradle's lockfile and verification

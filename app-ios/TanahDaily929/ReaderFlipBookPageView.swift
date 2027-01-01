@@ -1,6 +1,7 @@
 import FlipBook
 import SwiftUI
 import TanahFeatureState
+import UIKit
 
 struct ReaderPasukFramePreferenceKey: PreferenceKey {
     static var defaultValue: [Int: CGRect] {
@@ -20,14 +21,18 @@ struct ReaderFlipBookPageView: View {
     let initialPasukNumber: Int?
     let highlightedPasukNumber: Int?
     let studyDateNumber: Int?
+    let pasukLinkCommand: PasukLinkCommand?
+    let onPasukLinkCommandDelivered: (PasukLinkCommand) -> Void
     let onVisiblePasukChange: (Int) -> Void
     @ObservedObject var viewModel: ShellViewModel
-    @ObservedObject private var recitation: ReaderRecitationController
-    @ObservedObject private var recitationSelection: ReaderRecitationSelection
+    @ObservedObject var recitation: ReaderRecitationController
+    @ObservedObject var recitationSelection: ReaderRecitationSelection
     @State private var focusedPasuk: PerekPasuk?
-    @State private var pesukim: [PerekPasuk]?
+    @State var sharePayload: ScriptureSharePayload?
+    @State var pesukim: [PerekPasuk]?
     @State private var loadFailed = false
     @State private var canTrackVisiblePasuk: Bool
+    @State private var deliveredPasukLinkCommandSequence: Int?
     @ScaledMetric(relativeTo: .body) private var scriptureFontSize = 17.0
 
     init(
@@ -38,7 +43,9 @@ struct ReaderFlipBookPageView: View {
         initialPasukNumber: Int?,
         highlightedPasukNumber: Int?,
         studyDateNumber: Int?,
+        pasukLinkCommand: PasukLinkCommand?,
         recitationSelection: ReaderRecitationSelection,
+        onPasukLinkCommandDelivered: @escaping (PasukLinkCommand) -> Void,
         onVisiblePasukChange: @escaping (Int) -> Void,
         viewModel: ShellViewModel
     ) {
@@ -49,6 +56,8 @@ struct ReaderFlipBookPageView: View {
         self.initialPasukNumber = initialPasukNumber
         self.highlightedPasukNumber = highlightedPasukNumber
         self.studyDateNumber = studyDateNumber
+        self.pasukLinkCommand = pasukLinkCommand
+        self.onPasukLinkCommandDelivered = onPasukLinkCommandDelivered
         self.onVisiblePasukChange = onVisiblePasukChange
         self.viewModel = viewModel
         recitation = viewModel.recitation
@@ -65,7 +74,7 @@ struct ReaderFlipBookPageView: View {
         viewModel.starterSnapshot
     }
 
-    private var source: String {
+    var source: String {
         entry?.source ?? "פרק \(HebrewNumerals.letters(for: perekID))"
     }
 
@@ -94,20 +103,27 @@ struct ReaderFlipBookPageView: View {
                 }
                 onVisiblePasukChange(currentPasuk)
             }
-            .onChange(of: isVisible && pesukim != nil) { ready in
-                restoreInitialPasukIfNeeded(loaded: ready, proxy: proxy)
+            .onAppear {
+                _ = deliverPasukLinkCommandIfPossible(proxy: proxy)
             }
-            .onChange(of: highlightedPasukNumber) { target in
-                guard isVisible, let target, pesukim?.contains(where: { $0.number == target }) == true else {
+            .onChange(of: isVisible && pesukim != nil) { ready in
+                guard ready else {
                     return
                 }
-                DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
+                if deliverPasukLinkCommandIfPossible(proxy: proxy) {
+                    return
+                }
+                restoreInitialPasukIfNeeded(loaded: ready, proxy: proxy)
+            }
+            .onChange(of: pasukLinkCommand) { _ in
+                _ = deliverPasukLinkCommandIfPossible(proxy: proxy)
             }
             .onChange(of: recitationScrollTarget) { target in
                 guard canTrackVisiblePasuk, let target else { return }
                 DispatchQueue.main.async { proxy.scrollTo(target, anchor: .center) }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { selectionBar }
         .background(HomeColors.cardSurface)
         .environment(\.layoutDirection, .rightToLeft)
         .accessibilityElement(children: .contain)
@@ -117,7 +133,7 @@ struct ReaderFlipBookPageView: View {
         }
         .sheet(item: $focusedPasuk) { pasuk in
             VStack(alignment: .trailing, spacing: 16) {
-                scriptureText(pasuk, highlightFont: AppTypography.font(.title2, weight: .bold))
+                scriptureText(pasuk, size: UIFont.preferredFont(forTextStyle: .title2).pointSize)
                     .font(AppTypography.font(.title2))
                     .multilineTextAlignment(.trailing)
                 Button("נגן פסוק") { playPreview(pasuk) }
@@ -126,11 +142,40 @@ struct ReaderFlipBookPageView: View {
             .padding(24)
             .environment(\.layoutDirection, .rightToLeft)
         }
+        .sheet(item: $sharePayload) { ScriptureShareSheet(text: $0.text) }
     }
 
     private var recitationScrollTarget: Int? {
         guard isVisible, pesukim != nil, recitation.activePerekID == perekID else { return nil }
         return recitation.playingAutoScrollTarget
+    }
+
+    private func deliverPasukLinkCommandIfPossible(proxy: ScrollViewProxy) -> Bool {
+        guard pane == .primary,
+            isVisible,
+            pesukim != nil,
+            let command = pasukLinkCommand,
+            command.perekID == perekID
+        else {
+            return false
+        }
+        guard deliveredPasukLinkCommandSequence != command.sequence else {
+            return true
+        }
+        deliveredPasukLinkCommandSequence = command.sequence
+        guard pesukim?.contains(where: { $0.number == command.pasukNumber }) == true else {
+            canTrackVisiblePasuk = true
+            onPasukLinkCommandDelivered(command)
+            return true
+        }
+        canTrackVisiblePasuk = false
+        DispatchQueue.main.async {
+            proxy.scrollTo(command.pasukNumber, anchor: .top)
+            canTrackVisiblePasuk = true
+            onVisiblePasukChange(command.pasukNumber)
+            onPasukLinkCommandDelivered(command)
+        }
+        return true
     }
 
     private func restoreInitialPasukIfNeeded(loaded: Bool, proxy: ScrollViewProxy) {
@@ -157,11 +202,19 @@ struct ReaderFlipBookPageView: View {
 
     private var header: some View {
         VStack(alignment: .trailing, spacing: 5) {
-            Text(source)
-                .font(AppTypography.font(.title2, weight: .bold))
-                .foregroundStyle(HomeColors.primaryText)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier(pane == .primary ? "ReaderPerekSource" : "ReaderCompanionPerekSource")
+            HStack(spacing: 8) {
+                if pane == .primary, let pesukim {
+                    ReaderPerekShareButton {
+                        sharePayload = shareContent.sharePayload(Set(pesukim.map(\.number)))
+                    }
+                    Spacer(minLength: 0)
+                }
+                Text(source)
+                    .font(AppTypography.font(.title2, weight: .bold))
+                    .foregroundStyle(HomeColors.primaryText)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier(pane == .primary ? "ReaderPerekSource" : "ReaderCompanionPerekSource")
+            }
             if let hebrewDate = entry?.hebrewDate, !hebrewDate.isEmpty {
                 Text(hebrewDate)
                     .font(AppTypography.font(.subheadline))
@@ -199,7 +252,7 @@ extension ReaderFlipBookPageView {
         let spoken = recitation.activePerekID == perekID && recitation.activePasukNumber == pasuk.number
         let selected = isVisible && recitationSelection.pesukim?.contains(pasuk.number) == true
         let fontSize = scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor
-        return scriptureText(pasuk, highlightFont: AppTypography.fixedFont(size: fontSize, weight: .bold))
+        return scriptureText(pasuk, size: fontSize)
             .font(AppTypography.fixedFont(size: fontSize))
             .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
             .lineSpacing(7)
@@ -212,12 +265,18 @@ extension ReaderFlipBookPageView {
             .contentShape(Rectangle())
             .simultaneousGesture(pasukTapGesture(pasuk), including: recitationSelection.pesukim == nil ? .all : .none)
             .simultaneousGesture(
-                TapGesture().onEnded { activatePasuk(pasuk) },
+                TapGesture().onEnded { toggleSelection(pasuk) },
                 including: recitationSelection.pesukim == nil ? .none : .all
             )
-            .accessibilityAction(named: Text(recitationSelection.pesukim == nil ? "נגן פסוק" : "שינוי בחירה")) {
-                activatePasuk(pasuk)
+            .onLongPressGesture { toggleSelection(pasuk) }
+            .accessibilityAction(named: Text(recitationSelection.pesukim == nil ? "בחירת פסוק" : "שינוי בחירה")) {
+                toggleSelection(pasuk)
             }
+            .modifier(
+                PlayPasukAccessibilityAction(enabled: viewModel.preferencesSnapshot.qriynotEnabled) {
+                    activatePasuk(pasuk)
+                }
+            )
             .accessibilityAddTraits(selected ? [.isStaticText, .isSelected] : .isStaticText)
             .accessibilityRemoveTraits(.isButton)
             .accessibilityIdentifier(pasuk.number == 1 ? "ReaderFirstPasuk" : "ReaderPasuk-\(pasuk.number)")
@@ -247,12 +306,7 @@ extension ReaderFlipBookPageView {
 
     private func activatePasuk(_ pasuk: PerekPasuk) {
         guard isVisible, viewModel.preferencesSnapshot.qriynotEnabled else { return }
-        if var selection = recitationSelection.pesukim {
-            if selection.remove(pasuk.number) == nil { selection.insert(pasuk.number) }
-            recitationSelection.pesukim = selection
-        } else {
-            playPreview(pasuk)
-        }
+        playPreview(pasuk)
     }
 
     private func playPreview(_ pasuk: PerekPasuk) {
@@ -263,19 +317,14 @@ extension ReaderFlipBookPageView {
         recitation.start(perekID: perekID, mode: .preview(pasuk.number))
     }
 
-    private func scriptureText(_ pasuk: PerekPasuk, highlightFont: Font) -> Text {
-        let text = pasuk.displayText(preferences: viewModel.preferencesSnapshot, perekID: perekID)
+    private func scriptureText(_ pasuk: PerekPasuk, size: CGFloat) -> Text {
+        let reading = pasuk.reading(preferences: viewModel.preferencesSnapshot, perekID: perekID)
         let number = "\(HebrewNumerals.letters(for: pasuk.number))  "
-        guard recitation.activePerekID == perekID, let word = recitation.activeWord, word.pasuk == pasuk.number,
-            let range = highlightedRange(of: word, in: text)
-        else { return Text(number + text) }
-        var highlighted = AttributedString(String(text[range]))
-        highlighted.foregroundColor = HomeColors.blue
-        highlighted.font = highlightFont
-        var result = AttributedString(number + text[..<range.lowerBound])
-        result += highlighted
-        result += AttributedString(String(text[range.upperBound...]))
-        return Text(result)
+        var highlight: Range<String.Index>?
+        if recitation.activePerekID == perekID, let word = recitation.activeWord, word.pasuk == pasuk.number {
+            highlight = highlightedRange(of: word, in: reading.text)
+        }
+        return AppTypography.scripture(reading, prefix: number, size: size, highlight: highlight)
     }
 
     private func highlightedRange(of word: RecitationWord, in text: String) -> Range<String.Index>? {

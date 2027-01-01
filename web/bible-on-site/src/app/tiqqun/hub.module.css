@@ -1,0 +1,284 @@
+.page {
+	padding: 88px 0 56px;
+}
+
+.header {
+	/* Keeps the chains of the shield above the cloth. */
+	isolation: isolate;
+	padding-inline: 16px;
+	text-align: center;
+}
+
+.crown {
+	margin: 8px auto 0;
+	width: 84px;
+	filter: drop-shadow(0 2px 2px rgb(0 0 0 / 50%));
+}
+
+.heading {
+	margin: 0;
+	font-size: clamp(2.4rem, 6vw, 3.6rem);
+	font-weight: 700;
+	line-height: 1.3;
+}
+
+.intro {
+	margin: 0 auto;
+	max-width: 56ch;
+	line-height: 1.7;
+	text-wrap: balance;
+}
+
+/* The silver shield (טס) that hangs on a Sefer Torah and says which reading
+   it is rolled to: this week's parasha is on its plate. */
+.shield {
+	--silver: linear-gradient(
+		115deg,
+		#838a95,
+		#f1f4f7 24%,
+		#b3bac4 46%,
+		#fafbfc 64%,
+		#8f97a2
+	);
+	position: relative;
+	margin: 58px auto 34px;
+	padding: 18px 22px 30px;
+	width: min(340px, 100%);
+	border: 3px solid #c79a4b;
+	border-radius: 26px 26px 50% 50% / 26px 26px 34% 34%;
+	color: #1d232c;
+	background: var(--silver);
+	box-shadow:
+		inset 0 0 0 4px #eef1f4,
+		inset 0 0 0 5px #79808b,
+		0 12px 24px rgb(0 0 0 / 45%);
+}
+
+/* The chains it hangs from. */
+.shield::before {
+	content: "";
+	position: absolute;
+	inset: -52px 26px auto;
+	z-index: -1;
+	height: 52px;
+	background:
+		repeating-linear-gradient(#e6eaee 0 6px, #59606b 6px 8px) left / 4px 100%
+		no-repeat,
+		repeating-linear-gradient(#e6eaee 0 6px, #59606b 6px 8px) right / 4px 100%
+		no-repeat;
+	clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.shieldDate {
+	margin: 0 0 10px;
+	font-size: 0.95rem;
+	font-weight: 600;
+}
+
+.plate {
+	display: block;
+	margin-block-start: 8px;
+	padding: 8px 12px 10px;
+	border: 2px solid #a87b2c;
+	border-radius: 8px;
+	color: #2b1a08;
+	background: linear-gradient(
+		115deg,
+		#d9ae58,
+		#fbeebf 40%,
+		#e3bd6c 75%,
+		#f5e0a4
+	);
+	box-shadow:
+		inset 0 1px 2px #fff8df,
+		0 2px 5px rgb(0 0 0 / 35%);
+	transition: filter 0.15s ease;
+}
+
+@media (hover: hover) {
+	.plate:hover {
+		filter: brightness(1.08);
+	}
+}
+
+.plate:focus-visible {
+	outline: 3px solid var(--accent-600);
+	outline-offset: 3px;
+}
+
+.plateName {
+	display: block;
+	font-size: 1.9rem;
+	font-weight: 700;
+	line-height: 1.25;
+}
+
+.plateRef {
+	display: block;
+	font-size: 0.95rem;
+}
+
+/* The five sefarim are the columns of one open scroll. */
+.stage {
+	--letter-size: 22px;
+	--wound: 0.7;
+}
+
+/* Here the pointer lies on the row of the week. */
+.page .stage[data-casing="rollers"]::before {
+	content: none;
+}
+
+.roller {
+	cursor: default;
+}
+
+/* Embroidered on the cloth between the staves of its scroll. */
+.scrollName {
+	position: relative;
+	top: 84px;
+	z-index: 1;
+	margin: 36px 0 -1.3em;
+	text-align: center;
+	font-size: clamp(1.8rem, 4vw, 2.4rem);
+	font-weight: 700;
+	line-height: 1.3;
+}
+
+@media (max-width: 700px) {
+	.scrollName {
+		top: 24px;
+	}
+}
+
+.sefarim {
+	display: grid;
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+	gap: 0;
+	padding-inline: 14px;
+}
+
+.sefer {
+	position: relative;
+	padding-inline: 14px;
+}
+
+/* The stitches between two sheets. */
+.sefer + .sefer::before {
+	content: "";
+	position: absolute;
+	inset-block: calc(var(--letter-size) * -2.2) calc(var(--letter-size) * -3);
+	inset-inline-start: -3px;
+	width: 6px;
+	background:
+		repeating-linear-gradient(#fffaf0 0 9px, transparent 9px 17px) center / 2px
+		100% no-repeat,
+		linear-gradient(to right, transparent, rgb(70 44 12 / 45%) 50%, transparent);
+}
+
+.seferHeading {
+	margin: 0 0 10px;
+	text-align: center;
+	font-size: 1.5rem;
+	font-weight: 700;
+}
+
+.parashot {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* A row of the scroll, hung from its scored line. */
+.parasha {
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	column-gap: 10px;
+	padding: 7px 6px;
+	min-height: 46px;
+	border-block-start: 1px solid var(--scored);
+}
+
+.parashaName {
+	text-wrap: balance;
+	font-size: 1.3rem;
+}
+
+.parashaRef {
+	font-size: 0.82rem;
+	color: var(--margin-ink);
+}
+
+@media (hover: hover) {
+	.parasha:hover {
+		background: rgb(255 252 238 / 70%);
+	}
+}
+
+.parasha:focus-visible {
+	outline: 3px solid var(--accent-600);
+}
+
+.parasha[aria-current] {
+	font-weight: 700;
+	background: #fffaeb;
+	box-shadow: 0 2px 10px rgb(70 44 12 / 40%);
+}
+
+/* The pointer lies on this week's row, in the place of its reference, which
+   the shield shows. */
+.parasha[aria-current] .parashaRef {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+.parasha[aria-current]::after {
+	content: "";
+	align-self: center;
+	width: 112px;
+	height: 14px;
+	background: var(--yad) center / contain no-repeat;
+	filter: drop-shadow(0 3px 2px rgb(40 20 0 / 45%));
+}
+
+.visuallyHidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+@media (max-width: 1100px) {
+	.sefarim {
+		grid-template-columns: minmax(0, 1fr);
+		padding-inline: 4px;
+	}
+
+	/* Four blank rows part one sefer from the next in a Sefer Torah. */
+	.sefer + .sefer {
+		padding-block-start: 118px;
+	}
+
+	.sefer + .sefer::before {
+		inset: 14px 0 auto;
+		width: auto;
+		height: 79px;
+		background: repeating-linear-gradient(
+			var(--scored) 0 1px,
+			transparent 1px 26px
+		);
+	}
+
+	.parashot {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+		column-gap: 28px;
+	}
+}
