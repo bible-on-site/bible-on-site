@@ -34,6 +34,15 @@ enum ShellNavigationUITestProbe {
         )
         let idleProbe = probeView(in: navigationController, tag: idleProbeTag, identifier: idleIdentifier)
         idleProbe.accessibilityValue = idle ? idleValue : busyValue
+        if let transitionCoordinator = navigationController.transitionCoordinator {
+            // UIKit can still vend the active coordinator while didShow/model updates run.
+            // Re-sample after the transition completes instead of freezing the probe as busy.
+            _ = transitionCoordinator.animate(alongsideTransition: nil) { _ in
+                DispatchQueue.main.async {
+                    update(navigationController: navigationController, model: model)
+                }
+            }
+        }
     }
 
     @MainActor
