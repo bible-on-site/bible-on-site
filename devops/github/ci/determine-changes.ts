@@ -388,7 +388,8 @@ export const MODULES = {
 		// importer and the offline metric rows, so a contract bump must regenerate
 		// the perushim SQL/pack artifacts rather than only run generic data CI.
 		// The remaining entries are the logical inputs of that bundled scripture:
-		// its canonical JSON corpus, reading-division sources, generator and schema.
+		// its canonical JSON corpus, reading-division/scroll-layout sources,
+		// generator and schema.
 		// Their changes must run the verification that fails until the checked-in
 		// sqlite is regenerated and committed. The tanah-view generator entries
 		// are exactly the sources the `--from-json` pack build executes — the CLI
@@ -409,6 +410,7 @@ export const MODULES = {
 			"web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json",
 			"web/bible-on-site/src/data/parasha/parasha-division.json",
 			"web/bible-on-site/src/data/parasha/parasha-aliyot.json",
+			"web/bible-on-site/src/data/parasha/torah-scroll-layout.json",
 		],
 		ciPaths: SHARED_CI_PATHS,
 	},

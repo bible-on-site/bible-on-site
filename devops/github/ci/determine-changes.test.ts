@@ -1397,6 +1397,7 @@ describe("detectChanges", () => {
 			"web/shared/reading-metrics-rs/src/lib.rs",
 			"data/sefaria/pipelines/tanah-view/src/commands/sqlite.rs",
 			"web/bible-on-site/src/data/parasha/parasha-division.json",
+			"web/bible-on-site/src/data/parasha/torah-scroll-layout.json",
 		]) {
 			assert.equal(
 				isSchemaOnlyDataChange([
@@ -1456,6 +1457,7 @@ describe("detectChanges", () => {
 			"web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json",
 			"web/bible-on-site/src/data/parasha/parasha-division.json",
 			"web/bible-on-site/src/data/parasha/parasha-aliyot.json",
+			"web/bible-on-site/src/data/parasha/torah-scroll-layout.json",
 		]) {
 			assert.equal(
 				detectChanges([file]).perushim_pipeline.module_changed,

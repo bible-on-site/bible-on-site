@@ -278,6 +278,93 @@ CREATE TABLE tanah_parasha_aliyah_source (
   upstream_commit TEXT NOT NULL,
   retrieved TEXT NOT NULL
 );
+
+--
+-- Torah-scroll layout boundary layer (issue #4601): the common
+-- 245-column, 42-row layout as coordinates into the canonical Torah
+-- corpus. Unmodified scripture letters stay in the corpus tables.
+--
+
+DROP TABLE IF EXISTS tanah_scroll_row;
+CREATE TABLE tanah_scroll_row (
+  column_number INTEGER NOT NULL CHECK (column_number BETWEEN 1 AND 245),
+  row_number INTEGER NOT NULL CHECK (row_number BETWEEN 1 AND 42),
+  ends_open_section INTEGER NOT NULL CHECK (ends_open_section IN (0, 1)),
+  PRIMARY KEY (column_number, row_number)
+);
+
+-- Blocks are the word groups inside a row, ordered by the 1-based
+-- block_index. separator is the space after the block: 'stuma' for a
+-- closed section, 'song' for a song-space, NULL after the row's last
+-- block. Coordinates are inclusive canonical word endpoints.
+DROP TABLE IF EXISTS tanah_scroll_block;
+CREATE TABLE tanah_scroll_block (
+  column_number INTEGER NOT NULL,
+  row_number INTEGER NOT NULL,
+  block_index INTEGER NOT NULL CHECK (block_index >= 1),
+  separator TEXT CHECK (separator IS NULL OR separator IN ('stuma', 'song')),
+  first_perek_id INTEGER NOT NULL CHECK (first_perek_id > 0),
+  first_pasuk INTEGER NOT NULL CHECK (first_pasuk > 0),
+  first_segment_index INTEGER NOT NULL CHECK (first_segment_index >= 0),
+  last_perek_id INTEGER NOT NULL CHECK (last_perek_id > 0),
+  last_pasuk INTEGER NOT NULL CHECK (last_pasuk > 0),
+  last_segment_index INTEGER NOT NULL CHECK (last_segment_index >= 0),
+  PRIMARY KEY (column_number, row_number, block_index),
+  FOREIGN KEY (column_number, row_number)
+    REFERENCES tanah_scroll_row (column_number, row_number)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  FOREIGN KEY (first_perek_id) REFERENCES tanah_perek (id) ON DELETE CASCADE ON UPDATE CASCADE,
+  FOREIGN KEY (last_perek_id) REFERENCES tanah_perek (id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CHECK (
+    last_perek_id > first_perek_id
+    OR (last_perek_id = first_perek_id AND last_pasuk > first_pasuk)
+    OR (
+      last_perek_id = first_perek_id
+      AND last_pasuk = first_pasuk
+      AND last_segment_index >= first_segment_index
+    )
+  )
+);
+
+-- Word-level exceptions, keyed by the canonical coordinate of the word's
+-- first segment. written is the scroll spelling only where it differs
+-- from the corpus; an empty string means the word is written together
+-- with the previous one. special_letter_* carry the large/small/broken
+-- letter metadata, with a 0-based letter index into the written word.
+-- Rows exist only when at least one exception applies.
+DROP TABLE IF EXISTS tanah_scroll_word;
+CREATE TABLE tanah_scroll_word (
+  perek_id INTEGER NOT NULL CHECK (perek_id > 0),
+  pasuk INTEGER NOT NULL CHECK (pasuk > 0),
+  segment_index INTEGER NOT NULL CHECK (segment_index >= 0),
+  written TEXT,
+  special_letter_index INTEGER CHECK (special_letter_index IS NULL OR special_letter_index >= 0),
+  special_letter_form TEXT CHECK (
+    special_letter_form IS NULL OR special_letter_form IN ('large', 'small', 'broken')
+  ),
+  PRIMARY KEY (perek_id, pasuk, segment_index),
+  FOREIGN KEY (perek_id) REFERENCES tanah_perek (id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CHECK (written IS NOT NULL OR special_letter_form IS NOT NULL),
+  CHECK (
+    (special_letter_index IS NULL AND special_letter_form IS NULL)
+    OR (special_letter_index IS NOT NULL AND special_letter_form IS NOT NULL)
+  )
+);
+
+-- Provenance of the imported scroll-layout dataset. format_version is
+-- the version of torah-scroll-layout.json understood by the exporter.
+DROP TABLE IF EXISTS tanah_scroll_source;
+CREATE TABLE tanah_scroll_source (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  format_version INTEGER NOT NULL CHECK (format_version > 0),
+  name TEXT NOT NULL,
+  repository TEXT NOT NULL,
+  license TEXT NOT NULL,
+  copyright TEXT NOT NULL,
+  upstream_commit TEXT NOT NULL,
+  retrieved TEXT NOT NULL
+);
+
 --
 -- Shared reading-metrics contract (issue #2607): the same persisted
 -- decoration MySQL holds — computed here from the same canonical corpus by

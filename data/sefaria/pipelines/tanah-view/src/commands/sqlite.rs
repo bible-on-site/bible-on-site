@@ -65,6 +65,7 @@ fn create_db(path: &Path, sefarim: &[Sefer], dump_name: &str) -> Result<()> {
     crate::reading_units::insert_masora_reading_units(&tx, sefarim)?;
     crate::reading_units::insert_parasha_reading_units(&tx, sefarim)?;
     crate::reading_units::insert_parasha_aliyot(&tx, sefarim)?;
+    crate::reading_units::insert_torah_scroll_layout(&tx, sefarim)?;
 
     // Commit transaction
     tx.commit()?;
@@ -81,6 +82,10 @@ fn create_db(path: &Path, sefarim: &[Sefer], dump_name: &str) -> Result<()> {
         CREATE INDEX idx_reading_unit_sefer ON tanah_reading_unit(sefer_id);
         CREATE INDEX idx_reading_unit_range_unit ON tanah_reading_unit_range(division_id, unit_id);
         CREATE INDEX idx_reading_unit_range_start ON tanah_reading_unit_range(start_perek_id);
+        CREATE INDEX idx_scroll_block_first_word
+          ON tanah_scroll_block(first_perek_id, first_pasuk, first_segment_index);
+        CREATE INDEX idx_scroll_block_last_word
+          ON tanah_scroll_block(last_perek_id, last_pasuk, last_segment_index);
         "#,
     )?;
 
