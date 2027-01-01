@@ -5,7 +5,8 @@ package com.tanah.daily929.dev.reader.text
  * website's `divine-name-masking.ts` matching and transform. Presentation-layer
  * only: canonical segment values are never mutated.
  *
- * Matching policy (verbatim from the reference contract):
+ * Matching policy (the reference contract, plus the Android bundled-edition
+ * joiner rule documented in [DivineNameForms.isMark]):
  *
  * - A candidate is a single whitespace-delimited word. Trailing punctuation
  *   (paseq ׀, maqaf ־, sof pasuk ׃, spaces) is stripped for matching and
