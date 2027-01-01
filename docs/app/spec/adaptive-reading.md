@@ -64,9 +64,11 @@ contract, recommendation and option.
 - #4264 consumes this contract in the Kotlin rewrite lane. The merged Android
   shell already proves several layout and pager primitives, and #4335 adds real
   compact perushim interaction/restoration evidence. The Kotlin lane now
-  includes spread companion integration and substantial reader parity evidence;
-  physical keyboard ownership, pointer text-selection parity and deeper
-  scripture/selection/playback restoration remain lane work.
+  includes spread companion integration and substantial reader parity evidence,
+  including device-verified keyboard turn ownership inside scripture focus,
+  focused controls and transient overlays, and process-death restoration of the
+  scripture anchor, intra-pasuk line, selection and paused playback position.
+  Pointer text-selection parity remains lane work.
 - #4265 consumes this contract in the Swift rewrite lane. #4290 is the
   prototype evidence for the preferred `UIPageViewController` wrapper, not
   the complete iOS reader.
@@ -133,7 +135,7 @@ reader reload or loss of the current unit.
 | Platform | Evidence | Status | Consequence for the shared rule |
 | --- | --- | --- | --- |
 | Website | `TABLET_MIN_WIDTH` is 768 CSS px and is tracked through a live `matchMedia` listener in [`useIsWideEnough.ts`](https://github.com/bible-on-site/bible-on-site/blob/5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c/web/bible-on-site/src/hooks/useIsWideEnough.ts#L4-L25). Browser zoom naturally reduces CSS-pixel width. Foldable segment CSS keeps flat content and controls clear of a vertical hinge. | Merged | A live width query is the right web input. The 768 value is product calibration, not a cross-platform constant. |
-| Android | `ShellAdaptive.readerLayout` uses a spread at 720 dp or more without a separating hinge, with a 24 dp gutter. A separating vertical hinge uses its two physical sides when each is at least 240 dp; a horizontal hinge uses upper/lower panes when each is at least 160 dp high. A non-separating hinge does not force a spread. The shell separately shows its navigation rail only outside compact width, with enough height and no separating hinge. See [`ShellAdaptive.kt`](https://github.com/bible-on-site/bible-on-site/blob/5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c/app-android/app/src/main/java/com/tanah/daily929/dev/shell/ShellAdaptive.kt#L111-L246). | Merged | Hinge geometry outranks the flat width threshold. The same outcome rule applies even though Android uses dp. Navigation visibility is an explicit adaptive input, but the merged reader input is still the full container after safe insets rather than the post-rail remainder; #4264 must correct that before claiming §2.1 conformance. |
+| Android | `ShellAdaptive.readerLayout` uses a spread at 720 dp or more without a separating hinge, with a 24 dp gutter. A separating vertical hinge uses its two physical sides when each is at least 240 dp; a horizontal hinge uses upper/lower panes when each is at least 160 dp high. A non-separating hinge does not force a spread. The shell separately shows its navigation rail only outside compact width, with enough height and no separating hinge. See [`ShellAdaptive.kt`](https://github.com/bible-on-site/bible-on-site/blob/5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c/app-android/app/src/main/java/com/tanah/daily929/dev/shell/ShellAdaptive.kt#L111-L246). | Merged | Hinge geometry outranks the flat width threshold. The same outcome rule applies even though Android uses dp. Navigation visibility is an explicit adaptive input. Since that evidence snapshot the post-rail correction has merged: reader spread activation now measures the reader content width beside the persistent physical-right rail against the 504 dp budget, scaled exactly once by the live font scale, and `ShellAdaptiveReaderWidthTest` pins the activation boundary on both sides. |
 | iOS | The #4290 reader uses spread for regular horizontal size class unless Dynamic Type uses accessibility layout. Its home multi-column policy separately requires at least 800 pt. See [`ReaderFlipBookView.swift`](https://github.com/bible-on-site/bible-on-site/blob/3bd72942538fbc6da200d3e49314c52ed0026363/app-ios/TanahDaily929/ReaderFlipBookView.swift#L22-L35) and `HomeLayoutPolicy.swift` at the same head. | PR branch only | Size class plus an accessibility-text cutoff is acceptable on iOS, but the implementation still must account for actual usable width in multitasking. |
 | Windows | `DesktopSpreadPlan` uses 1076 dip: at least 700 for scripture, 360-560 for companion at a 0.38 preferred ratio, and a 16 dip gap. The pinned navigation pane decision separately reserves at least 700 dip for reading. See [`DesktopLayout.cs`](https://github.com/bible-on-site/bible-on-site/blob/6d1af378bbd1bda56a63bc6e521b99632fbf338b/app/BibleOnSite/Helpers/DesktopLayout.cs#L38-L67) and [`DesktopSpreadPlan.cs`](https://github.com/bible-on-site/bible-on-site/blob/6d1af378bbd1bda56a63bc6e521b99632fbf338b/app/BibleOnSite/Helpers/DesktopSpreadPlan.cs#L16-L39). | PR branch only | Windows demonstrates the desired explicit formula. Full DPI/text-scaling validation remains open in #4266. |
 
@@ -690,7 +692,9 @@ Existing evidence suites:
   relaunch restore). `AdaptiveCoverMultiWindowUiAutomatorTest.kt` pins the
   literal cover-display compaction/unfold restoration and WMShell split-screen
   resize between spread and compact widths without recreating the reader
-  Activity or losing logical pasuk selection (AR-L1, AR-L2, AR-L5, AR-S5).
+  Activity or losing logical pasuk selection, and restores the docked companion
+  article list with its scroll position across both round trips (AR-L1, AR-L2,
+  AR-L5, AR-S5, AC-3, AC-4).
   `AdaptiveDockedArticleDetailUiAutomatorTest.kt` pins
   reader-hosted article-detail restoration, list Back return and unit-scoped
   closing (AR-S6, AR-S15). `ReaderPointerUiAutomatorTest.kt` pins wheel
@@ -745,13 +749,18 @@ Required implementation mapping:
   articles across Activity recreation, live compact/wide resize without reload,
   book/tabletop separating hinge clearance across reader, ordinary surfaces,
   and transient dialogs, live `fontScale` recreation, and on-device recitation
-  restoration without autoplay. Reader-hosted article detail remains inside the
+  restoration without autoplay. The foldable cover display and a literal
+  split-screen task resize preserve the same reader Activity, logical pasuk
+  selection and docked companion articles. Keyboard unit input is likewise
+  device-verified: page and arrow keys turn exactly one perek from scripture
+  focus, scroll rather than turn when a focused pasuk pane owns focus, and the
+  reader search overlay owns turn keys until closed. Process-death validation
+  restores the perek, anchor pasuk and rendered intra-pasuk line in a new
+  process. Reader-hosted article detail remains inside the
   docked companion, preserves its scroll across lifecycle capture, returns to
   the article list through system Back and yields only edge wheel overflow to
-  the pager. Remaining Android validation gaps are physical keyboard unit input
-  and ownership inside focused controls, full pointer text-selection/mouse-mode
-  parity, and device-level validation of intra-pasuk anchor precision across
-  process death.
+  the pager. The remaining Android validation gap is full pointer
+  text-selection/mouse-mode parity.
 - iOS evidence is prototype-only in #4290. The prototype uses horizontal size
   class and the accessibility-layout Dynamic Type cutoff, but it neither
   re-checks actual post-navigation pane width nor scales the activation budget
