@@ -188,17 +188,7 @@ internal class ProductShellController(
         state.linkChannel.pendingTarget()?.let { target ->
             outState.putString(STATE_PENDING_LINK, ShellStateSnapshot.serializePendingTarget(target))
         }
-        val interaction = state.readerSurface?.let { surface ->
-            val (sheetOpen, sheetQuery, sheetScrollY) = surface.perushimChrome.sheetInteractionState()
-            ReaderInteractionRestore(
-                sheetOpen = sheetOpen,
-                sheetQuery = sheetQuery,
-                sheetScrollY = sheetScrollY,
-                focusedPasukNum = surface.perushimChrome.focusedPasuk.overlay.focusedPasukNum.takeIf { it > 0 },
-                checkedPerushim = surface.perushimFeature.currentSnapshot.checkedPerushim.toList(),
-                selectedPasukNums = surface.controller.selectedPasukNums.toList(),
-            )
-        } ?: state.readerInteractionRestore
+        val interaction = state.readerSurface?.interactionSnapshot() ?: state.readerInteractionRestore
         if (interaction != null) {
             outState.putString(
                 STATE_READER_INTERACTION,

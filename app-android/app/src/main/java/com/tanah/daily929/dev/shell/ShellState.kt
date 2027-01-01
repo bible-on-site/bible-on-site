@@ -72,7 +72,7 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     /** One-shot request carried from the reader sheet into the preferences pack row. */
     var perushimDownloadRequested = false
 
-    /** One-shot reader interaction restoration payload consumed by the next reader construction. */
+    /** Reader interaction handoff restored by construction and refreshed before each native-surface replacement. */
     var readerInteractionRestore: ReaderInteractionRestore? = null
 
     /** One-shot exact perush landing carried by a search-result push, consumed by the next reader construction. */
