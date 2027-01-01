@@ -174,12 +174,16 @@ See [preferences-and-sync.md](preferences-and-sync.md) for the full contract:
   restarts (and sync across devices — [preferences-and-sync.md](preferences-and-sync.md)).
 - AC-8: Leaving the reader or switching perakim stops playback; entering
   selection does not.
+- AC-9: Lesson audio/video embedded in article HTML renders in document
+  order, and the platform player is not constructed before its explicit play
+  affordance is tapped.
 
 ## Test mapping
 
 - Unit: `RecitationTrack.Matches` validation, catalog validation, install-
-  state computation, engine cursor/queue tests, ownership lease tests —
-  `app/BibleOnSite.Tests` (`Recitation*`, `Playback*`, `*AudioOwnership*`).
+  state computation, engine cursor/queue tests, ownership lease tests and
+  lesson-media segmentation tests — `app/BibleOnSite.Tests` (`Recitation*`,
+  `Playback*`, `*AudioOwnership*`, `HtmlMediaExtractorTests`).
 - E2e: playback scenarios use bundled test audio; see
   `app/BibleOnSite.Tests.MobileE2E` recitation suites.
 

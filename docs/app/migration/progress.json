@@ -279,7 +279,7 @@
 		{
 			"platforms": ["android"],
 			"status": "verified",
-			"note": "On an API 35 phone emulator in airplane mode, tapping an author from either article detail or the reader's article list opened that author's scoped list. Both tests started with two authors' articles on the same perek and verified that the other author's article was excluded. Portrait-grid visual comparison and MAUI inline media parity remain pending.",
+			"note": "On an API 35 phone emulator in airplane mode, tapping an author from either article detail or the reader's article list opened that author's scoped list. Both tests started with two authors' articles on the same perek and verified that the other author's article was excluded. Portrait-grid visual comparison remains pending.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4395",
 				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleAuthorNavigationUiAutomatorTest.kt"
@@ -876,6 +876,16 @@
 				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-recitation-preferences/app-android/app/src/test/java/com/tanah/daily929/dev/recitation/RecitationEngineTest.kt"
 			],
 			"criteria": ["recitation#AC-6", "recitation#AC-7"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "On an API 35 emulator, an inline-media fixture renders video and audio surfaces in document order and materializes the platform player only after its play affordance is tapped.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/4326-article-inline-media/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/4326-article-inline-media/app-android/app/src/test/java/com/tanah/daily929/dev/articles/HtmlMediaExtractorSegmentsTest.kt"
+			],
+			"criteria": ["recitation#AC-9"]
 		},
 		{
 			"platforms": ["android"],

@@ -43,6 +43,7 @@ internal object FluentIcons {
     const val LIBRARY = ""
     const val MAIL = ""
     const val PEOPLE = ""
+    const val PLAY_CIRCLE = "\ue996"
     const val PUZZLE_PIECE = ""
     const val QUESTION_CIRCLE = ""
     const val SEARCH = ""

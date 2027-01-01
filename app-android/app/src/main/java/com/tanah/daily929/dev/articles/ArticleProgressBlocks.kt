@@ -7,3 +7,17 @@ internal fun readableBlockEnds(rendered: CharSequence): List<Int> = buildList {
         offset += line.length + 1
     }
 }
+
+/**
+ * Concatenates independently counted rendered fragments without letting the
+ * trailing partial line of one fragment merge into the next fragment. This
+ * mirrors the reference counter, whose input is each split HTML view rather
+ * than one joined article string.
+ */
+internal fun segmentedReadableBlockEnds(renderedSegments: List<CharSequence>): List<Int> = buildList {
+    var base = 0
+    for (segment in renderedSegments) {
+        readableBlockEnds(segment).forEach { end -> add(base + end) }
+        base += segment.length
+    }
+}

@@ -117,6 +117,7 @@ internal fun ArticleDestination(
                     state.starterSnapshot?.content,
                     feature.articles,
                     perekSource = { state.catalog?.perekSource(it) },
+                    lessonsVolume = state.preferences?.lessonsVolume?.toFloat() ?: 1f,
                 ),
                 scale,
                 ArticleDetailActions(
