@@ -113,7 +113,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
-          tool: cargo-make@0.38.3
+          tool: cargo-make@0.39.0
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
