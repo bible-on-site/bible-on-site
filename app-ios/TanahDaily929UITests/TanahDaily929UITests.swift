@@ -50,6 +50,8 @@ final class TanahDaily929UITests: XCTestCase {
 
         searchButton.tap()
         XCTAssertTrue(app.navigationBars["חיפוש"].waitForExistence(timeout: 5))
+        // UIKit's interactive-pop recognizer vetoes the swipe until the push settles.
+        waitForInteractivePopReadiness(in: app)
         let window = app.windows.firstMatch
         let trailingEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: 0.5))
         // UIKit correctly cancels a shallow interactive pop. Drive past its
@@ -280,6 +282,14 @@ final class TanahDaily929UITests: XCTestCase {
 }
 
 extension TanahDaily929UITests {
+    @MainActor
+    private func waitForInteractivePopReadiness(in app: XCUIApplication) {
+        let probe = app.descendants(matching: .any).matching(identifier: "ShellNavigationInteractionProbe").firstMatch
+        let readiness = NSPredicate(format: "value == %@", "interactive-pop-ready")
+        expectation(for: readiness, evaluatedWith: probe)
+        waitForExpectations(timeout: 5)
+    }
+
     @MainActor
     private func verifyPreferencesUpdateMasoraTile(app: XCUIApplication) {
         let preferences = app.buttons["HomePreferences"]
