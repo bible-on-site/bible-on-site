@@ -131,7 +131,10 @@ engines:
       # cannot exist without an innerHTML-class API, and the repo's biome gate
       # already audits this exact call site with an inline justification.
       # Scoped to the Opengrep engine only.
-      - "web/bible-on-site/src/app/929/[number]/components/Sefer.tsx"
+      # (`[number]` written literally would parse as a glob character class and never
+      # match the route directory, so the segment uses `*` — the only dynamic route
+      # segment under 929 in practice.)
+      - "web/bible-on-site/src/app/929/*/components/Sefer.tsx"
       # `insecure-innerhtml`/`insecure-document-method` fire on any test-side
       # innerHTML/document-write-class DOM construction. This suite builds its
       # own fixture elements and serializes them purely to verify the static
