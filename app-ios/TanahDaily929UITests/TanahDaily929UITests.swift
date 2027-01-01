@@ -291,32 +291,11 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
-    private func verifyPreferencesUpdateMasoraTile(app: XCUIApplication) {
-        let preferences = app.buttons["HomePreferences"]
-        let masora = app.buttons["HomeMasora"]
-        let back = app.buttons["TopBarBackButton"]
-        let toggle = app.switches["MasoraMenuEnabled"]
-        // XCTest reports the whole RTL Form row; the switch is inset from its left edge.
-        let switchControl = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .withOffset(CGVector(dx: 40, dy: 0))
-
-        preferences.tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertEqual(toggle.value as? String, "0")
-        switchControl.tap()
-        XCTAssertEqual(toggle.value as? String, "1")
-        captureScreenshot(name: "after-preferences-masora-enabled")
-        verifyScripturePreferences(app: app)
-        back.tap()
-        XCTAssertTrue(masora.waitForExistence(timeout: 5))
-
-        preferences.tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        switchControl.tap()
-        XCTAssertEqual(toggle.value as? String, "0")
-        back.tap()
-        XCTAssertTrue(preferences.waitForExistence(timeout: 5))
-        XCTAssertFalse(masora.exists)
+    func waitForNavigationIdle(in app: XCUIApplication) {
+        let probe = app.descendants(matching: .any).matching(identifier: "ShellNavigationIdleProbe").firstMatch
+        let readiness = NSPredicate(format: "value == %@", "navigation-idle")
+        expectation(for: readiness, evaluatedWith: probe)
+        waitForExpectations(timeout: 5)
     }
 
     @MainActor

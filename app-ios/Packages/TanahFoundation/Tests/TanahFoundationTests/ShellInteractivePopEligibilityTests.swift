@@ -32,4 +32,25 @@ final class ShellInteractivePopEligibilityTests: XCTestCase {
             )
         )
     }
+
+    func testIdleDoesNotRequireAPushedDestination() {
+        XCTAssertTrue(
+            ShellInteractivePopEligibility.isIdle(
+                hasActiveTransition: false,
+                navigationInFlight: false
+            )
+        )
+        XCTAssertFalse(
+            ShellInteractivePopEligibility.isIdle(
+                hasActiveTransition: true,
+                navigationInFlight: false
+            )
+        )
+        XCTAssertFalse(
+            ShellInteractivePopEligibility.isIdle(
+                hasActiveTransition: false,
+                navigationInFlight: true
+            )
+        )
+    }
 }

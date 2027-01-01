@@ -130,7 +130,19 @@ public enum ShellInteractivePopEligibility {
         hasActiveTransition: Bool,
         navigationInFlight: Bool
     ) -> Bool {
-        controllerCount > 1 && !hasActiveTransition && !navigationInFlight
+        controllerCount > 1
+            && isIdle(
+                hasActiveTransition: hasActiveTransition,
+                navigationInFlight: navigationInFlight
+            )
+    }
+
+    /// Whether UIKit and the shell command lane have both settled enough for a new user interaction.
+    public static func isIdle(
+        hasActiveTransition: Bool,
+        navigationInFlight: Bool
+    ) -> Bool {
+        !hasActiveTransition && !navigationInFlight
     }
 }
 

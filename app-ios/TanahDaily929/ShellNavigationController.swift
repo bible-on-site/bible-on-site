@@ -297,44 +297,6 @@ struct ShellNavigationController: UIViewControllerRepresentable {
     }
 }
 
-@MainActor
-private func interactivePopEligible(in navigationController: UINavigationController, model: ShellViewModel) -> Bool {
-    ShellInteractivePopEligibility.isEligible(
-        controllerCount: navigationController.viewControllers.count,
-        hasActiveTransition: navigationController.transitionCoordinator != nil,
-        navigationInFlight: model.navigationInFlight
-    )
-}
-
-/// UI-test-only transparent probe view. It is installed only in the isolated
-/// UI-test environment, leaving production visuals and VoiceOver unchanged.
-private enum ShellNavigationUITestProbe {
-    static let identifier = "ShellNavigationInteractionProbe"
-    static let readyValue = "interactive-pop-ready", blockedValue = "interactive-pop-blocked"
-    static let probeTag = 9_294_640
-
-    @MainActor
-    static func update(navigationController: UINavigationController, model: ShellViewModel) {
-        guard ProcessInfo.processInfo.environment["TANAH_UI_TEST_STATE_ID"] != nil else { return }
-        let probe = probeView(in: navigationController)
-        probe.accessibilityValue =
-            interactivePopEligible(in: navigationController, model: model) ? readyValue : blockedValue
-    }
-
-    @MainActor
-    private static func probeView(in navigationController: UINavigationController) -> UIView {
-        if let existing = navigationController.view.subviews.first(where: { $0.tag == probeTag }) { return existing }
-        let probe = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
-        probe.tag = probeTag
-        probe.backgroundColor = .clear
-        probe.isUserInteractionEnabled = false
-        probe.isAccessibilityElement = true
-        probe.accessibilityIdentifier = identifier
-        navigationController.view.addSubview(probe)
-        return probe
-    }
-}
-
 extension ShellNavigationController {
     fileprivate static func configureRootNavigationItem(_ controller: UIViewController, coordinator: Coordinator) {
         controller.navigationItem.title = "על הפרק"
