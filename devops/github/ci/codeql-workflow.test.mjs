@@ -108,6 +108,17 @@ test("out-of-scope PR languages still report a result to code scanning (#3795)",
 	assert.ok(empty.with.sarif_file.endsWith(".sarif.json"));
 });
 
+test("excludes Rust test-only cfg modules from extraction", () => {
+	const analyze = workflow.jobs.analyze.steps.find((step) =>
+		step.uses?.startsWith("github/codeql-action/analyze@"),
+	);
+	assert.equal(
+		analyze.env?.CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES,
+		"-test",
+		"Rust extraction must not treat inline #[cfg(test)] fixtures as shipped attack surface",
+	);
+});
+
 test("scans the default checked-out synthetic commit in each language", () => {
 	const job = workflow.jobs.analyze;
 	assert.equal(

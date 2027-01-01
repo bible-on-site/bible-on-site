@@ -308,9 +308,11 @@
 		},
 		{
 			"platforms": ["ios"],
-			"status": "in-progress",
-			"blocker": "The Al Heperek implementation is merged only into the stacked #4290 branch, not yet into master.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4386"],
+			"status": "implemented",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4290",
+				"https://github.com/bible-on-site/bible-on-site/pull/4593"
+			],
 			"criteria": ["text-display#AC-8"]
 		},
 		{
@@ -525,7 +527,7 @@
 		{
 			"platforms": ["android"],
 			"status": "verified",
-			"note": "Verified on API 35 phone, tablet, and foldable emulators (not physical devices). AdaptiveCoverMultiWindowUiAutomatorTest passed the literal cover-display compaction/unfold and WMShell split-screen resize cases on the foldable emulator, preserving the same reader Activity and logical pasuk selection.",
+			"note": "Verified on API 35 phone, tablet, and foldable emulators (not physical devices). AdaptiveCoverMultiWindowUiAutomatorTest passed the literal cover-display compaction/unfold and WMShell split-screen resize cases on the foldable emulator, preserving the same reader Activity, logical pasuk selection, and docked companion article scroll position.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4343",
 				"https://github.com/bible-on-site/bible-on-site/pull/4401",
@@ -535,6 +537,7 @@
 				"https://github.com/bible-on-site/bible-on-site/pull/4424",
 				"https://github.com/bible-on-site/bible-on-site/pull/4425",
 				"https://github.com/bible-on-site/bible-on-site/pull/4508",
+				"https://github.com/bible-on-site/bible-on-site/pull/4648",
 				"https://github.com/bible-on-site/bible-on-site/blob/devin/4264-cover-split-validation/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AdaptiveCoverMultiWindowUiAutomatorTest.kt"
 			],
 			"criteria": ["adaptive-reading#AC-4"]
@@ -606,7 +609,7 @@
 		{
 			"platforms": ["android"],
 			"status": "verified",
-			"note": "Host tests cover atomic rejection of invalid snapshots. The API 35 phone emulator regression restores the same task in a new process after HOME and am kill, preserving the perek, pasuk, and rendered intra-pasuk line; active recitation restores paused with a saved playback position. Explicit same-task activity recreation also preserves the open reader menu, chapter-search overlay, and live search query without changing the chapter.",
+			"note": "Host tests cover atomic rejection of invalid snapshots. The API 35 phone emulator regression restores the same task in a new process after HOME and am kill, preserving the perek, pasuk, and rendered intra-pasuk line; active recitation restores paused with a saved playback position. Explicit same-task activity recreation also preserves the open reader menu, chapter-search overlay, and live search query without changing the chapter. The compact commentary sheet restores its open state, live query, exact row scroll, and session-checked perushim, and focused-pasuk scripture rendering is asserted after recreation.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4343",
 				"https://github.com/bible-on-site/bible-on-site/pull/4401",
@@ -615,7 +618,8 @@
 				"https://github.com/bible-on-site/bible-on-site/pull/4424",
 				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/tools/reader-process-death.mjs",
 				"https://github.com/bible-on-site/bible-on-site/pull/4641",
-				"https://github.com/bible-on-site/bible-on-site/blob/devin/4326-transient-recreation/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TransientRecreationUiAutomatorTest.kt"
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TransientRecreationUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/4326-compact-perushim-recreation/app-android/app/src/androidTest/java/com/tanah/daily929/dev/CompactPerushimRecreationUiAutomatorTest.kt"
 			],
 			"criteria": ["adaptive-reading#AC-10"]
 		},
@@ -937,7 +941,7 @@
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "Offline startup reaches Home from bundled data. Starter/moadim caches, reconnect refresh, packaged-database .srcver adoption, atomic snapshot/cache replacement, revision probes, corrupt-cache degradation, and generation validation are implemented.",
-			"blocker": "Under review in #4290; not on master. MAUI in-place migration and live server integration remain outside this slice.",
+			"blocker": "MAUI in-place migration and live server integration remain outside this slice.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
 				"data-contracts#AC-4",
@@ -956,7 +960,7 @@
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "The Hebrew adaptive home shell, featured-card states, tiles, native navigation chrome, in-article and deep-link routing, one-action Home, duplicate-navigation protection, trailing-edge Back, and search host/results are implemented.",
-			"blocker": "Under review in #4290; not on master. Tanahpedia and daily-bulletin destinations remain scaffold content, and Home search does not yet autofocus the pushed field.",
+			"blocker": "Tanahpedia and daily-bulletin destinations remain scaffold content, and Home search does not yet autofocus the pushed field.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
 				"home-screen#AC-1",
@@ -977,7 +981,7 @@
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "The reusable UIPageViewController Swift wrapper consumes the public upstream FlipBook package and provides RTL physical spreads, compact companion access, cancellation, reduced-motion flat navigation, bounded realized pages, keyboard/touch turn direction, and resize/relaunch anchor restoration.",
-			"blocker": "Under review in #4290; not on master. Full gesture ownership across future galleries, selection and playback, the foldable/hinge matrix, and physical-device validation remain open.",
+			"blocker": "Full gesture ownership across future galleries, selection and playback, the foldable/hinge matrix, and physical-device validation remain open.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
 				"adaptive-reading#AC-2",
@@ -1012,7 +1016,7 @@
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "All 929 perakim read offline through lazy SQLite with rapid flip turns and last-learnt persistence. Taamim variants, retry states, and recitation pasuk selection are live.",
-			"blocker": "Under review in #4290; not on master. Home-first startup still needs final cold-open parity review; Shnayim Mikra, Tikkun Korim, focused-pasuk/perushim, progress hairlines, and illustrations remain later slices.",
+			"blocker": "Home-first startup still needs final cold-open parity review; Shnayim Mikra, Tikkun Korim, focused-pasuk/perushim, progress hairlines, and illustrations remain later slices.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
 				"perek-reader#AC-1",
@@ -1026,7 +1030,7 @@
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "Parasha, Masora and Moed readers use canonical ranges and flip navigation. Custom Haftara preferences persist, joined parashiyot keep aliyah layers, Masora is opt-in, Moadim cache/reconnect refresh works, and the calendar handles Jerusalem dates, weekend review, projections, and month return.",
-			"blocker": "Under review in #4290; not on master. Division recitation chaining, Masora/Moed full companion parity, sharing jumps, the calendar PDF artifact, and physical-device verification remain open.",
+			"blocker": "Division recitation chaining, Masora/Moed full companion parity, sharing jumps, and physical-device verification remain open.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
 				"division-readers#AC-1",
@@ -1046,15 +1050,19 @@
 		},
 		{
 			"platforms": ["ios"],
-			"status": "in-progress",
+			"status": "implemented",
 			"note": "Calendar PDF export resolves the selected month, year, or cycle against the shared manifest and hands the published PDF to iOS. Unavailable periods, missing artifacts, and manifest failures show Hebrew explanations; where applicable, the website fallback remains available.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4484",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-ios/TanahDaily929UITests/LearningCalendarChecks.swift"
+			],
 			"criteria": ["learning-calendar#AC-5"]
 		},
 		{
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "Authors and article details use starter/cache/offline retry. Reading-time badges, date overrides, author navigation, phrase-highlight plumbing, offline screen/author/perek/pasuk search, ranking, pasuk landing, and recent searches are implemented.",
-			"blocker": "Under review in #4290; not on master. Remote article/Tanahpedia/perush search, cache-bypass search-hit verification, the article progress hairline, and full physical-device validation remain open.",
+			"blocker": "Remote article/Tanahpedia/perush search, cache-bypass search-hit verification, the article progress hairline, and full physical-device validation remain open.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
 				"articles#AC-1",
@@ -1073,7 +1081,7 @@
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "Canonical preferences persist, clamp, and live-update open readers. Hebrew RTL is enforced; Dynamic Type/accessibility labels, font and letter-spacing controls, divine-name masking, Taamim variants, and content-link classification are implemented.",
-			"blocker": "Under review in #4290; not on master. Cloud sync, MAUI migration adoption, exhaustive English-locale justification/theme/VoiceOver device matrix, and full audio word-range validation remain open.",
+			"blocker": "Cloud sync, MAUI migration adoption, exhaustive English-locale justification/theme/VoiceOver device matrix, and full audio word-range validation remain open.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
 				"preferences-and-sync#AC-1",
@@ -1091,7 +1099,7 @@
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "Bundled-track playback ownership, mismatch/pending explanations, chapter/preview/selection playback, the autoscroll target, word cadence, speed/volume/pause controls, and lifecycle stop behavior are implemented with fixture, unit, and UI coverage.",
-			"blocker": "Under review in #4290; not on master. Real audio output was not proven on the no-audio simulator host; store-pack downloads, focused-pasuk integration, cloud sync, and physical-device interruption/resume validation remain open.",
+			"blocker": "Real audio output was not proven on the no-audio simulator host; store-pack downloads, focused-pasuk integration, cloud sync, and physical-device interruption/resume validation remain open.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
 				"recitation#AC-1",
@@ -1107,7 +1115,7 @@
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "The offline rolling daily-reminder planner/coordinator, persistence across restart, study-day scheduling, permission-denial settings flow, revoke/regrant recovery, cold-start tap routing, and foreign/malformed URL rejection are implemented.",
-			"blocker": "Under review in #4290; not on master. Real device delivery, legacy subscribed-install migration, and system-alert broadcast/operator-payload criteria remain outside this slice.",
+			"blocker": "Real device delivery, legacy subscribed-install migration, and system-alert broadcast/operator-payload criteria remain outside this slice.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
 				"notifications#AC-1",
@@ -1120,30 +1128,26 @@
 		},
 		{
 			"platforms": ["ios"],
-			"status": "in-progress",
+			"status": "implemented",
 			"note": "Contact, donations, terms/privacy surfaces, and article share-sheet link construction work offline.",
-			"blocker": "Under review in #4290; not on master. Bulletin joins, log export, and scripture/division sharing remain later slices.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
-			"criteria": [
-				"misc-screens#AC-1",
-				"misc-screens#AC-2",
-				"misc-screens#AC-4",
-				"sharing#AC-6",
-				"sharing#AC-7"
-			]
+			"criteria": ["misc-screens#AC-1", "misc-screens#AC-2", "misc-screens#AC-4", "sharing#AC-6", "sharing#AC-7"]
 		},
 		{
 			"platforms": ["ios"],
-			"status": "in-progress",
+			"status": "implemented",
 			"note": "The perek reader enters selection by long-press with haptic feedback, copies the displayed pasuk text, and shares a selection or the whole perek through the system share sheet.",
-			"blocker": "Not on master. Division-reader selection and share links remain.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4482",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-ios/Packages/TanahFoundation/Tests/TanahFoundationTests/ScriptureShareTests.swift"
+			],
 			"criteria": ["perek-reader#AC-6", "sharing#AC-1", "sharing#AC-2", "sharing#AC-5"]
 		},
 		{
 			"platforms": ["ios"],
 			"status": "in-progress",
 			"note": "The clean Debug scaffold build and UI-test harness boot offline from bundled assets with the API pinned unreachable.",
-			"blocker": "Under review in #4290; not on master. Store identity, versioning, release-artifact validation, and privacy-answer gates remain outside this slice.",
+			"blocker": "Store identity, versioning, release-artifact validation, and privacy-answer gates remain outside this slice.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": ["platform-and-release#AC-3"]
 		},

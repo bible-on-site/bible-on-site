@@ -147,16 +147,23 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
-    private func tapRTLSwitch(_ toggle: XCUIElement) {
+    func tapRTLSwitch(_ toggle: XCUIElement) {
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: 40, dy: 0))
             .tap()
     }
 
     @MainActor
-    private func waitForSwitchValue(_ expected: String, on toggle: XCUIElement) -> Bool {
+    func waitForSwitchValue(_ expected: String, on toggle: XCUIElement) -> Bool {
         let predicate = NSPredicate(format: "value == %@", expected)
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: toggle)
+        return XCTWaiter().wait(for: [expectation], timeout: 5) == .completed
+    }
+
+    @MainActor
+    private func waitForPickerValue(_ expected: String, on picker: XCUIElement) -> Bool {
+        let predicate = NSPredicate(format: "value == %@", expected)
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: picker)
         return XCTWaiter().wait(for: [expectation], timeout: 5) == .completed
     }
 
@@ -212,9 +219,66 @@ extension TanahDaily929UITests {
         let heading = app.staticTexts["הפטרה - \(custom)"]
         let scripture = app.scrollViews["ReadingUnitPrimaryPane"]
         XCTAssertTrue(scripture.waitForExistence(timeout: 8))
-        for _ in 0..<18 where !heading.exists || !heading.isHittable { scripture.swipeUp(velocity: .fast) }
-        XCTAssertTrue(heading.isHittable)
+        for _ in 0..<18 where !heading.exists || !heading.isHittable { scrollScripture(scripture, toward: heading) }
+        XCTAssertTrue(
+            heading.isHittable,
+            "Expected the Haftarah heading inside \(scripture.frame); actual frame \(heading.frame)"
+        )
         XCTAssertFalse(app.staticTexts["הפטרה - \(otherCustom)"].exists)
+    }
+
+    @MainActor
+    private func scrollScripture(_ scripture: XCUIElement, toward target: XCUIElement) {
+        guard target.exists else {
+            scripture.swipeUp(velocity: .fast)
+            return
+        }
+
+        // Fast swipes can jump past a lazy row. Once XCTest materializes the row,
+        // use its frame to move back toward the viewport center in either direction.
+        let viewport = scripture.frame
+        let targetFrame = target.frame
+        let centerOffset = targetFrame.midY - viewport.midY
+        let dragDistance = min(
+            max(abs(centerOffset) + targetFrame.height / 2, viewport.height * 0.08),
+            viewport.height * 0.36
+        )
+        let start = scripture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: 0, dy: centerOffset >= 0 ? -dragDistance : dragDistance))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
+
+    @MainActor
+    func verifyPreferencesUpdateMasoraTile(app: XCUIApplication) {
+        let preferences = app.buttons["HomePreferences"]
+        let masora = app.buttons["HomeMasora"]
+        let back = app.buttons["TopBarBackButton"]
+        let toggle = app.switches["MasoraMenuEnabled"]
+        // XCTest reports the whole RTL Form row; the switch is inset from its left edge.
+        let switchControl = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 40, dy: 0))
+
+        tapWhenNavigationIdle(preferences, in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+        XCTAssertEqual(toggle.value as? String, "0")
+        switchControl.tap()
+        XCTAssertTrue(waitForSwitchValue("1", on: toggle))
+        captureScreenshot(name: "after-preferences-masora-enabled")
+        verifyScripturePreferences(app: app)
+        tapWhenNavigationIdle(back, in: app)
+        XCTAssertTrue(masora.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+
+        tapWhenNavigationIdle(preferences, in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+        switchControl.tap()
+        XCTAssertTrue(waitForSwitchValue("0", on: toggle))
+        tapWhenNavigationIdle(back, in: app)
+        XCTAssertTrue(preferences.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+        XCTAssertFalse(masora.exists)
     }
 
     @MainActor
@@ -231,13 +295,13 @@ extension TanahDaily929UITests {
         picker.tap()
         XCTAssertTrue(app.buttons["תחתון"].waitForExistence(timeout: 5))
         app.buttons["תחתון"].tap()
-        XCTAssertEqual(picker.value as? String, "תחתון")
+        XCTAssertTrue(waitForPickerValue("תחתון", on: picker))
         switchControl.tap()
-        XCTAssertEqual(masking.value as? String, "0")
+        XCTAssertTrue(waitForSwitchValue("0", on: masking))
         captureScreenshot(name: "after-scripture-preferences-tachton-unmasked")
         picker.tap()
         XCTAssertTrue(app.buttons["עליון"].waitForExistence(timeout: 5))
         app.buttons["עליון"].tap()
-        XCTAssertEqual(picker.value as? String, "עליון")
+        XCTAssertTrue(waitForPickerValue("עליון", on: picker))
     }
 }

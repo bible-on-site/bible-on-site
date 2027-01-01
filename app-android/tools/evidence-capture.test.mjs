@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
 	captureFileName,
 	classifyInterference,
+	findNodeBounds,
 	parseArgs,
 	planSurfaces,
 	SURFACE_PLAN,
@@ -40,7 +41,7 @@ test("parseArgs splits the surface selection", () => {
 
 test("planSurfaces defaults to the full ordered plan", () => {
 	assert.deepEqual(planSurfaces(undefined), [...SURFACE_PLAN]);
-	assert.equal(planSurfaces(undefined).length, 10);
+	assert.equal(planSurfaces(undefined).length, 12);
 });
 
 test("planSurfaces preserves the requested order and validates names", () => {
@@ -56,6 +57,19 @@ test("captureFileName numbers frames in plan order", () => {
 	assert.equal(captureFileName("after", "parasha-reader"), "after-08-parasha-reader.png");
 	assert.equal(captureFileName("after", "tiqqun-rollers"), "after-09-tiqqun-rollers.png");
 	assert.equal(captureFileName("after", "tiqqun-tik"), "after-10-tiqqun-tik.png");
+	assert.equal(captureFileName("after", "tiqqun-noach-open"), "after-11-tiqqun-noach-open.png");
+	assert.equal(captureFileName("after", "tiqqun-noach-peek"), "after-12-tiqqun-noach-peek.png");
+});
+
+test("findNodeBounds selects repeated resource ids by occurrence", () => {
+	const xml = [
+		'<node resource-id="com.tanah.daily929:id/ParashaRow" bounds="[0,10][100,60]"/>',
+		'<node resource-id="com.tanah.daily929:id/ParashaRow" bounds="[0,70][100,120]"/>',
+	].join("");
+
+	assert.deepEqual(findNodeBounds(xml, "ParashaRow", "example.pkg"), [0, 10, 100, 60]);
+	assert.deepEqual(findNodeBounds(xml, "ParashaRow", "example.pkg", 1), [0, 70, 100, 120]);
+	assert.equal(findNodeBounds(xml, "ParashaRow", "example.pkg", 2), null);
 });
 
 test("every plan surface declares a marker and bounded scrolls", () => {
@@ -94,7 +108,11 @@ test("every plan automation id exists in the app main sources", () => {
 	for (const surface of SURFACE_PLAN) {
 		const ids = [surface.marker, ...surface.steps.map((step) => step.target)];
 		for (const id of ids) {
-			assert.ok(corpus.includes(`"${id}"`), `${surface.name} references automation id ${id} which does not exist in app main sources`);
+			if (/^TiqqunRow-\d+-\d+$/.test(id)) {
+				assert.ok(corpus.includes('"TiqqunRow-'), `${surface.name} references row id ${id} but rows have no automation ids`);
+			} else {
+				assert.ok(corpus.includes(`"${id}"`), `${surface.name} references automation id ${id} which does not exist in app main sources`);
+			}
 		}
 	}
 });

@@ -2,6 +2,9 @@ package com.tanah.daily929.dev.reader.ui
 
 import com.tanah.daily929.dev.content.SqliteDatabase
 import com.tanah.daily929.dev.content.SqliteRow
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -64,6 +67,44 @@ class PerekLoadDatabaseLifetimeTest {
         assertTrue(database.closed)
     }
 
+    /** Recreation must not wait behind bundled-content validation that is still opening the first connection. */
+    @Test
+    fun `close during a slow first open retires immediately and discards the late connection`() {
+        val database = FakeSqliteDatabase()
+        val openStarted = CountDownLatch(1)
+        val finishOpen = CountDownLatch(1)
+        val lifetime = PerekLoadDatabaseLifetime({
+            openStarted.countDown()
+            check(finishOpen.await(AWAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "test open was not released" }
+            database
+        }, DB_UNAVAILABLE)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val acquire = executor.submit<String> {
+                try {
+                    lifetime.acquire()
+                    "acquired"
+                } catch (error: IllegalStateException) {
+                    error.message
+                }
+            }
+            assertTrue(
+                "the first database open did not start",
+                openStarted.await(AWAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+            )
+
+            val close = executor.submit { lifetime.close() }
+            close.get(AWAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            finishOpen.countDown()
+
+            assertEquals(DB_UNAVAILABLE, acquire.get(AWAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            assertTrue(database.closed)
+        } finally {
+            finishOpen.countDown()
+            executor.shutdownNow()
+        }
+    }
+
     /** A failed bundled-database open does not repeatedly recopy and reprobe the same broken payload. */
     @Test
     fun `an open failure is terminal for the surface lifetime`() {
@@ -104,5 +145,6 @@ class PerekLoadDatabaseLifetimeTest {
 
     private companion object {
         const val DB_UNAVAILABLE = "מסד הנתונים אינו זמין"
+        const val AWAIT_TIMEOUT_SECONDS = 5L
     }
 }

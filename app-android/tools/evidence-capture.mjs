@@ -95,6 +95,25 @@ export const SURFACE_PLAN = Object.freeze([
 		],
 		marker: "TiqqunParchment",
 	},
+	{
+		name: "tiqqun-noach-open",
+		steps: [
+			{ target: "HomeParasha", scrolls: 5 },
+			{ target: "ParashaRow", occurrence: 1, scrolls: 0, waitMs: 15_000 },
+			{ target: "ParashaScrollChip", scrolls: 0, waitMs: 10_000 },
+		],
+		marker: "TiqqunParchment",
+	},
+	{
+		name: "tiqqun-noach-peek",
+		steps: [
+			{ target: "HomeParasha", scrolls: 5 },
+			{ target: "ParashaRow", occurrence: 1, scrolls: 0, waitMs: 15_000 },
+			{ target: "ParashaScrollChip", scrolls: 0, waitMs: 10_000 },
+			{ target: "TiqqunRow-6-31", scrolls: 0, waitMs: 15_000 },
+		],
+		marker: "TiqqunParchment",
+	},
 ]);
 
 export function parseArgs(argv) {
@@ -134,6 +153,28 @@ export function planSurfaces(surfaceNames) {
 export function captureFileName(tag, surfaceName) {
 	const index = SURFACE_PLAN.findIndex((surface) => surface.name === surfaceName) + 1;
 	return `${tag}-${String(index).padStart(2, "0")}-${surfaceName}.png`;
+}
+
+/** Finds the occurrence-th node carrying an automation resource id in a uiautomator XML dump. */
+export function findNodeBounds(xml, resId, pkg, occurrence = 0) {
+	const needles = [
+		`resource-id="com.tanah.daily929:id/${resId}"`,
+		`resource-id="${pkg}:id/${resId}"`,
+	];
+	for (const needle of needles) {
+		let searchFrom = 0;
+		for (let index = 0; ; index += 1) {
+			const at = xml.indexOf(needle, searchFrom);
+			if (at === -1) break;
+			if (index === occurrence) {
+				const tail = xml.slice(at, at + 2_000);
+				const bounds = tail.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+				if (bounds) return bounds.slice(1).map(Number);
+			}
+			searchFrom = at + needle.length;
+		}
+	}
+	return null;
 }
 
 export function classifyInterference({ packagePresent, activityResolves }) {
@@ -203,19 +244,8 @@ export function createDevice(args, exec = spawnSync) {
 		}
 	}
 
-	function nodeBounds(xml, resId) {
-		const needles = [
-			`resource-id="com.tanah.daily929:id/${resId}"`,
-			`resource-id="${args.pkg}:id/${resId}"`,
-		];
-		for (const needle of needles) {
-			const at = xml.indexOf(needle);
-			if (at === -1) continue;
-			const tail = xml.slice(at, at + 2_000);
-			const bounds = tail.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
-			if (bounds) return bounds.slice(1).map(Number);
-		}
-		return null;
+	function nodeBounds(xml, resId, occurrence = 0) {
+		return findNodeBounds(xml, resId, args.pkg, occurrence);
 	}
 
 	function tap(center) {
@@ -277,13 +307,18 @@ export function createDevice(args, exec = spawnSync) {
 		}, 45_000);
 		const screen = screenSize();
 		for (const step of surface.steps) {
+			const occurrence = step.occurrence ?? 0;
 			if (step.waitMs) {
-				await waitFor(`${step.target} to render`, () => nodeBounds(xmlLive(), step.target), step.waitMs);
+				await waitFor(
+					`${step.target} to render`,
+					() => nodeBounds(xmlLive(), step.target, occurrence),
+					step.waitMs,
+				);
 			}
 			let tapped = false;
 			for (let attempt = 0; attempt <= step.scrolls && !tapped; attempt += 1) {
 				const xml = xmlLive();
-				const target = nodeBounds(xml, step.target);
+				const target = nodeBounds(xml, step.target, occurrence);
 				const center = target ? [(target[0] + target[2]) / 2, (target[1] + target[3]) / 2] : null;
 				if (center && centerTappable(center, screen.height)) {
 					tap(center);
