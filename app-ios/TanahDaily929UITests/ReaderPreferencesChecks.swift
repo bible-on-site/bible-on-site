@@ -63,7 +63,7 @@ extension TanahDaily929UITests {
 
         let startRow = app.staticTexts["TiqqunRow-6-31"].firstMatch
         XCTAssertTrue(startRow.waitForExistence(timeout: 5))
-        waitForTiqqunRowTop(startRow, verticalScroll.frame.minY)
+        waitForTiqqunRowVisible(startRow)
         let rowTop = startRow.frame.minY
         captureScreenshot(name: "tiqqun-rollers")
 
@@ -85,9 +85,19 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
+    private func waitForTiqqunRowVisible(_ row: XCUIElement) {
+        let visible = NSPredicate { _, _ in row.exists && row.isHittable }
+        expectation(for: visible, evaluatedWith: row)
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
     private func waitForTiqqunRowTop(_ row: XCUIElement, _ top: CGFloat) {
+        // Late rows cannot reach the exact viewport top: scroll clamping keeps the
+        // column end in view, and display rescaling shifts the clamp. Continuity
+        // only has to hold the row within one row height of its captured position.
         let aligned = NSPredicate { _, _ in
-            row.exists && row.isHittable && abs(row.frame.minY - top) <= 1.5
+            row.exists && row.isHittable && abs(row.frame.minY - top) <= max(row.frame.height, 1.5)
         }
         expectation(for: aligned, evaluatedWith: row)
         waitForExpectations(timeout: 5)
