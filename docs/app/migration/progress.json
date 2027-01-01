@@ -606,14 +606,16 @@
 		{
 			"platforms": ["android"],
 			"status": "verified",
-			"note": "Host tests cover atomic rejection of invalid snapshots. The API 35 phone emulator regression restores the same task in a new process after HOME and am kill, preserving the perek, pasuk, and rendered intra-pasuk line; active recitation restores paused with a saved playback position.",
+			"note": "Host tests cover atomic rejection of invalid snapshots. The API 35 phone emulator regression restores the same task in a new process after HOME and am kill, preserving the perek, pasuk, and rendered intra-pasuk line; active recitation restores paused with a saved playback position. Explicit same-task activity recreation also preserves the open reader menu, chapter-search overlay, and live search query without changing the chapter.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4343",
 				"https://github.com/bible-on-site/bible-on-site/pull/4401",
 				"https://github.com/bible-on-site/bible-on-site/pull/4411",
 				"https://github.com/bible-on-site/bible-on-site/pull/4423",
 				"https://github.com/bible-on-site/bible-on-site/pull/4424",
-				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/tools/reader-process-death.mjs"
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/tools/reader-process-death.mjs",
+				"https://github.com/bible-on-site/bible-on-site/pull/4641",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/4326-transient-recreation/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TransientRecreationUiAutomatorTest.kt"
 			],
 			"criteria": ["adaptive-reading#AC-10"]
 		},

@@ -36,15 +36,29 @@ internal class ReaderSearchOverlay(
     val isOpen: Boolean
         get() = composeView != null
 
+    /** The live query while the overlay is open, or null after it closes. */
+    val querySnapshot: String?
+        get() = state?.query
+
     /** Opens the search over the reader — idempotent while already open. */
     fun open() {
+        openWithQuery(currentFocusedPasuk(), restoredQuery = "")
+    }
+
+    /** Reopens recreation state with its exact corpus scope even before the focused pasuk finishes rendering. */
+    fun openRestored(restoredQuery: String, focusedPasuk: Int?) {
+        openWithQuery(focusedPasuk?.takeIf { it > 0 }, restoredQuery)
+    }
+
+    private fun currentFocusedPasuk(): Int? = surface.perushimChrome.focusedPasuk.overlay
+        .takeIf { it.isShowing }
+        ?.focusedPasukNum
+        ?.takeIf { it > 0 }
+
+    private fun openWithQuery(focusedPasuk: Int?, restoredQuery: String) {
         if (composeView != null) {
             return
         }
-        val focusedPasuk = surface.perushimChrome.focusedPasuk.overlay
-            .takeIf { it.isShowing }
-            ?.focusedPasukNum
-            ?.takeIf { it > 0 }
         // Only the focused-pasuk surface narrows the kind list. Ordinary
         // chapter search keeps every kind available; the content providers
         // still read the chapter/pasuk corpus scope below (#2466).
@@ -65,6 +79,7 @@ internal class ReaderSearchOverlay(
             },
             controller = scopedController,
         )
+        screenState.query = restoredQuery
         // The placeholder scopes to the current unit source — the focused
         // pasuk adds its Hebrew letter exactly like the focused reader header.
         environment.catalog?.perekSource(surface.displayedPerekId)?.let { source ->
