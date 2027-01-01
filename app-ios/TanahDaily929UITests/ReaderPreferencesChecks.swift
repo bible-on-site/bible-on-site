@@ -50,26 +50,59 @@ extension TanahDaily929UITests {
 
     @MainActor
     func testTiqqunOpensFromTheParashaInBothCasings() {
-        let app = launchIsolatedApp()
+        let app = launchIsolatedApp(reduceMotion: true)
         openParasha("נח", in: app)
         app.buttons["ReadingUnitTiqqun"].firstMatch.tap()
 
+        let verticalScroll = app.scrollViews["TiqqunVerticalScroll"]
         let next = app.buttons["TiqqunNextColumn"]
+        XCTAssertTrue(verticalScroll.waitForExistence(timeout: 10))
         XCTAssertTrue(next.waitForExistence(timeout: 10))
+        app.buttons["ספר תורה"].firstMatch.tap()
+        app.buttons["עצי חיים"].firstMatch.tap()
+
         let startRow = app.staticTexts["TiqqunRow-6-31"].firstMatch
         XCTAssertTrue(startRow.waitForExistence(timeout: 5))
-        let startRowVisible = NSPredicate { _, _ in startRow.isHittable }
-        expectation(for: startRowVisible, evaluatedWith: startRow)
-        waitForExpectations(timeout: 5)
+        waitForTiqqunRowVisible(startRow)
+        let rowTop = startRow.frame.minY
         captureScreenshot(name: "tiqqun-rollers")
-        app.buttons["תיק"].firstMatch.tap()
-        captureScreenshot(name: "tiqqun-tik")
-        app.buttons["ניקוד וטעמים"].firstMatch.tap()
+
         next.tap()
+        let secondRow = app.staticTexts["TiqqunRow-7-31"].firstMatch
+        XCTAssertTrue(secondRow.waitForExistence(timeout: 5))
+        waitForTiqqunRowTop(secondRow, rowTop)
+
+        app.buttons["תיק"].firstMatch.tap()
+        waitForTiqqunRowTop(secondRow, rowTop)
+        captureScreenshot(name: "tiqqun-tik")
+
+        app.buttons["ניקוד וטעמים"].firstMatch.tap()
+        // Display rescaling shrinks the letters, so the column shortens and the
+        // clamp boundary moves; only visibility survives that transition exactly.
+        waitForTiqqunRowVisible(secondRow)
         captureScreenshot(name: "tiqqun-pointed-second-column")
 
         app.buttons["TiqqunClose"].tap()
         XCTAssertTrue(app.staticTexts["ReadingUnitFirstPasuk"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    private func waitForTiqqunRowVisible(_ row: XCUIElement) {
+        let visible = NSPredicate { _, _ in row.exists && row.isHittable }
+        expectation(for: visible, evaluatedWith: row)
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
+    private func waitForTiqqunRowTop(_ row: XCUIElement, _ top: CGFloat) {
+        // Late rows cannot reach the exact viewport top: scroll clamping keeps the
+        // column end in view, and display rescaling shifts the clamp. Continuity
+        // only has to hold the row within one row height of its captured position.
+        let aligned = NSPredicate { _, _ in
+            row.exists && row.isHittable && abs(row.frame.minY - top) <= max(row.frame.height, 1.5)
+        }
+        expectation(for: aligned, evaluatedWith: row)
+        waitForExpectations(timeout: 5)
     }
 
     @MainActor
