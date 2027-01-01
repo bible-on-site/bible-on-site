@@ -23,6 +23,9 @@ internal enum class TiqqunCasing(val id: String, val label: String, val automati
     TIK("tik", "תיק", "TiqqunCasingTikChip"),
 }
 
+/** One scroll row temporarily shown in its vocalized form. */
+internal data class TiqqunPeekedRow(val columnNumber: Int, val rowIndex: Int)
+
 /** The scroll columns of the open parasha and the reader's choices for them. */
 internal class TiqqunState(private val store: PreferenceKeyValueStore) {
     /** Unit the loaded [columns] belong to. */
@@ -34,6 +37,11 @@ internal class TiqqunState(private val store: PreferenceKeyValueStore) {
         private set
 
     var view by mutableStateOf(TiqqunView.SCROLL)
+        private set
+
+    /** The row currently vocalized in place on the scroll side. */
+    var peekedRow by mutableStateOf<TiqqunPeekedRow?>(null)
+        private set
 
     /** The chosen outside, kept between visits. */
     var casing by mutableStateOf(
@@ -48,6 +56,7 @@ internal class TiqqunState(private val store: PreferenceKeyValueStore) {
     fun show(unitId: Int, columns: List<ScrollColumn>) {
         this.columns = columns
         this.unitId = unitId
+        peekedRow = null
     }
 
     fun choose(casing: TiqqunCasing) {
@@ -55,9 +64,22 @@ internal class TiqqunState(private val store: PreferenceKeyValueStore) {
         store.putString(KEY_CASING, casing.id)
     }
 
-    /** A tap moves between the scroll letters and the vocalized text of the same rows. */
+    /** Chooses one text view; a row peek belongs to the scroll side alone. */
+    fun choose(view: TiqqunView) {
+        if (this.view != view) {
+            peekedRow = null
+        }
+        this.view = view
+    }
+
+    /** Shows [rowIndex] of [columnNumber] vocalized in place, or closes that row when it is already shown. */
+    fun togglePeek(columnNumber: Int, rowIndex: Int) {
+        peekedRow = TiqqunPeekedRow(columnNumber, rowIndex).takeUnless { it == peekedRow }
+    }
+
+    /** A coarse activation moves between the scroll letters and the vocalized text of the same rows. */
     fun toggleText() {
-        view = if (view == TiqqunView.SCROLL) TiqqunView.POINTED else TiqqunView.SCROLL
+        choose(if (view == TiqqunView.SCROLL) TiqqunView.POINTED else TiqqunView.SCROLL)
     }
 
     private companion object {

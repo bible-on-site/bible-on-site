@@ -76,16 +76,16 @@ coverage and letter-count checks.
 
 The Parasha reader opens a unit as scroll columns: one line per scroll row,
 scaled so the longest row fits, with the section and song spaces from the
-blocks. A phone in portrait shows one side at a time, and tapping the parchment
-moves between the scroll spelling and the vocalized text. Tablets and landscape
-can show both sides. The reader remembers whether the scroll sits on bare
-rollers or in a תיק. `TikkunFlowView` keeps its greedy flow for books outside
-the Torah and for the chapter reader.
+blocks. It opens on the parasha's first row, keeps the open column and row when
+the view changes, and lets a scroll row peek at its vocalized text in place.
+A phone in portrait shows one side at a time, and tapping a vocalized row
+returns to the scroll spelling in the same place. Tablets and landscape can
+show both sides. The reader remembers whether the scroll sits on bare rollers
+or in a תיק. `TikkunFlowView` keeps its greedy flow for books outside the
+Torah and for the chapter reader.
 
 Still to bring forward from the website: the Blender-rendered casing, pointer
-and cloth; opening and navigation by the parasha's first row; keeping the open
-column and row across view changes; row-by-row peeking at the vocalized text;
-special days; aliyah division choices; and the haftarah treatment.
+and cloth; special days; aliyah division choices; and the haftarah treatment.
 
 ### 3. iOS
 
