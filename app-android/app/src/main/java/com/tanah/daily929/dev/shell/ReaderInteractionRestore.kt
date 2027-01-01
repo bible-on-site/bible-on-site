@@ -111,7 +111,7 @@ internal data class ReaderInteractionRestore(
         }
 
         private fun deserializeV3(payload: String): ReaderInteractionRestore? {
-            val fields = payload.split(';', limit = V3_FIELD_COUNT)
+            val fields = payload.split(';')
                 .takeIf { it.size == V3_FIELD_COUNT && it.first() == VERSION_V3 }
                 ?: return null
             return parseV3Core(fields)?.let { core ->

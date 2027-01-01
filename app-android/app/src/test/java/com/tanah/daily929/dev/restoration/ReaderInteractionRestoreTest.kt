@@ -29,6 +29,7 @@ class ReaderInteractionRestoreTest {
         assertNull(ReaderInteractionRestore.deserialize("readerv3;0;0;;;;0;0;%2;"))
         assertNull(ReaderInteractionRestore.deserialize("readerv3;0;0;;;;0;0;%zz;"))
         assertNull(ReaderInteractionRestore.deserialize("readerv3;0;0;;;;0;0;100%;"))
+        assertNull(ReaderInteractionRestore.deserialize(search.serialize().replace("%3B", ";")))
     }
 
     /** Schema v1 companion payloads remain readable and simply carry no logical text selection. */
