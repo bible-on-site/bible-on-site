@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev
 
+import android.view.Choreographer
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -8,6 +9,8 @@ import androidx.test.uiautomator.Until
 import com.tanah.daily929.dev.reader.ui.PerekReaderController
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 import com.tanah.daily929.dev.search.ui.SearchAutomation
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -41,14 +44,26 @@ class TransientRecreationUiAutomatorTest {
     fun exitPromptSurvivesActivityRecreationAndEscapeLeavesHomeOpen() {
         harness.assumeProductShellLane()
         harness.launchHome()
-        assertTrue(device.pressBack())
+        // Home's accessibility tree can appear before the first rendered frame wires the
+        // window's platform Back callback. Wait for frame delivery before injecting the key.
+        val frameDelivered = CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            Choreographer.getInstance().postFrameCallback { frameDelivered.countDown() }
+        }
+        assertTrue(
+            "host did not deliver an initial rendered frame",
+            frameDelivered.await(ADAPTIVE_CONTENT_TIMEOUT_MS, TimeUnit.MILLISECONDS),
+        )
+        // UiAutomator's return value is its fixed one-second accessibility-event wait,
+        // not key delivery; the exit contract is the outcome assertion below.
+        device.pressBack()
         assertTrue(harness.waitForResource(EXIT_PROMPT))
         recreate()
         assertTrue("exit prompt did not survive recreation", harness.waitForResource(EXIT_PROMPT))
         assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))
         assertTrue("Escape did not dismiss the exit prompt", harness.waitUntilGone(EXIT_PROMPT))
         assertTrue(harness.waitForResource(ID_HOME_SCROLL))
-        assertTrue(device.pressBack())
+        device.pressBack()
         assertTrue("back did not reopen the exit prompt after Escape", harness.waitForResource(EXIT_PROMPT))
     }
 
