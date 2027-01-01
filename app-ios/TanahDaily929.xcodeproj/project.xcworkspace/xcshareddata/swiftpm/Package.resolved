@@ -5,7 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/doradsoft/flip-book.git",
       "state" : {
-        "revision" : "10c59fb4b0f849ea2987c57c2d15591a8a57cdaf"
+        "revision" : "af2df7f1f1c51a52f07f65ff6c00e7c22c5d41c7",
+        "version" : "0.1.8"
       }
     }
   ],

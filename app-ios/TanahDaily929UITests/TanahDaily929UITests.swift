@@ -126,6 +126,7 @@ final class TanahDaily929UITests: XCTestCase {
         XCTAssertTrue(source.exists)
         let nextButton = app.buttons["ReaderNextPerek"]
         performProgrammaticTurn(source: source, nextButton: nextButton)
+        assertReaderSource(source, equals: "בראשית ב")
         captureScreenshot(name: "after-reader-flip-book-programmatic-turn")
 
         let primary = app.descendants(matching: .any).matching(identifier: "ReaderPrimaryPane").firstMatch
@@ -145,19 +146,30 @@ final class TanahDaily929UITests: XCTestCase {
     }
 
     @MainActor
-    func performProgrammaticTurn(source: XCUIElement, nextButton: XCUIElement) {
-        let initialSource = source.label
-        XCTAssertTrue(nextButton.waitForExistence(timeout: 5))
-        nextButton.tap()
-        let changedPredicate = NSPredicate(format: "label != %@", initialSource)
-        expectation(for: changedPredicate, evaluatedWith: source)
-        waitForExpectations(timeout: 5)
-    }
+    func testReaderInteractiveHebrewCurlDirectionRoundTrip() {
+        let app = launchIsolatedApp(homePerekID: 2)
 
-    // The reader uses the detail width left after the sidebar. Narrow iPads use the sheet too.
-    @MainActor
-    private func expectsSpread(in flipBook: XCUIElement) -> Bool {
-        UIDevice.current.userInterfaceIdiom == .pad && flipBook.frame.width >= 800
+        let dailyPerek = app.buttons["HomeDailyPerek"]
+        XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
+        dailyPerek.tap()
+
+        let flipBook = app.descendants(matching: .any).matching(identifier: "ReaderFlipBook").firstMatch
+        XCTAssertTrue(flipBook.waitForExistence(timeout: 8))
+        let scrollBook = app.descendants(matching: .any).matching(identifier: "ReaderFlipBookScroll")
+            .firstMatch
+        XCTAssertFalse(scrollBook.exists)
+        let source = app.descendants(matching: .any).matching(identifier: "ReaderPerekSource").firstMatch
+        assertReaderSource(source, equals: "בראשית ב")
+        verifySpreadPairing(app: app, flipBook: flipBook, source: source)
+
+        dragHebrewTurn(on: flipBook, advancing: true)
+        assertReaderSource(source, equals: "בראשית ג")
+        verifySpreadPairing(app: app, flipBook: flipBook, source: source)
+        captureScreenshot(name: "after-reader-hebrew-curl-rightward-advance")
+
+        dragHebrewTurn(on: flipBook, advancing: false)
+        assertReaderSource(source, equals: "בראשית ב")
+        verifySpreadPairing(app: app, flipBook: flipBook, source: source)
     }
 
     @MainActor
@@ -272,23 +284,6 @@ final class TanahDaily929UITests: XCTestCase {
         let end = surface.coordinate(withNormalizedOffset: CGVector(dx: toX, dy: 0.48))
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: hold)
     }
-
-    func captureScreenshot(name: String) {
-        let screenshot = XCUIScreen.main.screenshot()
-        let attachment = XCTAttachment(screenshot: screenshot)
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-        // The xcresult bundle never leaves the CI runner, so mirror every capture
-        // as a plain PNG the workflow can upload as visual evidence.
-        let directory = URL(fileURLWithPath: "/tmp/tanah-ui-screenshots", isDirectory: true)
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try screenshot.pngRepresentation.write(to: directory.appendingPathComponent("\(name).png"))
-        } catch {
-            print("screenshot mirror failed for \(name): \(error)")
-        }
-    }
 }
 
 extension TanahDaily929UITests {
@@ -298,20 +293,6 @@ extension TanahDaily929UITests {
         let readiness = NSPredicate(format: "value == %@", "interactive-pop-ready")
         expectation(for: readiness, evaluatedWith: probe)
         waitForExpectations(timeout: 5)
-    }
-
-    @MainActor
-    func waitForNavigationIdle(in app: XCUIApplication) {
-        let probe = app.descendants(matching: .any).matching(identifier: "ShellNavigationIdleProbe").firstMatch
-        let readiness = NSPredicate(format: "value == %@", "navigation-idle")
-        expectation(for: readiness, evaluatedWith: probe)
-        waitForExpectations(timeout: 5)
-    }
-
-    @MainActor
-    func tapWhenNavigationIdle(_ element: XCUIElement, in app: XCUIApplication) {
-        waitForNavigationIdle(in: app)
-        element.tap()
     }
 
     @MainActor

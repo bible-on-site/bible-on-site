@@ -88,6 +88,7 @@
 		86B30C571FA4FD1B038E1901 /* PerekCatalogServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D48CF73215A9DBABA67939 /* PerekCatalogServiceTests.swift */; };
 		7F2B60D75D0343C2B39EB881 /* ShellViewModelScenePhaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D1A4CCE91764C3E93C5E102 /* ShellViewModelScenePhaseTests.swift */; };
 		AA1000000000000000000001 /* TanahDaily929UITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000003 /* TanahDaily929UITests.swift */; };
+		57A71C710000000000000001 /* TanahDaily929UITestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A71C710000000000000002 /* TanahDaily929UITestSupport.swift */; };
 		CA1E13000000000000000001 /* LearningCalendarChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1E13000000000000000002 /* LearningCalendarChecks.swift */; };
 		57A71C310000000000000001 /* StaticInfoScreensChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A71C310000000000000002 /* StaticInfoScreensChecks.swift */; };
 		57A71C610000000000000001 /* BookmarksChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A71C610000000000000002 /* BookmarksChecks.swift */; };
@@ -194,6 +195,7 @@
 		8D1A4CCE91764C3E93C5E102 /* ShellViewModelScenePhaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellViewModelScenePhaseTests.swift; sourceTree = "<group>"; };
 		AA1000000000000000000002 /* TanahDaily929UITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TanahDaily929UITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA1000000000000000000003 /* TanahDaily929UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TanahDaily929UITests.swift; sourceTree = "<group>"; };
+		57A71C710000000000000002 /* TanahDaily929UITestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TanahDaily929UITestSupport.swift; sourceTree = "<group>"; };
 		CA1E13000000000000000002 /* LearningCalendarChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningCalendarChecks.swift; sourceTree = "<group>"; };
 		57A71C310000000000000002 /* StaticInfoScreensChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StaticInfoScreensChecks.swift; sourceTree = "<group>"; };
 		57A71C610000000000000002 /* BookmarksChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarksChecks.swift; sourceTree = "<group>"; };
@@ -342,6 +344,7 @@
 			children = (
 				AA1000000000000000000021 /* ArticleDetailAccessibilityChecks.swift */,
 				AA1000000000000000000003 /* TanahDaily929UITests.swift */,
+				57A71C710000000000000002 /* TanahDaily929UITestSupport.swift */,
 				CA1E13000000000000000002 /* LearningCalendarChecks.swift */,
 				57A71C310000000000000002 /* StaticInfoScreensChecks.swift */,
 				57A71C610000000000000002 /* BookmarksChecks.swift */,
@@ -603,6 +606,7 @@
 			files = (
 				AA1000000000000000000020 /* ArticleDetailAccessibilityChecks.swift in Sources */,
 				AA1000000000000000000001 /* TanahDaily929UITests.swift in Sources */,
+				57A71C710000000000000001 /* TanahDaily929UITestSupport.swift in Sources */,
 				CA1E13000000000000000001 /* LearningCalendarChecks.swift in Sources */,
 				57A71C310000000000000001 /* StaticInfoScreensChecks.swift in Sources */,
 				57A71C610000000000000001 /* BookmarksChecks.swift in Sources */,
@@ -979,8 +983,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/doradsoft/flip-book.git";
 			requirement = {
-				kind = revision;
-				revision = 10c59fb4b0f849ea2987c57c2d15591a8a57cdaf;
+				kind = exactVersion;
+				version = 0.1.8;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

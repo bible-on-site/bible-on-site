@@ -245,6 +245,56 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
+    func testReducedMotionHebrewScrollDirectionRoundTrip() {
+        let app = launchIsolatedApp(homePerekID: 2, reduceMotion: true)
+        let dailyPerek = app.buttons["HomeDailyPerek"]
+        XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
+        dailyPerek.tap()
+
+        let reader = app.descendants(matching: .any).matching(identifier: "ReaderFlipBookScroll")
+            .firstMatch
+        XCTAssertTrue(reader.waitForExistence(timeout: 8))
+        let curlBook = app.descendants(matching: .any).matching(identifier: "ReaderFlipBook")
+            .firstMatch
+        XCTAssertFalse(curlBook.exists)
+        let source = reader.staticTexts["ReaderPerekSource"].firstMatch
+        assertReaderSource(source, equals: "בראשית ב")
+        verifySpreadPairing(app: app, flipBook: reader, source: source)
+
+        dragHebrewTurn(on: reader, advancing: true)
+        assertReaderSource(source, equals: "בראשית ג")
+        verifySpreadPairing(app: app, flipBook: reader, source: source)
+
+        dragHebrewTurn(on: reader, advancing: false)
+        assertReaderSource(source, equals: "בראשית ב")
+        verifySpreadPairing(app: app, flipBook: reader, source: source)
+
+        dragHebrewTurn(on: reader, advancing: false)
+        assertReaderSource(source, equals: "בראשית א")
+
+        dragHebrewTurn(on: reader, advancing: false)
+        assertReaderSourceRemains(source, equals: "בראשית א")
+    }
+
+    @MainActor
+    private func assertReaderSourceRemains(
+        _ source: XCUIElement,
+        equals expected: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let changed = NSPredicate(format: "label != %@", expected)
+        let expectation = XCTNSPredicateExpectation(predicate: changed, object: source)
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [expectation], timeout: 1.5),
+            .timedOut,
+            "Expected reader source to remain \(expected), saw \(source.label)",
+            file: file,
+            line: line
+        )
+    }
+
+    @MainActor
     func testCalendarReaderAtAX5WithReduceMotion() {
         let app = launchIsolatedApp(
             homePerekID: 1, accessibilityTextSize: true, recitationFixture: true, reduceMotion: true)
@@ -286,6 +336,7 @@ extension TanahDaily929UITests {
         assertReaderControl(stop, label: "עצירה", in: app)
         stop.tap()
         performProgrammaticTurn(source: source, nextButton: next)
+        assertReaderSource(source, equals: "בראשית ב")
         assertReaderControl(previous, label: "הפרק הקודם", in: app)
         performProgrammaticTurn(source: source, nextButton: previous)
         XCTAssertEqual(source.label, "בראשית א")

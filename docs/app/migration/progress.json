@@ -980,9 +980,15 @@
 		{
 			"platforms": ["ios"],
 			"status": "in-progress",
-			"note": "The reusable UIPageViewController Swift wrapper consumes the public upstream FlipBook package and provides RTL physical spreads, compact companion access, cancellation, reduced-motion flat navigation, bounded realized pages, keyboard/touch turn direction, and resize/relaunch anchor restoration.",
-			"blocker": "Full gesture ownership across future galleries, selection and playback, the foldable/hinge matrix, and physical-device validation remain open.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
+			"note": "The reusable UIPageViewController Swift wrapper consumes upstream FlipBook exactly 0.1.8 and provides RTL physical spreads, compact companion access, cancellation, reduced-motion flat navigation, bounded realized pages, keyboard turns, and resize/relaunch anchor restoration. XCUITest locks the Hebrew touch direction exactly: in curl and reduced-motion scroll, a rightward free-edge drag moves בראשית ב to בראשית ג and the reverse drag returns to בראשית ב, with spread pairing preserved and the first scroll boundary refusing to wrap.",
+			"blocker": "Full gesture ownership across future galleries, selection and playback, the foldable/hinge matrix, physical-device validation, and interactive spread execution on iPad remain open.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4290",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/4265-flipbook-018/app-ios/TanahDaily929UITests/TanahDaily929UITests.swift",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/4265-flipbook-018/app-ios/TanahDaily929UITests/ReaderLinkAndResizeChecks.swift",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/4265-flipbook-018/app-ios/TanahDaily929UITests/TanahDaily929UITestSupport.swift",
+				"https://github.com/doradsoft/flip-book/blob/af2df7f1f1c51a52f07f65ff6c00e7c22c5d41c7/swift/UITests/Tests/ScrollGestureTests.swift"
+			],
 			"criteria": [
 				"adaptive-reading#AC-2",
 				"adaptive-reading#AC-3",
