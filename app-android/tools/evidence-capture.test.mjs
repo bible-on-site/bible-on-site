@@ -40,7 +40,7 @@ test("parseArgs splits the surface selection", () => {
 
 test("planSurfaces defaults to the full ordered plan", () => {
 	assert.deepEqual(planSurfaces(undefined), [...SURFACE_PLAN]);
-	assert.equal(planSurfaces(undefined).length, 7);
+	assert.equal(planSurfaces(undefined).length, 10);
 });
 
 test("planSurfaces preserves the requested order and validates names", () => {
@@ -53,6 +53,9 @@ test("captureFileName numbers frames in plan order", () => {
 	assert.equal(captureFileName("after", "home"), "after-01-home.png");
 	assert.equal(captureFileName("before", "picker"), "before-07-picker.png");
 	assert.equal(captureFileName("after", "settings-perek"), "after-03-settings-perek.png");
+	assert.equal(captureFileName("after", "parasha-reader"), "after-08-parasha-reader.png");
+	assert.equal(captureFileName("after", "tiqqun-rollers"), "after-09-tiqqun-rollers.png");
+	assert.equal(captureFileName("after", "tiqqun-tik"), "after-10-tiqqun-tik.png");
 });
 
 test("every plan surface declares a marker and bounded scrolls", () => {
@@ -62,6 +65,7 @@ test("every plan surface declares a marker and bounded scrolls", () => {
 		for (const step of surface.steps) {
 			assert.ok(step.target.length > 0);
 			assert.ok(step.scrolls <= 5, `${surface.name}/${step.target} scrolls unbounded`);
+			if (step.waitMs !== undefined) assert.ok(step.waitMs <= 15_000, `${surface.name}/${step.target} waits unbounded`);
 		}
 	}
 });

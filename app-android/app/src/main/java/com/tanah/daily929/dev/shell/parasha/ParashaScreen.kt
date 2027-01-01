@@ -204,12 +204,14 @@ internal fun parashaReaderDisplay(
     taamimTable: TaamimVariantsTable?,
     layout: ParashaLayout,
     scroll: ParashaScrollState,
+    tiqqun: TiqqunState,
 ): ParashaDisplay {
     val preferences = state.preferences
     val inputs = remember(preferences, taamimTable, state.preferenceVersion) {
         parashaDisplayInputs(preferences, taamimTable)
     }
-    return ParashaDisplay(state.catalog, preferences, inputs, layout, scroll.readingModes, scroll.selection)
+    val interaction = ParashaReaderInteraction(scroll.readingModes, scroll.selection, tiqqun)
+    return ParashaDisplay(state.catalog, preferences, inputs, layout, interaction)
 }
 
 @Composable

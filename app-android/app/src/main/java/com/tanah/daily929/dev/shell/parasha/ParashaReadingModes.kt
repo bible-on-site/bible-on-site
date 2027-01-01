@@ -20,6 +20,14 @@ internal class ParashaReadingModes {
     var tikkunMarksHidden by mutableStateOf(false)
         private set
 
+    /** Whether the Torah reading is shown as an open Sefer Torah. */
+    var scrollEnabled by mutableStateOf(false)
+        private set
+
+    fun toggleScroll() {
+        scrollEnabled = !scrollEnabled
+    }
+
     fun toggleShnayimMikra() {
         shnayimMikraEnabled = !shnayimMikraEnabled
     }

@@ -1,0 +1,132 @@
+package com.tanah.daily929.dev.parasha
+
+import com.tanah.daily929.dev.content.JdbcSqliteDatabase
+import com.tanah.daily929.dev.content.SqliteDatabase
+import com.tanah.daily929.dev.content.repositoryFile
+import com.tanah.daily929.dev.reader.data.Pasuk
+import com.tanah.daily929.dev.reader.data.PesukimLoader
+import com.tanah.daily929.dev.reader.text.DivineNameMaskOption
+import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
+import com.tanah.daily929.dev.reader.text.NameReplacement
+import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
+import com.tanah.daily929.dev.reader.text.TaamimMode
+import com.tanah.daily929.dev.shell.parasha.TiqqunMarginNotes
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Resolves the shared scroll layout against the packaged corpus. */
+class TorahScrollLayoutTest {
+    private val layout =
+        repositoryFile("web/bible-on-site/src/data/parasha/torah-scroll-layout.json").inputStream()
+            .use(TorahScrollLayout::load)
+
+    /** Every Torah word is written once, in order, and the letters match the count of a kosher scroll. */
+    @Test
+    fun coversTheWholeTorahWithTheLettersOfAScroll() = withPesukim { loadPasukim ->
+        val columns = layout.columnsFor(range(1, 1, LAST_TORAH_PEREK, 12), loadPasukim)
+        val words = columns.flatMap { it.rows }.flatMap { it.blocks }.flatten()
+        val lettersBySefer = seferStarts.zipWithNext().map { (start, next) ->
+            words.filter { it.coordinate.perekId in start until next }
+                .sumOf { word -> word.written.count { it in 'א'..'ת' } }
+        }
+
+        assertEquals(245, columns.size)
+        assertEquals(layout.columnCount, columns.size)
+        assertTrue(columns.all { it.rows.size == layout.rowsPerColumn })
+        assertEquals(words.map { it.coordinate }.distinct().sorted(), words.map { it.coordinate })
+        assertEquals(listOf(78_064, 63_529, 44_790, 63_530, 54_892), lettersBySefer)
+        assertTrue(words.all { it.inUnit && it.pointedText(plain).isNotEmpty() })
+    }
+
+    /** A unit takes the whole columns it is written on and marks the words of its neighbours. */
+    @Test
+    fun marksWordsOutsideTheUnit() = withPesukim { loadPasukim ->
+        val columns = layout.columnsFor(range(6, 9, 11, 32), loadPasukim)
+        val words = columns.flatMap { it.rows }.flatMap { it.blocks }.flatten()
+
+        assertEquals(ScrollCoordinate(6, 9, 0), words.first { it.inUnit }.coordinate)
+        assertTrue(words.any { !it.inUnit })
+        assertTrue(columns.zipWithNext().all { (left, right) -> right.number == left.number + 1 })
+    }
+
+    /** Masking replaces a name on both sides and leaves ordinary words as written. */
+    @Test
+    fun masksNamesOnBothSides() = withPesukim { loadPasukim ->
+        val row = layout.columnsFor(range(1, 1, 1, 1), loadPasukim).first().rows.first()
+        val (bereshit, _, elohim) = row.blocks.first()
+
+        assertEquals("בראשית", bereshit.writtenText(masked))
+        assertEquals(SpecialLetterForm.LARGE, bereshit.special?.form)
+        assertEquals("אלהים", elohim.writtenText(plain))
+        assertEquals("א-להים", elohim.writtenText(masked))
+        assertEquals("אֱ-לֹהִ֑ים", elohim.pointedText(masked).trim())
+        assertEquals(ScrollCoordinate(1, 1, 0), row.pasukStarts.first())
+    }
+
+    /** Every Shabbat aliyah of every parasha is printed beside the row it begins in. */
+    @Test
+    fun printsEveryAliyahInTheMargin() = withDatabase { database, loadPasukim ->
+        val units = ParashaCatalogLoader.load(database).units
+        assertEquals(54, units.size)
+        for (unit in units) {
+            val notes = TiqqunMarginNotes(unit.aliyahLayers, MinhagPreferences.ALL_CUSTOMS) { 1 }
+            val lines = layout.columnsFor(unit.torahRange, loadPasukim).flatMap { it.rows }.flatMap(notes::linesFor)
+            val expected = unit.aliyahLayers.first {
+                it.schemeId == "shabbat" && it.readingKind == "standalone" && it.customId == null
+            }.boundaries.map { it.label }
+            assertEquals(unit.heading, expected.sorted(), lines.filter { it in expected }.sorted())
+        }
+        val first = layout.columnsFor(units.first().torahRange, loadPasukim).first().rows.first()
+        val notes = TiqqunMarginNotes(units.first().aliyahLayers, MinhagPreferences.ALL_CUSTOMS) { 1 }
+        assertEquals(listOf("ראשון", "א א"), notes.linesFor(first))
+    }
+
+    /** The app ships the notice that the layout's MIT license requires. */
+    @Test
+    fun shipsTheLayoutLicense() {
+        val name = "torah-scroll-layout-license.txt"
+        val source = "app-ios/Packages/TanahFoundation/Sources/TanahFeatureState/Resources/$name"
+
+        assertTrue("Akiva Gordon" in repositoryFile(source).readText())
+        assertTrue(source in repositoryFile("app-android/app/build.gradle.kts").readText())
+    }
+
+    private fun withPesukim(block: ((Int) -> List<Pasuk>) -> Unit) =
+        withDatabase { _, loadPasukim -> block(loadPasukim) }
+
+    private fun withDatabase(block: (SqliteDatabase, (Int) -> List<Pasuk>) -> Unit) {
+        val file = repositoryFile("app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite")
+        JdbcSqliteDatabase.Factory.openReadOnly(file).use { database ->
+            val cache = mutableMapOf<Int, List<Pasuk>>()
+            block(database) { perekId -> cache.getOrPut(perekId) { PesukimLoader.load(database, perekId) } }
+        }
+    }
+
+    private fun range(startPerek: Int, startPasuk: Int, endPerek: Int, endPasuk: Int) = ScriptureRange(
+        startPerekId = startPerek,
+        startPasuk = startPasuk,
+        endPerekId = endPerek,
+        endPasuk = endPasuk,
+    )
+
+    private fun inputs(masking: Boolean): PasukDisplayInputs {
+        val hyphen = NameReplacement(DivineNameMaskOption.HYPHEN)
+        val options = DivineNameMaskingOptions(
+            enabled = masking,
+            elohim = hyphen,
+            yhwh = NameReplacement(DivineNameMaskOption.HEH),
+            el = hyphen,
+            shaddai = NameReplacement(DivineNameMaskOption.AS_IS),
+        )
+        return PasukDisplayInputs(options, taamim = null, taamimMode = TaamimMode.MESHULAV)
+    }
+
+    private val plain = inputs(masking = false)
+    private val masked = inputs(masking = true)
+
+    private companion object {
+        const val LAST_TORAH_PEREK = 187
+        val seferStarts = listOf(1, 51, 91, 118, 154, 188)
+    }
+}

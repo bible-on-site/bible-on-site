@@ -67,6 +67,34 @@ export const SURFACE_PLAN = Object.freeze([
 		steps: [{ target: "HomeIndex", scrolls: 5 }],
 		marker: "PerekPickerGroupList",
 	},
+	{
+		name: "parasha-reader",
+		steps: [
+			{ target: "HomeParasha", scrolls: 5 },
+			{ target: "ParashaRow", scrolls: 0, waitMs: 15_000 },
+		],
+		marker: "ParashaReaderScreen",
+	},
+	{
+		name: "tiqqun-rollers",
+		steps: [
+			{ target: "HomeParasha", scrolls: 5 },
+			{ target: "ParashaRow", scrolls: 0, waitMs: 15_000 },
+			{ target: "ParashaScrollChip", scrolls: 0, waitMs: 10_000 },
+			{ target: "TiqqunCasingRollersChip", scrolls: 0, waitMs: 15_000 },
+		],
+		marker: "TiqqunParchment",
+	},
+	{
+		name: "tiqqun-tik",
+		steps: [
+			{ target: "HomeParasha", scrolls: 5 },
+			{ target: "ParashaRow", scrolls: 0, waitMs: 15_000 },
+			{ target: "ParashaScrollChip", scrolls: 0, waitMs: 10_000 },
+			{ target: "TiqqunCasingTikChip", scrolls: 0, waitMs: 15_000 },
+		],
+		marker: "TiqqunParchment",
+	},
 ]);
 
 export function parseArgs(argv) {
@@ -249,6 +277,9 @@ export function createDevice(args, exec = spawnSync) {
 		}, 45_000);
 		const screen = screenSize();
 		for (const step of surface.steps) {
+			if (step.waitMs) {
+				await waitFor(`${step.target} to render`, () => nodeBounds(xmlLive(), step.target), step.waitMs);
+			}
 			let tapped = false;
 			for (let attempt = 0; attempt <= step.scrolls && !tapped; attempt += 1) {
 				const xml = xmlLive();

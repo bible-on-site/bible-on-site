@@ -1,6 +1,6 @@
 # Plan: תיקון קוראים in scroll layout
 
-**Status:** the website view is implemented; the native steps below are not.
+**Status:** the website view and first native iOS and Android readers are implemented. The native readers still use the shared JSON asset; the offline content pack and deeper website parity below remain planned.
 
 The scroll layout ([torah-scroll-layout.md](../data/torah-scroll-layout.md))
 is one shared source. Every client renders the same 245 columns of 42 rows and
@@ -74,21 +74,25 @@ coverage and letter-count checks.
 
 ### 2. Android
 
-`TikkunFlowView` wraps words greedily to the screen width, so its rows are not
-the rows of a scroll. In the Parasha reader, feed it the exported rows instead:
-one line per scroll row, scaled so the longest row fits, and the section and
-song spaces from the blocks. Draw the same two scroll exteriors. The greedy flow stays for books outside the Torah
-and for the chapter reader.
+The Parasha reader opens a unit as scroll columns: one line per scroll row,
+scaled so the longest row fits, with the section and song spaces from the
+blocks. A phone in portrait shows one side at a time, and tapping the parchment
+moves between the scroll spelling and the vocalized text. Tablets and landscape
+can show both sides. The reader remembers whether the scroll sits on bare
+rollers or in a תיק. `TikkunFlowView` keeps its greedy flow for books outside
+the Torah and for the chapter reader.
 
-A phone in portrait shows one side at a time, and the existing tap that toggles
-the marks switches between the scroll spelling and the vocalized text without
-moving a row. Tablets and landscape show both sides.
+Still to bring forward from the website: the Blender-rendered casing, pointer
+and cloth; opening and navigation by the parasha's first row; keeping the open
+column and row across view changes; row-by-row peeking at the vocalized text;
+special days; aliyah division choices; and the haftarah treatment.
 
 ### 3. iOS
 
-iOS has no tikkun mode. Add one to the Parasha unit pages
-(`ReadingUnitFlipBookPageView`), one scroll column per page, with the same
-toggle and scaling as Android.
+The Parasha unit pages have a first tikkun mode: one scroll column per page,
+with the same texts, scaling, casing choice, toggle and opening-row scroll as
+the website. It still needs the exported content pack instead of the JSON
+asset; richer casing imagery and special-day coverage can follow in both apps.
 
 ### 4. Existing MAUI app
 
@@ -96,6 +100,6 @@ It receives the regenerated pack only. Its tikkun mode stays as it is.
 
 ### Order
 
-Ship the content pack first, since both apps need it. Then Android, which
-already has a tikkun surface and settings, and iOS last. Each is its own pull
-request.
+Build the content pack next and move both native readers from the shared JSON
+asset to it. Then deepen native parity with the website in separate Android
+and iOS pull requests.

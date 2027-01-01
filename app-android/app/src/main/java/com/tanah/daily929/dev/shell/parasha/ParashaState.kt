@@ -19,6 +19,7 @@ import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.parasha.ParashaDisplayBuilder
 import com.tanah.daily929.dev.parasha.ParashaDisplayRow
 import com.tanah.daily929.dev.parasha.ParashaUnit
+import com.tanah.daily929.dev.parasha.TorahScrollLayout
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reader.data.Pasuk
@@ -102,11 +103,10 @@ internal class ParashaUiState(
     preferenceStore: PreferenceKeyValueStore,
 ) {
     private val appContext = context.applicationContext
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainThread = MainThreadPoster()
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private val customPreferences = ParashaCustomPreferences(preferenceStore)
     private var loadGeneration = 0
-    private var disposed = false
 
     /** Whether the initial parasha catalog load is still running. */
     var catalogLoading by mutableStateOf(true)
@@ -140,6 +140,9 @@ internal class ParashaUiState(
     var haftaraCustom by mutableStateOf(customPreferences.haftaraCustom)
         private set
 
+    /** Scroll columns and scroll choices of the open parasha. */
+    val tiqqun = TiqqunState(preferenceStore)
+
     /** Bundled עשרת הדברות cantillation variants table for Tachton/Elyon modes. */
     var taamimTable by mutableStateOf<TaamimVariantsTable?>(null)
         private set
@@ -152,7 +155,7 @@ internal class ParashaUiState(
             val loadedTaamim = runCatching {
                 appContext.assets.open(TaamimVariantsTable.ASSET_NAME).use { TaamimVariantsTable.load(it) }
             }.getOrNull()
-            postIfAlive {
+            mainThread.post {
                 catalog = loaded
                 taamimTable = loadedTaamim
                 catalogLoading = false
@@ -217,8 +220,26 @@ internal class ParashaUiState(
 
     /** Releases the background loader thread. */
     fun dispose() {
-        disposed = true
+        mainThread.dispose()
         executor.shutdown()
+    }
+
+    /** Loads the scroll columns of [unit] for [tiqqun], unless they are already there. */
+    fun loadTiqqun(unit: ParashaUnit) {
+        if (tiqqun.isLoaded(unit.unitId)) return
+        val loadedPasukim = playbackPasukim
+        executor.execute {
+            val columns = openTanahDatabase(appContext) { database ->
+                val layout = appContext.assets.open(TorahScrollLayout.ASSET_NAME).use(TorahScrollLayout::load)
+                val cache = mutableMapOf<Int, List<Pasuk>>()
+                layout.columnsFor(unit.torahRange) { perekId ->
+                    cache.getOrPut(perekId) {
+                        loadedPasukim[perekId] ?: PesukimLoader.load(database, perekId, appContext.assets)
+                    }
+                }
+            }.orEmpty()
+            mainThread.post { if (selectedUnitId == unit.unitId) tiqqun.show(unit.unitId, columns) }
+        }
     }
 
     private fun reloadSelectedUnitRows() {
@@ -229,7 +250,7 @@ internal class ParashaUiState(
         rowsLoading = true
         executor.execute {
             val built = buildUnitRows(unit, activeAliyah, activeHaftara)
-            postIfAlive {
+            mainThread.post {
                 if (generation == loadGeneration) {
                     rows = built.rows
                     playbackPasukim = built.pasukim
@@ -262,13 +283,23 @@ internal class ParashaUiState(
         val pasukim: Map<Int, List<Pasuk>>,
     )
 
+}
 
-    private fun postIfAlive(action: () -> Unit) {
-        mainHandler.post {
+/** Posts loader results on the main thread until its owner is disposed. */
+private class MainThreadPoster {
+    private val handler = Handler(Looper.getMainLooper())
+    private var disposed = false
+
+    fun post(action: () -> Unit) {
+        handler.post {
             if (!disposed) {
                 action()
             }
         }
+    }
+
+    fun dispose() {
+        disposed = true
     }
 }
 
