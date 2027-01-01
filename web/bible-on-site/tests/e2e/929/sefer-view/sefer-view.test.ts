@@ -184,7 +184,10 @@ test.describe("Sefer view", () => {
 	}) => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto("/929/125?book", { waitUntil: "load" });
-		await waitForVisibleTurnContent(page);
+		// Dormant runway pages are populated after first paint. Wait for the
+		// reader's input-ready state so this assertion covers the settled mask
+		// rather than passing vacuously against empty runway shells.
+		await waitForInitialTurnInputReady(page);
 		const covered = page.locator(
 			'.he-book .flipbook-page-scrollport.flipbook-layout-dormant [data-active="true"]',
 		);

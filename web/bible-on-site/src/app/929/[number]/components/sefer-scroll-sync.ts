@@ -285,6 +285,14 @@ export function createSeferScrollSync(
 		}
 	};
 
+	const noteScriptureMutation = () => {
+		// First-paint static pesukim are replaced wholesale when interactive
+		// pasuk controls mount. Cached detached elements would otherwise keep
+		// measuring at the viewport origin and select the wrong pasuk.
+		pasukElementsBySide.delete("scripture");
+		pasukTargetsBySide.delete("scripture");
+	};
+
 	const noteCommentaryMutation = () => {
 		pasukElementsBySide.delete("commentary");
 		pasukTargetsBySide.delete("commentary");
@@ -327,6 +335,11 @@ export function createSeferScrollSync(
 
 	const onScriptureScroll = () => schedule("scripture");
 	const onCommentaryScroll = () => schedule("commentary");
+	const scriptureObserver = new MutationObserver(noteScriptureMutation);
+	scriptureObserver.observe(panes.scripture, {
+		childList: true,
+		subtree: true,
+	});
 	const commentaryObserver = new MutationObserver(noteCommentaryMutation);
 	commentaryObserver.observe(panes.commentary, {
 		childList: true,
@@ -340,6 +353,7 @@ export function createSeferScrollSync(
 	});
 	return () => {
 		destroyed = true;
+		scriptureObserver.disconnect();
 		commentaryObserver.disconnect();
 		panes.scripture.removeEventListener("scroll", onScriptureScroll);
 		panes.commentary.removeEventListener("scroll", onCommentaryScroll);
