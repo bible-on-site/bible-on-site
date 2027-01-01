@@ -687,7 +687,11 @@ Existing evidence suites:
   (AR-L4, AR-S2, AR-S6: live `fontScale` recreation with spread re-evaluation
   and selection preservation, plus on-device `MediaPlayer` recitation
   continuity across same-activity recreation with no autoplay on paused or
-  relaunch restore). `AdaptiveDockedArticleDetailUiAutomatorTest.kt` pins
+  relaunch restore). `AdaptiveCoverMultiWindowUiAutomatorTest.kt` pins the
+  literal cover-display compaction/unfold restoration and WMShell split-screen
+  resize between spread and compact widths without recreating the reader
+  Activity or losing logical pasuk selection (AR-L1, AR-L2, AR-L5, AR-S5).
+  `AdaptiveDockedArticleDetailUiAutomatorTest.kt` pins
   reader-hosted article-detail restoration, list Back return and unit-scoped
   closing (AR-S6, AR-S15). `ReaderPointerUiAutomatorTest.kt` pins wheel
   ownership and edge overflow in scripture, docked article lists and docked

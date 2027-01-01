@@ -525,7 +525,7 @@
 		{
 			"platforms": ["android"],
 			"status": "verified",
-			"note": "Verified on API 35 phone, tablet, and foldable emulators (not physical devices).",
+			"note": "Verified on API 35 phone, tablet, and foldable emulators (not physical devices). AdaptiveCoverMultiWindowUiAutomatorTest passed the literal cover-display compaction/unfold and WMShell split-screen resize cases on the foldable emulator, preserving the same reader Activity and logical pasuk selection.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4343",
 				"https://github.com/bible-on-site/bible-on-site/pull/4401",
@@ -534,7 +534,8 @@
 				"https://github.com/bible-on-site/bible-on-site/pull/4423",
 				"https://github.com/bible-on-site/bible-on-site/pull/4424",
 				"https://github.com/bible-on-site/bible-on-site/pull/4425",
-				"https://github.com/bible-on-site/bible-on-site/pull/4508"
+				"https://github.com/bible-on-site/bible-on-site/pull/4508",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/4264-cover-split-validation/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AdaptiveCoverMultiWindowUiAutomatorTest.kt"
 			],
 			"criteria": ["adaptive-reading#AC-4"]
 		},
