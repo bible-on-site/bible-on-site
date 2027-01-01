@@ -9,4 +9,5 @@ internal data class ArticleDetailData(
     val snapshot: GetStarterOperation.StarterSnapshot?,
     val repository: ArticleRepository,
     val perekSource: (Int) -> String? = { null },
+    val lessonsVolume: Float = 1f,
 )
