@@ -106,6 +106,14 @@ internal class ParashaUiState(
     private val mainThread = MainThreadPoster()
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private val customPreferences = ParashaCustomPreferences(preferenceStore)
+    private val payloadCache = object : LinkedHashMap<ParashaUnitKey, ParashaUnitPayload>(
+        PAYLOAD_CACHE_LIMIT,
+        0.75f,
+        true,
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ParashaUnitKey, ParashaUnitPayload>?): Boolean =
+            size > PAYLOAD_CACHE_LIMIT
+    }
     private var loadGeneration = 0
 
     /** Whether the initial parasha catalog load is still running. */
@@ -264,25 +272,42 @@ internal class ParashaUiState(
         unit: ParashaUnit,
         activeAliyah: String,
         activeHaftara: String,
-    ): ParashaUnitPayload = openTanahDatabase(appContext) { database ->
-        val cache = mutableMapOf<Int, List<Pasuk>>()
-        val rows = ParashaDisplayBuilder.buildRows(
-            unit = unit,
-            catalog = perekCatalog,
-            aliyahCustom = activeAliyah,
-            haftaraCustom = activeHaftara,
-            loadPasukim = { perekId ->
-                cache.getOrPut(perekId) { PesukimLoader.load(database, perekId, appContext.assets) }
-            },
-        )
-        ParashaUnitPayload(rows, cache.toMap())
-    } ?: ParashaUnitPayload(emptyList(), emptyMap())
+    ): ParashaUnitPayload {
+        val key = ParashaUnitKey(unit.unitId, activeAliyah, activeHaftara)
+        payloadCache[key]?.let { return it }
+        val built = openTanahDatabase(appContext) { database ->
+            val cache = mutableMapOf<Int, List<Pasuk>>()
+            val rows = ParashaDisplayBuilder.buildRows(
+                unit = unit,
+                catalog = perekCatalog,
+                aliyahCustom = activeAliyah,
+                haftaraCustom = activeHaftara,
+                loadPasukim = { perekId ->
+                    cache.getOrPut(perekId) { PesukimLoader.load(database, perekId, appContext.assets) }
+                },
+            )
+            ParashaUnitPayload(rows, cache.toMap())
+        } ?: ParashaUnitPayload(emptyList(), emptyMap())
+        if (built.rows.isNotEmpty() || built.pasukim.isNotEmpty()) {
+            payloadCache[key] = built
+        }
+        return built
+    }
+
+    private data class ParashaUnitKey(
+        val unitId: Int,
+        val aliyahCustom: String,
+        val haftaraCustom: String,
+    )
 
     private data class ParashaUnitPayload(
         val rows: List<ParashaDisplayRow>,
         val pasukim: Map<Int, List<Pasuk>>,
     )
 
+    private companion object {
+        const val PAYLOAD_CACHE_LIMIT = 6
+    }
 }
 
 /** Posts loader results on the main thread until its owner is disposed. */

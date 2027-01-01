@@ -37,7 +37,7 @@ import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.text.TikkunWord
 import com.tanah.daily929.dev.reader.text.TikkunWordKind
 import com.tanah.daily929.dev.reader.ui.TikkunFlowView
-import com.tanah.daily929.dev.reader.ui.appendScripture
+import com.tanah.daily929.dev.reader.ui.appendScriptureSpans
 import com.tanah.daily929.dev.shell.automationResourceId
 
 /** Renders one item inside the Parasha reader list. */
@@ -159,19 +159,19 @@ private fun PasukTextRow(
                     append(' ')
                 }
             }
-            for (span in spans) {
-                val color = when (span.color) {
-                    PasukSpanColor.QRI -> qriColor
-                    PasukSpanColor.MASORA_MARK -> markerColor
-                    else -> bodyColor
-                }
-                withStyle(
+            appendScriptureSpans(spans) { span ->
+                if (span.color == null && !span.bold) {
+                    null
+                } else {
+                    val color = when (span.color) {
+                        PasukSpanColor.QRI -> qriColor
+                        PasukSpanColor.MASORA_MARK -> markerColor
+                        else -> bodyColor
+                    }
                     SpanStyle(
                         color = color,
                         fontWeight = if (span.bold) FontWeight.Bold else FontWeight.Normal,
-                    ),
-                ) {
-                    appendScripture(span)
+                    )
                 }
             }
         }
@@ -179,6 +179,7 @@ private fun PasukTextRow(
     Text(
         text = annotated,
         style = pasukRowStyle(rowText),
+        color = bodyColor,
         modifier = Modifier
             .fillMaxWidth()
             .pasukSelection(row, selection)

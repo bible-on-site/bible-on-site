@@ -8,7 +8,7 @@ import com.tanah.daily929.dev.reader.data.NiqqudReading
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
 import com.tanah.daily929.dev.reader.data.PesukimLoader
-import com.tanah.daily929.dev.reader.ui.appendScripture
+import com.tanah.daily929.dev.reader.ui.appendScriptureSpans
 import com.tanah.daily929.dev.recitation.RecitationFixtures
 import com.tanah.daily929.dev.recitation.RecitationWord
 import com.tanah.daily929.dev.recitation.sha256Hex
@@ -40,7 +40,14 @@ class NiqqudReadingTest {
         val reciting = spans.single { it.color == PasukSpanColor.RECITING }
         assertTrue(reciting.bold)
         assertEquals(listOf(NiqqudFeature(0, 2, "'ss04'")), reciting.features)
-        assertEquals(listOf(NiqqudFeature(3, 7, "'ss05'")), spans.first().features)
+        var plainOffset = 0
+        val expectedPlainFeatures = pasuk.segments.take(4).flatMap { segment ->
+            val shifted = segment.featuresFor(segment.value).map { it.shifted(plainOffset) }
+            plainOffset += segment.value.length + if (segment.value.endsWith(DivineNameForms.MAQAF)) 0 else 1
+            shifted
+        }
+        assertEquals(expectedPlainFeatures, spans.first().features)
+        assertTrue(NiqqudFeature(3, 7, "'ss05'") in spans.first().features)
         assertEquals(listOf("'ss06'", "'ss06'"), spans.last().features.map { it.settings })
         val stream = words.mapIndexed { i, word -> "2:${i + 1}:$word" }.joinToString("\n")
         val track = RecitationFixtures.track().copy(
@@ -78,7 +85,7 @@ class NiqqudReadingTest {
         val segment = PasukSegment(PasukSegment.Type.QRI, RAW, -1, TEST_TOKEN)
         val pasuk = Pasuk(115, 2, RAW, listOf(segment), segmentIndexOffset = 4)
         val spans = PasukDisplaySpans.build(pasuk, inputs)
-        val text = buildAnnotatedString { for (span in spans) appendScripture(span) }
+        val text = buildAnnotatedString { appendScriptureSpans(spans) { null } }
         val range = PasukDisplaySpans.qriRanges(pasuk, inputs, text.text).getValue(5)
         assertEquals(READ, text.text.substring(range))
         assertEquals(range.first, text.spanStyles.single().start)

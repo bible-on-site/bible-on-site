@@ -398,7 +398,7 @@ private fun MoedRow(
         is MoedReadingRow.Perek ->
             Heading(row.source, Modifier.automationResourceId("MoedPerekHeader"))
         is MoedReadingRow.Verse -> Column {
-            val text = row.displayText(display.masking)
+            val text = remember(row.pasuk, display.masking) { row.displayText(display.masking) }
             val fontSp = PasukDisplayItems.PASUK_FONT_SIZE_BASE *
                 (display.preferences?.pasukFontFactor ?: 1.0).toFloat()
             Text(
