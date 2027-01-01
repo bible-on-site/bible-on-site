@@ -27,3 +27,4 @@ internal fun tiqqunColumnFrames(
 internal const val TIQQUN_COLUMN_EMS = 19.5f
 internal const val SIDE_GAP_EMS = 1.6f
 internal const val TOP_MARGIN_EMS = 1.6f
+internal const val NOTE_MARGIN_DP = 34

@@ -1,5 +1,10 @@
 package com.tanah.daily929.dev.shell.parasha
 
+import com.tanah.daily929.dev.parasha.ScrollColumn
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
 /** Measured width of one word and the space that parts it from the next word of its block. */
 internal data class TiqqunWordSize(val width: Float, val gapAfter: Float)
 
@@ -84,4 +89,55 @@ internal fun naturalTiqqunRowWidth(blocks: List<List<TiqqunWordSize>>, columnWid
     blocks.sumOf { block -> naturalWidth(block).toDouble() }.toFloat() +
         columnWidth * MIN_SECTION_GAP * (blocks.size - 1).coerceAtLeast(0)
 
+/** A row's place on one parchment page: its column page, row index, and row top relative to the viewport. */
+internal data class TiqqunRowPlace(
+    /** 0-based page inside the columns of the open unit. */
+    val columnIndex: Int,
+    /** 0-based row inside the physical column. */
+    val rowIndex: Int,
+    /** Pixels from the vertical viewport's top to this row's top; negative when the row begins above it. */
+    val rowViewportOffset: Float,
+)
+
+/** The 0-based row on which the open unit's first written word stands. */
+internal fun tiqqunUnitStartRow(column: ScrollColumn?): Int =
+    column?.rows?.indexOfFirst { row -> row.blocks.any { block -> block.any { word -> word.inUnit } } }
+        ?.takeIf { it >= 0 } ?: 0
+
+/** The fixed vertical row geometry of one tiqqun view, used to carry a row place across views. */
+internal class TiqqunRowGeometry(
+    private val handleHeight: Float,
+    private val topMargin: Float,
+    private val rowHeight: Float,
+) {
+    /** Reads the first whole row at or below the viewport top. */
+    fun capture(columnIndex: Int, scrollValue: Int): TiqqunRowPlace {
+        require(rowHeight > 0f) { "A tiqqun row must have height" }
+        val viewportContentOffset = scrollValue - handleHeight - topMargin
+        val rowPosition = viewportContentOffset / rowHeight
+        val nearestRow = rowPosition.roundToInt()
+        // Integer scroll positions can sit a fraction of a pixel from an exact row
+        // boundary; treat that as the boundary row rather than skipping one row.
+        val rowIndex = if (abs(rowPosition - nearestRow) * rowHeight <= ROW_BOUNDARY_TOLERANCE_PX) {
+            nearestRow
+        } else {
+            ceil(rowPosition).toInt()
+        }.coerceIn(0, TIQQUN_ROWS_PER_COLUMN - 1)
+        return TiqqunRowPlace(columnIndex, rowIndex, rowIndex * rowHeight - viewportContentOffset)
+    }
+
+    /** Reads the exact viewport place of [rowIndex], for a press inside that row. */
+    fun at(columnIndex: Int, rowIndex: Int, scrollValue: Int): TiqqunRowPlace {
+        val viewportContentOffset = scrollValue - handleHeight - topMargin
+        return TiqqunRowPlace(columnIndex, rowIndex, rowIndex * rowHeight - viewportContentOffset)
+    }
+
+    /** Vertical scroll value that puts [place] back at its viewport offset in this geometry. */
+    fun scrollValue(place: TiqqunRowPlace): Int =
+        (handleHeight + topMargin + place.rowIndex * rowHeight - place.rowViewportOffset).roundToInt()
+}
+
+internal const val TIQQUN_ROWS_PER_COLUMN = 42
+
 private const val MIN_SECTION_GAP = 0.08f
+private const val ROW_BOUNDARY_TOLERANCE_PX = 0.5f

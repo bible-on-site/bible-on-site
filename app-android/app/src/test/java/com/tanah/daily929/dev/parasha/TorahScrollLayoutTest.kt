@@ -11,6 +11,7 @@ import com.tanah.daily929.dev.reader.text.NameReplacement
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.shell.parasha.TiqqunMarginNotes
+import com.tanah.daily929.dev.shell.parasha.tiqqunUnitStartRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,6 +47,8 @@ class TorahScrollLayoutTest {
         val words = columns.flatMap { it.rows }.flatMap { it.blocks }.flatten()
 
         assertEquals(ScrollCoordinate(6, 9, 0), words.first { it.inUnit }.coordinate)
+        assertEquals(6, columns.first().number)
+        assertEquals(31, tiqqunUnitStartRow(columns.first()))
         assertTrue(words.any { !it.inUnit })
         assertTrue(columns.zipWithNext().all { (left, right) -> right.number == left.number + 1 })
     }
