@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
 public enum LearningCalendarMode: String, CaseIterable {
     case month = "חודשי"
     case year = "שנתי"
@@ -209,5 +213,140 @@ public struct LearningCalendarViewModel {
         let end = months.firstIndex(of: last) ?? months.count - 1
         let cycles = try (1...next.number).map { try schedule.cycle(number: $0) }
         return Limits(months: Array(months[...end]), cycles: cycles, current: current?.number ?? next.number)
+    }
+}
+
+extension LearningCalendarViewModel {
+    public var pdfRequest: LearningCalendarPDFRequest? {
+        guard (try? canExportPDF()) == true else { return nil }
+        return LearningCalendarPDFRequest(mode: mode, month: month, cycle: cycleNumber)
+    }
+
+    private func canExportPDF() throws -> Bool {
+        let schedule = catalog.schedule
+        let current = try schedule.cycleForDate(today)
+        guard let next = cycles.last else { return false }
+        let day = try HebrewDateCalendar.dayIndex(for: today)
+        let eligible = [current, day >= (try Self.pdfOpeningDay(for: next)) ? next : nil].compactMap { $0 }
+        if mode == .cycle { return eligible.contains { $0.number == cycleNumber } }
+        guard let first = eligible.first, let last = eligible.last else { return false }
+
+        let order = HebrewDateCalendar.monthOrder(year: month.year)
+        guard let monthPosition = order.firstIndex(of: month.month) else { return false }
+        let start = LearningCalendarMonth(year: month.year, month: mode == .year ? 1 : month.month)
+        let nextMonth =
+            mode == .year || monthPosition == order.count - 1
+            ? LearningCalendarMonth(year: month.year + 1, month: 1)
+            : LearningCalendarMonth(year: month.year, month: order[monthPosition + 1])
+        let firstDay = try HebrewDateCalendar.dayIndex(for: start.firstDate)
+        let lastDay = try HebrewDateCalendar.dayIndex(for: nextMonth.firstDate) - 1
+        guard lastDay >= (try HebrewDateCalendar.dayIndex(for: first.startDate)),
+            firstDay <= (try HebrewDateCalendar.dayIndex(for: last.endDate))
+        else { return false }
+        if first.number > 1 {
+            let previous = try schedule.cycle(number: first.number - 1)
+            if firstDay <= (try HebrewDateCalendar.dayIndex(for: previous.endDate)) { return false }
+        }
+        let following = try schedule.cycle(number: last.number + 1)
+        return lastDay < (try HebrewDateCalendar.dayIndex(for: following.startDate))
+    }
+
+    private static func pdfOpeningDay(for cycle: StudyCycle) throws -> Int {
+        let start = HebrewDateCalendar.parts(for: cycle.startDate)
+        let year = start.year - 1
+        let month =
+            HebrewDateCalendar.monthOrder(year: year).contains(start.legacyMonth)
+            ? start.legacyMonth : HebrewDateCalendar.isLeapYear(year) ? 14 : 6
+        let anniversary = HebrewDateParts(year: year, legacyMonth: month, day: start.day)
+        return try (try? HebrewDateCalendar.dayIndex(for: anniversary.number))
+            ?? HebrewDateCalendar.dayIndex(for: anniversary.number - 1)
+    }
+}
+
+public struct LearningCalendarPDFRequest: Equatable, Sendable {
+    private let view: String
+    private let monthCode: Int
+    private let cycle: Int
+    public let artifactKey: String
+
+    fileprivate init(mode: LearningCalendarMode, month: LearningCalendarMonth, cycle: Int) {
+        monthCode = month.year * 100 + month.month
+        self.cycle = cycle
+        switch mode {
+        case .month: (view, artifactKey) = ("month", "month:\(monthCode)")
+        case .year: (view, artifactKey) = ("year", "year:\(month.year)")
+        case .cycle: (view, artifactKey) = ("cycle", "cycle:\(cycle)")
+        }
+    }
+
+    public func fallbackURL(website: String) -> URL? {
+        guard let base = Self.httpBase(website),
+            var components = URLComponents(
+                url: base.appendingPathComponent("api/calendar-pdf"), resolvingAgainstBaseURL: false)
+        else { return nil }
+        components.queryItems = [
+            URLQueryItem(name: "month", value: String(monthCode)),
+            URLQueryItem(name: "view", value: view),
+            URLQueryItem(name: "cycle", value: String(cycle))
+        ]
+        return components.url
+    }
+
+    public enum Resolution: Equatable, Sendable {
+        case published(URL)
+        case unavailable
+        case loadFailed
+    }
+
+    public func resolve(
+        assetsBase: String,
+        load: (URLRequest) async throws -> (Data, URLResponse)
+    ) async -> Resolution {
+        guard let base = Self.httpBase(assetsBase) else { return .loadFailed }
+        var request = URLRequest(url: base.appendingPathComponent("generated/calendar-pdf/manifest.json"))
+        request.timeoutInterval = 5
+        request.setValue("no-cache, no-store", forHTTPHeaderField: "Cache-Control")
+        do {
+            let (data, response) = try await load(request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return .loadFailed
+            }
+            let manifest = try JSONDecoder().decode(Manifest.self, from: data)
+            guard manifest.version == 1 else { return .loadFailed }
+            guard let artifact = manifest.artifacts?[artifactKey] ?? nil, let objectKey = artifact.object else {
+                return .unavailable
+            }
+            let path = objectKey.split(separator: "/", omittingEmptySubsequences: false)
+            guard
+                path.allSatisfy({ segment in
+                    guard let decoded = segment.removingPercentEncoding else { return false }
+                    return !decoded.isEmpty && decoded != "." && decoded != ".."
+                        && !decoded.contains(where: { "/\\?#:".contains($0) })
+                })
+            else { return .loadFailed }
+            let directory = base.appendingPathComponent("", isDirectory: true)
+            guard let url = URL(string: objectKey, relativeTo: directory)?.absoluteURL else { return .loadFailed }
+            return .published(url)
+        } catch {
+            return .loadFailed
+        }
+    }
+
+    private static func httpBase(_ address: String) -> URL? {
+        guard let components = URLComponents(string: address),
+            let scheme = components.scheme?.lowercased(), scheme == "https" || scheme == "http",
+            let host = components.host, !host.isEmpty, components.user == nil, components.password == nil,
+            components.query == nil, components.fragment == nil
+        else { return nil }
+        return components.url
+    }
+
+    private struct Manifest: Decodable {
+        let version: Int
+        let artifacts: [String: Artifact?]?
+    }
+
+    private struct Artifact: Decodable {
+        let object: String?
     }
 }

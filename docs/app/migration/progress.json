@@ -1047,6 +1047,12 @@
 		{
 			"platforms": ["ios"],
 			"status": "in-progress",
+			"note": "Calendar PDF export resolves the selected month, year, or cycle against the shared manifest and hands the published PDF to iOS. Unavailable periods, missing artifacts, and manifest failures show Hebrew explanations; where applicable, the website fallback remains available.",
+			"criteria": ["learning-calendar#AC-5"]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
 			"note": "Authors and article details use starter/cache/offline retry. Reading-time badges, date overrides, author navigation, phrase-highlight plumbing, offline screen/author/perek/pasuk search, ranking, pasuk landing, and recent searches are implemented.",
 			"blocker": "Under review in #4290; not on master. Remote article/Tanahpedia/perush search, cache-bypass search-hit verification, the article progress hairline, and full physical-device validation remain open.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],

@@ -3034,6 +3034,16 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Upload UI automation screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-ios-ui-screenshots
+          path: /tmp/tanah-ui-screenshots/
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: ignore
+
   bulletin_ci:
     timeout-minutes: 60
     name: Bulletin CI

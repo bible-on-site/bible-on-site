@@ -1,5 +1,6 @@
 import SwiftUI
 import TanahFeatureState
+import TanahPlatform
 
 struct ShellDestinationView: View {
     let route: ShellRoute
@@ -69,5 +70,101 @@ struct ShellDestinationView: View {
             .frame(maxWidth: .infinity)
         }
         .background(HomeColors.background)
+    }
+}
+
+struct CalendarPDFExportButton: View {
+    let request: LearningCalendarPDFRequest?
+    @Environment(\.openURL) private var openURL
+    @State private var pending: LearningCalendarPDFRequest?
+    @State private var failure: Failure?
+    #if DEBUG
+    @State private var testOpenedURL = ""
+    private let testManifest = ProcessInfo.processInfo.environment["TANAH_UI_TEST_CALENDAR_PDF_MANIFEST"]
+    #endif
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button {
+                pending = request
+            } label: {
+                Label("הורדת PDF", systemImage: "arrow.down.to.line")
+                    .frame(minHeight: 44)
+            }
+            .disabled(request == nil || pending != nil)
+            .accessibilityLabel("הורדת לוח הלימוד כ-PDF")
+            .accessibilityIdentifier("CalendarDownloadPdf")
+            if request == nil {
+                Text("ייצוא PDF זמין למחזור הנוכחי ולמחזור הבא החל משנה לפני תחילתו")
+                    .font(AppTypography.font(.caption))
+                    .accessibilityIdentifier("CalendarPdfUnavailable")
+            }
+            #if DEBUG
+            if !testOpenedURL.isEmpty {
+                Text(testOpenedURL)
+                    .accessibilityIdentifier("CalendarPdfOpenedURL")
+            }
+            #endif
+        }
+        .accessibilityElement(children: .contain)
+        .task(id: pending) {
+            guard let pending else { return }
+            await export(pending)
+            self.pending = nil
+        }
+        .alert(
+            "הורדת PDF", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } }),
+            presenting: failure
+        ) { failure in
+            if let fallback = failure.fallback {
+                Button("פתיחה באתר") { handOff(fallback) }
+            }
+            Button("סגירה", role: .cancel) {}
+        } message: { failure in
+            Text(failure.message)
+        }
+    }
+
+    private func export(_ request: LearningCalendarPDFRequest) async {
+        let configuration = LayeredAppConfiguration()
+        let result = await request.resolve(assetsBase: configuration.assetsBaseURL(), load: loadManifest)
+        guard !Task.isCancelled else { return }
+        let fallback = request.fallbackURL(website: configuration.websiteURL())
+        switch result {
+        case .published(let url): handOff(url)
+        case .unavailable:
+            failure = Failure(message: "קובץ ה-PDF לתקופה זו טרם פורסם", fallback: fallback)
+        case .loadFailed:
+            failure = Failure(message: "לא ניתן לבדוק את זמינות קובץ ה-PDF כרגע", fallback: fallback)
+        }
+    }
+
+    private func loadManifest(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        #if DEBUG
+        if let testManifest {
+            guard !testManifest.isEmpty, let url = request.url,
+                let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
+            else { throw URLError(.notConnectedToInternet) }
+            return (Data(testManifest.utf8), response)
+        }
+        #endif
+        return try await URLSession.shared.data(for: request)
+    }
+
+    private func handOff(_ url: URL) {
+        #if DEBUG
+        if testManifest != nil {
+            testOpenedURL = url.absoluteString
+            return
+        }
+        #endif
+        openURL(url) { accepted in
+            if !accepted { failure = Failure(message: "לא ניתן לפתוח את הקובץ", fallback: nil) }
+        }
+    }
+
+    private struct Failure {
+        let message: String
+        let fallback: URL?
     }
 }

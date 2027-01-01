@@ -272,10 +272,20 @@ final class TanahDaily929UITests: XCTestCase {
     }
 
     func captureScreenshot(name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        let screenshot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        // The xcresult bundle never leaves the CI runner, so mirror every capture
+        // as a plain PNG the workflow can upload as visual evidence.
+        let directory = URL(fileURLWithPath: "/tmp/tanah-ui-screenshots", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try screenshot.pngRepresentation.write(to: directory.appendingPathComponent("\(name).png"))
+        } catch {
+            print("screenshot mirror failed for \(name): \(error)")
+        }
     }
 }
 
