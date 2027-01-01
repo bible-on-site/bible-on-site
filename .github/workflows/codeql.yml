@@ -117,6 +117,12 @@ jobs:
       - name: Perform CodeQL Analysis
         if: matrix.scan
         uses: github/codeql-action/analyze@v4
+        env:
+          # Inline `#[cfg(test)]` modules are not shipped attack surface. The
+          # Rust extractor otherwise enables Cargo's `test` cfg and scans their
+          # fixed fixtures as production credentials; `-test` keeps extraction
+          # to the code paths a release build can reach.
+          CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES: -test
         with:
           category: "/language:${{ matrix.language }}"
           # The merge queue deletes its gh-readonly-queue ref the moment the
