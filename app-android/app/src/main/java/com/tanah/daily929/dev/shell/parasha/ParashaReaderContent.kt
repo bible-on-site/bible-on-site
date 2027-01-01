@@ -43,6 +43,7 @@ import com.tanah.daily929.dev.parasha.ParashaUnit
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.TaamimMode
+import com.tanah.daily929.dev.reader.ui.TextMeasurementPrefetch
 import com.tanah.daily929.dev.shell.DivisionReaderActions
 import com.tanah.daily929.dev.shell.DivisionReaderControl
 import com.tanah.daily929.dev.shell.DivisionReaderControls
@@ -197,25 +198,27 @@ private fun ParashaReaderBody(
             CircularProgressIndicator()
         }
     } else {
-        LazyColumn(
-            state = listState,
-            modifier = modifier
-                .fillMaxWidth()
-                .automationResourceId("ParashaReaderRowsList")
-                .divisionReaderSwipe(callbacks.unitActions),
-            contentPadding = PaddingValues(
-                horizontal = CONTENT_PADDING_DP.dp,
-                vertical = 12.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(items = rows, key = { it.key }) { row ->
-                ParashaRowItem(
-                    row = row,
-                    rowText = rowText,
-                    selection = rowText.selection,
-                    onOpenPerek = callbacks.onOpenPerek,
-                )
+        TextMeasurementPrefetch {
+            LazyColumn(
+                state = listState,
+                modifier = modifier
+                    .fillMaxWidth()
+                    .automationResourceId("ParashaReaderRowsList")
+                    .divisionReaderSwipe(callbacks.unitActions),
+                contentPadding = PaddingValues(
+                    horizontal = CONTENT_PADDING_DP.dp,
+                    vertical = 12.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(items = rows, key = { it.key }) { row ->
+                    ParashaRowItem(
+                        row = row,
+                        rowText = rowText,
+                        selection = rowText.selection,
+                        onOpenPerek = callbacks.onOpenPerek,
+                    )
+                }
             }
         }
     }

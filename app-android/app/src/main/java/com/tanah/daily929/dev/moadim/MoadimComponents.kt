@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.tanah.daily929.dev.reader.ui.TextMeasurementPrefetch
 
 @Composable
 internal fun MoadimPage(
@@ -36,18 +37,20 @@ internal fun MoadimPage(
     content: LazyListScope.() -> Unit,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Box(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = if (capsuleVisible) 80.dp else 20.dp)
-                .semantics { testTagsAsResourceId = true },
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            LazyColumn(
-                modifier.widthIn(max = 720.dp).fillMaxSize().padding(horizontal = density.horizontalPaddingDp.dp),
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(density.itemSpacingDp.dp),
-                content = content,
-            )
+        TextMeasurementPrefetch {
+            Box(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = if (capsuleVisible) 80.dp else 20.dp)
+                    .semantics { testTagsAsResourceId = true },
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                LazyColumn(
+                    modifier.widthIn(max = 720.dp).fillMaxSize().padding(horizontal = density.horizontalPaddingDp.dp),
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(density.itemSpacingDp.dp),
+                    content = content,
+                )
+            }
         }
     }
 }

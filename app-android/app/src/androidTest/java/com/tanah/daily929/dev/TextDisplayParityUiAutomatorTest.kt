@@ -37,6 +37,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 /** Exercises live scripture typography, palette, and accessibility in the product reader. */
 @RunWith(AndroidJUnit4::class)
@@ -183,9 +184,11 @@ class TextDisplayParityUiAutomatorTest {
                 instrumentation.runOnMainSync {
                     preferences.fontFactor = master
                     preferences.pasukFontPercent = category
-                    for (perekId in listOf(ADAPTIVE_TEST_PEREK_ID, ADAPTIVE_TEST_PEREK_ID + 1)) {
-                        val row = checkNotNull(surface.carousel.pageAt(perekId)?.findViewById<TextView>(R.id.PasukText))
-                        assertEquals(row.scaledPixels(expectedSp), row.textSize, 0.1f)
+                }
+                instrumentation.await("open and recycled rows repainted at $expectedSp sp") {
+                    listOf(ADAPTIVE_TEST_PEREK_ID, ADAPTIVE_TEST_PEREK_ID + 1).all { perekId ->
+                        val row = surface.carousel.pageAt(perekId)?.findViewById<TextView>(R.id.PasukText)
+                        row != null && abs(row.textSize - row.scaledPixels(expectedSp)) <= 0.1f
                     }
                 }
                 awaitDisplayedChapter(FIRST_CHAPTER)
@@ -305,12 +308,13 @@ private fun loadedPasuk(surface: PerekReaderSurface, perekId: Int, pasukNum: Int
 private fun expectedRowText(pasuk: Pasuk, numeral: String): String {
     val body = StringBuilder()
     pasuk.segments.forEachIndexed { index, segment ->
+        val displayValue = segment.reading?.text ?: segment.value
         when (segment.type) {
-            PasukSegment.Type.KTIV -> body.append(segment.value)
+            PasukSegment.Type.KTIV -> body.append(displayValue)
             PasukSegment.Type.QRI -> if (segment.pairedOffset != null) {
-                body.append("(קְרִי: ").append(segment.value).append(')')
+                body.append("(קְרִי: ").append(displayValue).append(')')
             } else {
-                body.append(segment.value)
+                body.append(displayValue)
             }
             PasukSegment.Type.PTUHA -> body.append(" {פ} ")
             PasukSegment.Type.STUMA -> body.append(" {ס} ")
@@ -318,7 +322,7 @@ private fun expectedRowText(pasuk: Pasuk, numeral: String): String {
         val isLast = index == pasuk.segments.size - 1
         val carriesOwnSpacing = segment.type == PasukSegment.Type.PTUHA || segment.type == PasukSegment.Type.STUMA
         val joinedToNextSegment = !isLast && !carriesOwnSpacing
-        val textNeedsTrailingSpace = segment.value.isNotEmpty() && !segment.value.endsWith('־')
+        val textNeedsTrailingSpace = displayValue.isNotEmpty() && !displayValue.endsWith('־')
         if (joinedToNextSegment && textNeedsTrailingSpace) {
             body.append(' ')
         }

@@ -200,6 +200,7 @@ object PasukDisplaySpans {
     ) {
         private val spans = mutableListOf<PasukDisplaySpan>()
         private val plain = StringBuilder()
+        private val plainFeatures = mutableListOf<NiqqudFeature>()
 
         fun appendSegment(pasuk: Pasuk, listIndex: Int) {
             val segment = pasuk.segments[listIndex]
@@ -236,7 +237,7 @@ object PasukDisplaySpans {
             val reciting = recitingSegment == canonicalIndex
             val text = DivineNameMasking.maskText(displayValue, inputs.masking)
             val features = segment.featuresFor(text)
-            if (bracket || reciting || features.isNotEmpty()) {
+            if (bracket || reciting) {
                 flushPlain()
                 if (bracket) appendBracket(QRI_OPEN)
                 spans.add(
@@ -254,7 +255,7 @@ object PasukDisplaySpans {
                 )
                 if (bracket) appendBracket(QRI_CLOSE)
             } else if (text.isNotEmpty()) {
-                appendWord(text, occurrence)
+                appendWord(text, occurrence, features)
             }
         }
 
@@ -262,12 +263,20 @@ object PasukDisplaySpans {
             spans.add(PasukDisplaySpan(text, PasukSpanColor.QRI, fixedSizeSp = QRI_FURNITURE_SIZE_SP))
         }
 
-        private fun appendWord(text: String, occurrence: Boolean) {
+        private fun appendWord(text: String, occurrence: Boolean, features: List<NiqqudFeature> = emptyList()) {
             if (occurrence) {
                 flushPlain()
-                spans.add(PasukDisplaySpan(text, background = PasukSpanBackground.OCCURRENCE))
+                spans.add(
+                    PasukDisplaySpan(
+                        text,
+                        background = PasukSpanBackground.OCCURRENCE,
+                        features = features,
+                    ),
+                )
             } else {
+                val offset = plain.length
                 plain.append(text)
+                features.mapTo(plainFeatures) { it.shifted(offset) }
             }
         }
 
@@ -291,8 +300,9 @@ object PasukDisplaySpans {
 
         private fun flushPlain() {
             if (plain.isNotEmpty()) {
-                spans.add(PasukDisplaySpan(plain.toString()))
+                spans.add(PasukDisplaySpan(plain.toString(), features = plainFeatures.toList()))
                 plain.clear()
+                plainFeatures.clear()
             }
         }
     }

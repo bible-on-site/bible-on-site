@@ -15,7 +15,7 @@ import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.PasukDisplaySpans
 import com.tanah.daily929.dev.reader.text.TaamimMode
-import com.tanah.daily929.dev.reader.ui.appendScripture
+import com.tanah.daily929.dev.reader.ui.appendScriptureSpans
 import java.io.IOException
 
 /** Display rows plus the complete canonical perakim needed for bounds-checked playback. */
@@ -31,7 +31,7 @@ internal sealed interface MoedReadingRow {
         fun displayText(masking: DivineNameMaskingOptions): AnnotatedString = buildAnnotatedString {
             val inputs = PasukDisplayInputs(masking, null, TaamimMode.MESHULAV)
             append("${Gematria.toLetters(pasuk.pasukNum)}  ")
-            for (span in PasukDisplaySpans.build(pasuk, inputs)) appendScripture(span)
+            appendScriptureSpans(PasukDisplaySpans.build(pasuk, inputs)) { null }
         }
     }
 }
