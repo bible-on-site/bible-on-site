@@ -11,8 +11,10 @@ class MaskingElohimTest {
     /** The אלהים family hyphenates with prefixes, stems, suffixes and tails. */
     @Test
     fun `masks the elohim family with a hyphen`() {
+        // The bundled niqqud edition writes a zero-width joiner inside some meteg clusters.
         val cases = listOf(
             POINTED_ELOHIM to "אֱ-לֹהִ֑ים",
+            "אֱ\u200Dֽלֹהִ֗ים" to "אֱ\u200Dֽ-לֹהִ֗ים",
             "אֱלֹהֵ֗ינוּ" to "אֱ-לֹהֵ֗ינוּ",
             "אֱלֹהֶֽיךָ" to "אֱ-לֹהֶֽיךָ",
             "אֱלֹהַ֔י" to "אֱ-לֹהַ֔י",

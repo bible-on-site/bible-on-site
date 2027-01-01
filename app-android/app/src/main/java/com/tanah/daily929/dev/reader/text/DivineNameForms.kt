@@ -23,11 +23,20 @@ internal object DivineNameForms {
 
     fun isHebrewLetter(c: Char) = c in '\u05D0'..'\u05EA'
 
-    /** Combining marks by Unicode category — NonSpacingMark or SpacingCombiningMark. */
+    /**
+     * Combining marks by Unicode category — NonSpacingMark or SpacingCombiningMark —
+     * plus the zero-width joiner controls the bundled niqqud edition writes inside
+     * mark clusters. A joiner is not a vowel or taam, but it belongs to the letter's
+     * rendering cluster: matching must skip it, and a kept letter must keep it.
+     */
     fun isMark(c: Char): Boolean {
         val type = Character.getType(c).toByte()
-        return type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+        return type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK ||
+            c == ZERO_WIDTH_NON_JOINER || c == ZERO_WIDTH_JOINER
     }
+
+    private const val ZERO_WIDTH_NON_JOINER = '\u200C'
+    private const val ZERO_WIDTH_JOINER = '\u200D'
 
     /** Hebrew presentation forms (U+FB1D–FB4F) that must decompose before matching. */
     fun isPresentationForm(c: Char) = c in '\uFB1D'..'\uFB4F'

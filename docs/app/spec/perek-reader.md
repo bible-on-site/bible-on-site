@@ -304,8 +304,8 @@ preferences contract in [preferences-and-sync.md](preferences-and-sync.md).
   option.
 - A masked name keeps the vowels and taamim of every letter it keeps
   (`אֱ-לֹהִ֑ים`, `אֵ֑-ל`, `לַה֑'`). `ה'`, `ד'` and custom text take only the taamim,
-  on their last letter. The website does this; the MAUI, Android and iOS apps
-  still drop both.
+  on their last letter. The website, Android app and iOS app do this; the MAUI
+  app still drops both.
 - Masking is a display transform over the canonical text applied at render
   time; it composes with taamim variants through a shared text-display
   revision counter. It never affects search keys, recitation matching, or

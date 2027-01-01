@@ -67,6 +67,20 @@ class TorahScrollLayoutTest {
         assertEquals(ScrollCoordinate(1, 1, 0), row.pasukStarts.first())
     }
 
+    /** ה'/ד' carry only the taam on the pointed side; the scroll side stays unpointed. */
+    @Test
+    fun masksYhwhWithOnlyItsTaamOnThePointedSide() = withPesukim { loadPasukim ->
+        val words = layout.columnsFor(range(2, 4, 2, 4), loadPasukim)
+            .flatMap { it.rows }
+            .flatMap { it.blocks }
+            .flatten()
+        val yhwh = words.first { it.coordinate == ScrollCoordinate(2, 4, 7) }
+
+        assertEquals("ה֥'", yhwh.pointedText(masked))
+        assertEquals("ד֥'", yhwh.pointedText(maskedAsDalet))
+        assertEquals("ה'", yhwh.writtenText(masked))
+    }
+
     /** Every Shabbat aliyah of every parasha is printed beside the row it begins in. */
     @Test
     fun printsEveryAliyahInTheMargin() = withDatabase { database, loadPasukim ->
@@ -113,12 +127,15 @@ class TorahScrollLayoutTest {
         endPasuk = endPasuk,
     )
 
-    private fun inputs(masking: Boolean): PasukDisplayInputs {
+    private fun inputs(
+        masking: Boolean,
+        yhwh: NameReplacement = NameReplacement(DivineNameMaskOption.HEH),
+    ): PasukDisplayInputs {
         val hyphen = NameReplacement(DivineNameMaskOption.HYPHEN)
         val options = DivineNameMaskingOptions(
             enabled = masking,
             elohim = hyphen,
-            yhwh = NameReplacement(DivineNameMaskOption.HEH),
+            yhwh = yhwh,
             el = hyphen,
             shaddai = NameReplacement(DivineNameMaskOption.AS_IS),
         )
@@ -127,6 +144,7 @@ class TorahScrollLayoutTest {
 
     private val plain = inputs(masking = false)
     private val masked = inputs(masking = true)
+    private val maskedAsDalet = inputs(masking = true, yhwh = NameReplacement(DivineNameMaskOption.DALET))
 
     private companion object {
         const val LAST_TORAH_PEREK = 187

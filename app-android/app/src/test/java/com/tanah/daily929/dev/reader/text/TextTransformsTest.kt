@@ -103,16 +103,17 @@ class TextTransformsTest {
         assertTrue(ranges[0].end <= ranges[1].start)
     }
 
-    /** Masking changes rendered letters but not canonical segment identity or ordering. */
+    /** Masking changes rendered letters but keeps every taam and vowel that fits, without moving canonical identity. */
     @Test
     fun `canonical segment ranges survive divine name masking`() {
         val pasuk = Pasuk(
             perekId = 1,
             pasukNum = 1,
-            text = "וַיֹּאמֶר יְהֹוָה",
+            text = "וַיֹּאמֶר יְהוָ֑ה אֱלֹהִ֖ים",
             segments = listOf(
                 PasukSegment(PasukSegment.Type.QRI, "וַיֹּאמֶר", null),
-                PasukSegment(PasukSegment.Type.QRI, "יְהֹוָה", null),
+                PasukSegment(PasukSegment.Type.QRI, "יְהוָ֑ה", null),
+                PasukSegment(PasukSegment.Type.QRI, "אֱלֹהִ֖ים", null),
             ),
         )
         val inputs = PasukDisplayInputs(MaskingTestSupport.enabled(), null, TaamimMode.MESHULAV)
@@ -120,9 +121,10 @@ class TextTransformsTest {
 
         val ranges = PasukDisplaySpans.canonicalSegmentRanges(pasuk, inputs, rendered)
 
-        assertEquals(listOf(1, 2), ranges.map { it.canonicalIndex })
+        assertEquals(listOf(1, 2, 3), ranges.map { it.canonicalIndex })
         assertEquals("וַיֹּאמֶר", rendered.substring(ranges[0].start, ranges[0].end))
-        assertEquals("ה'", rendered.substring(ranges[1].start, ranges[1].end))
+        assertEquals("ה֑'", rendered.substring(ranges[1].start, ranges[1].end))
+        assertEquals("אֱ-לֹהִ֖ים", rendered.substring(ranges[2].start, ranges[2].end))
     }
 
     /** A letter shared with parsha furniture still ranges only at its own canonical position. */
