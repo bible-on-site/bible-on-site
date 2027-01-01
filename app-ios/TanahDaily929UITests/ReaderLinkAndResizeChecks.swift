@@ -89,11 +89,12 @@ extension TanahDaily929UITests {
         let reader = app.descendants(matching: .any).matching(identifier: "ReaderPrimaryPane").firstMatch
         assertPasukAtReadingEdge(19, reader: reader)
 
-        for _ in 0..<8 where pasukAtReadingEdge(reader: reader) != 1 {
+        let firstPasuk = reader.staticTexts["ReaderFirstPasuk"].firstMatch
+        for _ in 0..<8 where !firstPasuk.isHittable {
             app.swipeDown(velocity: .fast)
         }
-        let scrolledToTop = NSPredicate { _, _ in self.pasukAtReadingEdge(reader: reader) == 1 }
-        expectation(for: scrolledToTop, evaluatedWith: reader)
+        let scrolledToTop = NSPredicate { _, _ in firstPasuk.isHittable }
+        expectation(for: scrolledToTop, evaluatedWith: firstPasuk)
         waitForExpectations(timeout: 5)
 
         app.open(url)

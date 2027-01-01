@@ -98,7 +98,8 @@ struct ReaderFlipBookPageView: View {
             .simultaneousGesture(
                 DragGesture().onChanged { _ in
                     interruptPasukLinkDeliveryForUserScroll()
-                }
+                },
+                including: pasukLinkDelivery == nil ? .none : .all
             )
             .onPreferenceChange(ReaderPasukFramePreferenceKey.self) { frames in
                 guard isVisible else { return }
