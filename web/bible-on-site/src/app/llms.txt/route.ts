@@ -67,6 +67,8 @@ crawling.
   readings laid out in the 245 columns and 42 rows of a Torah scroll,
   the written spelling facing the vocalized text, with the haftarah.
   /תיקון-קוראים/{special-day}: festivals, fasts and special Shabbatot.
+  Also searched as Tikkun Korim / Tikun Korim; used to prepare the
+  Torah reading.
 - [מסורה על הפרק](/מסורה) - /מסורה/{unitId}: Masoretic stuma/ptuha
   parasha units, including mid-verse boundaries.
 - [מועדים](/מועדים) - /מועדים/{slug}: published festival readings.

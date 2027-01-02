@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ReaderSettings from "@/app/929/[number]/components/ReaderSettings";
 import { hebrewSerif, taameyD } from "@/app/929/[number]/hebrew-font";
+import { JsonLd } from "@/app/components/JsonLd";
 import { haftarahOf } from "@/app/parasha/[unit]/components/HaftaraSection";
 import { resolveParashaSegment } from "@/data/parasha/parasha-slugs";
 import {
@@ -25,6 +26,7 @@ import {
 import type { ReadingUnit } from "@/lib/reading/contract";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
+import { buildTiqqunGraph } from "@/lib/seo/tiqqun-jsonld";
 import { TIQQUN_LABEL, TIQQUN_ROOT, tiqqunHref } from "@/lib/tiqqun";
 import cloth from "../cloth.module.css";
 import { HaftarahStage, ScrollStage } from "./components/ScrollColumn";
@@ -58,6 +60,17 @@ function resolveReading(
 	return { unit: getParashaUnitById(resolved.unitId) };
 }
 
+const parashaDescription = (unit: ReadingUnit) =>
+	`תיקון קוראים לפרשת ${unit.heading} (${parashaRefSpan(unit)}) אונליין וללא תשלום: כתב ספר התורה מול ניקוד וטעמי המקרא, עם העליות וההפטרה, להכנה לקריאה בתורה.`;
+
+function specialDescription({ occasion, scrolls }: OccasionReading) {
+	const parts = [
+		...(scrolls.length > 0 ? ["קריאת התורה לפי שורות ספר התורה"] : []),
+		...(occasion.haftarot.length > 0 ? ["ההפטרה לפי מנהגי העדות"] : []),
+	];
+	return `${TIQQUN_LABEL}, ${occasion.name}, אונליין וללא תשלום: ${parts.join(", ")}.`;
+}
+
 export async function generateMetadata({
 	params,
 }: {
@@ -65,21 +78,17 @@ export async function generateMetadata({
 }): Promise<Metadata> {
 	const reading = resolveReading((await params).unit);
 	if ("special" in reading) {
-		const { occasion, scrolls } = reading.special;
-		const parts = [
-			...(scrolls.length > 0 ? ["קריאת התורה לפי שורות ספר התורה"] : []),
-			...(occasion.haftarot.length > 0 ? ["ההפטרה לפי מנהגי העדות"] : []),
-		];
+		const { occasion } = reading.special;
 		return pageMetadata({
 			title: `${TIQQUN_LABEL} - ${occasion.name} | ${SITE_NAME}`,
-			description: `${TIQQUN_LABEL}, ${occasion.name}: ${parts.join(", ")}.`,
+			description: specialDescription(reading.special),
 			canonical: tiqqunHref(occasion.slug),
 		});
 	}
 	const { unit } = reading;
 	return pageMetadata({
 		title: `${TIQQUN_LABEL} - פרשת ${unit.heading} | ${SITE_NAME}`,
-		description: `תיקון קוראים לפרשת ${unit.heading} (${parashaRefSpan(unit)}): כתיב ספר התורה מול ניקוד וטעמים, לפי העמודים והשורות של ספר תורה, עם ההפטרה.`,
+		description: parashaDescription(unit),
 		canonical: tiqqunHref(unit.slug),
 	});
 }
@@ -90,6 +99,12 @@ function ParashaReading({ unit }: { unit: ReadingUnit }) {
 	const haftarah = haftarahOf(unit);
 	return (
 		<>
+			<JsonLd
+				data={buildTiqqunGraph(parashaDescription(unit), {
+					slug: unit.slug,
+					name: `פרשת ${unit.heading}`,
+				})}
+			/>
 			<nav className={styles.breadcrumb} aria-label="מיקום באתר">
 				<Link href={TIQQUN_ROOT}>{TIQQUN_LABEL}</Link>
 				<span aria-hidden="true">›</span>
@@ -98,7 +113,9 @@ function ParashaReading({ unit }: { unit: ReadingUnit }) {
 				</Link>
 			</nav>
 			<h1 className={styles.heading}>
-				<span className={cloth.embroidered}>פרשת {unit.heading}</span>
+				<span className={cloth.embroidered}>
+					{TIQQUN_LABEL} לפרשת {unit.heading}
+				</span>
 				<span className={styles.refSpan}>
 					{parashaRefSpan(unit)}, עמודים {toLetters(columns[0].number)}-
 					{toLetters(columns[columns.length - 1].number)}
@@ -138,11 +155,14 @@ function SpecialReading({ reading }: { reading: OccasionReading }) {
 	const { withWeeklyParasha, haftarot, notes } = occasion;
 	return (
 		<>
+			<JsonLd data={buildTiqqunGraph(specialDescription(reading), occasion)} />
 			<nav className={styles.breadcrumb} aria-label="מיקום באתר">
 				<Link href={TIQQUN_ROOT}>{TIQQUN_LABEL}</Link>
 			</nav>
 			<h1 className={styles.heading}>
-				<span className={cloth.embroidered}>{occasion.name}</span>
+				<span className={cloth.embroidered}>
+					{TIQQUN_LABEL} - {occasion.name}
+				</span>
 			</h1>
 			<ul className={styles.notes}>
 				{withWeeklyParasha && (

@@ -71,6 +71,8 @@ describe("תיקון קוראים hub", () => {
 			"ספר במדבר",
 			"ספר דברים",
 			"ימים מיוחדים",
+			"מה זה תיקון קוראים?",
+			"איך מתכוננים לקריאה בתורה?",
 		]);
 		expect(
 			screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
@@ -84,6 +86,10 @@ describe("תיקון קוראים hub", () => {
 		expect(screen.getByRole("link", { name: /^שבת הגדול/ })).toHaveTextContent(
 			"הפטרה",
 		);
+		expect(screen.getByRole("link", { name: "פרשה על הפרק" })).toHaveAttribute(
+			"href",
+			"/פרשה",
+		);
 		// Not the scroll of ראש חודש, which some years precedes it.
 		expect(screen.getByRole("link", { name: /^שבת שקלים/ })).toHaveTextContent(
 			"שמות ל יא-טז",
@@ -94,6 +100,46 @@ describe("תיקון קוראים hub", () => {
 		);
 		const metadata = await generateLandingMetadata();
 		expect(metadata.alternates?.canonical).toBe("/תיקון-קוראים");
+		expect(metadata.title).toBe(
+			'תיקון קוראים אונליין לכל פרשות התורה | תנ"ך על הפרק',
+		);
+	});
+});
+
+describe("תיקון קוראים structured data", () => {
+	const graph = () =>
+		JSON.parse(
+			document.querySelector('script[type="application/ld+json"]')
+				?.textContent ?? "{}",
+		)["@graph"];
+
+	it("describes the hub and the spellings readers search for", () => {
+		render(<TiqqunLanding />);
+		const [work, page, breadcrumb] = graph();
+		expect(work.alternateName).toContain("Tikkun Korim");
+		expect(page["@type"]).toBe("CollectionPage");
+		expect(page.about["@id"]).toBe(work["@id"]);
+		expect(breadcrumb.itemListElement).toHaveLength(2);
+	});
+
+	it("places a special day under the hub", async () => {
+		await renderUnit("שמחת-תורה");
+		const [, page, breadcrumb] = graph();
+		expect(page.name).toBe("תיקון קוראים - שמחת תורה");
+		expect(breadcrumb.itemListElement.at(-1).name).toBe("שמחת תורה");
+	});
+
+	it("places a parasha under the hub", async () => {
+		await renderUnit("נח");
+		const [, page, breadcrumb] = graph();
+		expect(page.name).toBe("תיקון קוראים - פרשת נח");
+		expect(page.breadcrumb["@id"]).toBe(breadcrumb["@id"]);
+		expect(
+			breadcrumb.itemListElement.map((item: { name: string }) => item.name),
+		).toEqual(["בית", "תיקון קוראים", "פרשת נח"]);
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+			/^תיקון קוראים לפרשת נח/,
+		);
 	});
 });
 
@@ -572,7 +618,10 @@ describe("תיקון קוראים special days", () => {
 	it("takes out a scroll for each place read", async () => {
 		await renderUnit("שמחת-תורה");
 		expect(
-			screen.getByRole("heading", { level: 1, name: "שמחת תורה" }),
+			screen.getByRole("heading", {
+				level: 1,
+				name: "תיקון קוראים - שמחת תורה",
+			}),
 		).toBeInTheDocument();
 		expect(scrollTitles()).toEqual(["ספר ראשון", "ספר שני", "ספר שלישי"]);
 		expect(

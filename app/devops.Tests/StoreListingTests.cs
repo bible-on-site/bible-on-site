@@ -59,6 +59,15 @@ public sealed class StoreListingTests
         Assert.Contains("Hebrew Bible", description);
     }
 
+    // Readers preparing the Torah reading search for the tikkun by name.
+    [Fact]
+    public void ListingsCoverTheTikkunQueries()
+    {
+        Assert.Contains("תיקון קוראים", ReadLocaleFile("he", "description.txt"));
+        Assert.Contains("תיקון קוראים", ReadLocaleFile("he", "keywords.txt"));
+        Assert.Contains("Tikkun Korim", ReadLocaleFile("en-US", "description.txt"));
+    }
+
     // Apple caps keywords at 100 bytes (not chars) and promotional text at 170.
     [Fact]
     public void AppStoreFieldsStayInsideSubmissionLimits()

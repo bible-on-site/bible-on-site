@@ -58,6 +58,9 @@ for the next submission (App Store Connect > app > version > Localization `he`):
 | Keywords | `he/keywords.txt` (100 bytes max, comma separated) |
 | Screenshots | `screenshots/ios/*.png` (1320x2868, iPhone 6.9" set) |
 
+The keywords leave out `929` because the app name already carries it and Apple
+searches the name and the keywords together.
+
 Not yet covered: the iPad 13" screenshot set and additional localizations — both
 need console work or real device captures at submission time.
 

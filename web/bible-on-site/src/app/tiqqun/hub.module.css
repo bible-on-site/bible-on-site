@@ -282,3 +282,22 @@
 		column-gap: 28px;
 	}
 }
+
+/* What a tikkun is, on the cloth below the scrolls. */
+.about {
+	margin: 32px auto 0;
+	padding-inline: 16px;
+	max-width: 60ch;
+	line-height: 1.7;
+}
+
+.about h2 {
+	margin: 0 0 6px;
+	font-size: 1.5rem;
+	font-weight: 700;
+}
+
+.about a {
+	color: inherit;
+	text-decoration: underline;
+}

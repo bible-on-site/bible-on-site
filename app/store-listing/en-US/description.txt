@@ -8,6 +8,7 @@ Features:
 - Recorded chapter recitation with verse and word highlighting.
 - Rabbinic articles on the chapter and weekly Torah portion.
 - Tanakh-pedia: biblical people, places and concepts.
+- Tikkun Korim (תיקון קוראים): practice the Torah reading with or without vowel marks and cantillation.
 - A reading calendar and easy chapter navigation.
 - Search for verses, chapters and articles.
 

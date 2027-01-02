@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { JsonLd } from "@/app/components/JsonLd";
 import {
 	getParashaFirstUnitBySefer,
 	getParashaUnitsForSefer,
@@ -11,18 +12,22 @@ import { getOccasionReadings } from "@/data/parasha/tiqqun-readings";
 import { getWeeklyParasha } from "@/data/parasha/weekly-parasha";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
+import { buildTiqqunGraph } from "@/lib/seo/tiqqun-jsonld";
 import { TIQQUN_LABEL, TIQQUN_ROOT, tiqqunHref } from "@/lib/tiqqun";
 import { getCurrentDate } from "@/util/date";
 import { constructTsetAwareHDate } from "@/util/hebdates-util";
 import scroll from "./[unit]/tiqqun.module.css";
+import { AboutTiqqun } from "./AboutTiqqun";
 import cloth from "./cloth.module.css";
 import styles from "./hub.module.css";
 
+const DESCRIPTION =
+	"תיקון קוראים אונליין וללא תשלום לכל פרשות התורה, לחגים, לצומות ולשבתות מיוחדות, עם ההפטרות: כתב ספר התורה מול ניקוד וטעמי המקרא, להכנה לקריאת פרשת השבוע ולבר מצווה.";
+
 export async function generateMetadata(): Promise<Metadata> {
 	return pageMetadata({
-		title: `${TIQQUN_LABEL} | ${SITE_NAME}`,
-		description:
-			"תיקון קוראים לכל פרשות התורה: כתיב ספר התורה מול ניקוד וטעמים, לפי העמודים והשורות של ספר תורה.",
+		title: `${TIQQUN_LABEL} אונליין לכל פרשות התורה | ${SITE_NAME}`,
+		description: DESCRIPTION,
 		canonical: TIQQUN_ROOT,
 	});
 }
@@ -88,6 +93,7 @@ export default function TiqqunLanding() {
 	);
 	return (
 		<main className={`${styles.page} ${cloth.cloth}`}>
+			<JsonLd data={buildTiqqunGraph(DESCRIPTION)} />
 			<header className={styles.header}>
 				<Crown />
 				<h1 className={`${styles.heading} ${cloth.embroidered}`}>
@@ -169,6 +175,7 @@ export default function TiqqunLanding() {
 					</section>
 				))}
 			</OpenScroll>
+			<AboutTiqqun />
 		</main>
 	);
 }

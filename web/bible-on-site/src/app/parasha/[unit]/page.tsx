@@ -232,7 +232,9 @@ export default async function ParashaUnitPage({
 				<PerekIntro images={images} />
 				<h2 className={styles.readingLabel}>קריאת התורה</h2>
 				<p className={styles.tiqqunLink}>
-					<Link href={tiqqunHref(unit.slug)}>לקריאה בתיקון קוראים</Link>
+					<Link href={tiqqunHref(unit.slug)}>
+						תיקון קוראים לפרשת {unit.heading}
+					</Link>
 				</p>
 				<Suspense>
 					<AliyahLegend
