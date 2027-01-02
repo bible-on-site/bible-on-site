@@ -111,11 +111,11 @@ class ScrollRow(
         get() = blocks.flatten().map { it.coordinate }.filter { it.segmentIndex == 0 }
 }
 
-/** One column of the scroll. */
+/** One column of a scroll. Torah columns always carry the shared 42 rows; computed scrolls may be shorter. */
 class ScrollColumn(
-    /** 1-based column number in the whole Torah. */
+    /** 1-based column number inside its scroll; 1-245 in a Sefer Torah. */
     val number: Int,
-    /** The rows in order, always [TorahScrollLayout.rowsPerColumn] of them. */
+    /** The rows in order. */
     val rows: List<ScrollRow>,
 )
 
@@ -173,7 +173,7 @@ class TorahScrollLayout(
                             ScrollWord(
                                 coordinate = coordinate,
                                 written = writtenLetters(coordinate, segment),
-                                special = specialLetters[coordinate.toString()],
+                                special = specialLetter(coordinate),
                                 inUnit = range.containsPasuk(pasuk.perekId, pasuk.pasukNum),
                                 pasuk = pasuk,
                             ),
@@ -185,12 +185,16 @@ class TorahScrollLayout(
         return words
     }
 
-    private fun writtenLetters(coordinate: ScrollCoordinate, segment: PasukSegment): String =
+    /** The letters this layout writes at [coordinate], including its canonical spelling overrides. */
+    internal fun writtenLetters(coordinate: ScrollCoordinate, segment: PasukSegment): String =
         if (INVERTED_NUN in segment.value) {
             INVERTED_NUN
         } else {
             spelling[coordinate.toString()] ?: segment.value.filter { it in 'א'..'ת' || it == SCRIBAL_DOT }
         }
+
+    /** The unusual letter form this layout records at [coordinate], if any. */
+    internal fun specialLetter(coordinate: ScrollCoordinate): SpecialLetter? = specialLetters[coordinate.toString()]
 
     /** Loading edge of the bundled layout. */
     companion object {

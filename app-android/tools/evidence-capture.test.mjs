@@ -41,7 +41,7 @@ test("parseArgs splits the surface selection", () => {
 
 test("planSurfaces defaults to the full ordered plan", () => {
 	assert.deepEqual(planSurfaces(undefined), [...SURFACE_PLAN]);
-	assert.equal(planSurfaces(undefined).length, 12);
+	assert.equal(planSurfaces(undefined).length, 14);
 });
 
 test("planSurfaces preserves the requested order and validates names", () => {
@@ -59,6 +59,11 @@ test("captureFileName numbers frames in plan order", () => {
 	assert.equal(captureFileName("after", "tiqqun-tik"), "after-10-tiqqun-tik.png");
 	assert.equal(captureFileName("after", "tiqqun-noach-open"), "after-11-tiqqun-noach-open.png");
 	assert.equal(captureFileName("after", "tiqqun-noach-peek"), "after-12-tiqqun-noach-peek.png");
+	assert.equal(captureFileName("after", "tiqqun-bereshit-haftarah"), "after-13-tiqqun-bereshit-haftarah.png");
+	assert.equal(
+		captureFileName("after", "tiqqun-bereshit-haftarah-ashkenazi"),
+		"after-14-tiqqun-bereshit-haftarah-ashkenazi.png",
+	);
 });
 
 test("findNodeBounds selects repeated resource ids by occurrence", () => {
@@ -77,6 +82,10 @@ test("every plan surface declares a marker and bounded scrolls", () => {
 		assert.ok(surface.name.length > 0);
 		assert.ok(surface.marker.length > 0, `${surface.name} has no marker`);
 		for (const step of surface.steps) {
+			if (step.swipeUp) {
+				assert.ok(step.swipeUp <= 5, `${surface.name} swipes unbounded`);
+				continue;
+			}
 			assert.ok(step.target.length > 0);
 			assert.ok(step.scrolls <= 5, `${surface.name}/${step.target} scrolls unbounded`);
 			if (step.waitMs !== undefined) assert.ok(step.waitMs <= 15_000, `${surface.name}/${step.target} waits unbounded`);
@@ -89,6 +98,7 @@ test("no surface marker is one of its own navigation targets", () => {
 	// never succeed — the marker must identify the destination screen.
 	for (const surface of SURFACE_PLAN) {
 		for (const step of surface.steps) {
+			if (!step.target) continue;
 			assert.notEqual(surface.marker, step.target, `${surface.name} waits for the row it taps away from`);
 		}
 	}
@@ -106,10 +116,12 @@ test("every plan automation id exists in the app main sources", () => {
 	assert.ok(kotlinFiles.length > 50, "source scan sanity — expected many app kotlin files");
 	const corpus = kotlinFiles.map((file) => fs.readFileSync(file, "utf8")).join("\n");
 	for (const surface of SURFACE_PLAN) {
-		const ids = [surface.marker, ...surface.steps.map((step) => step.target)];
+		const ids = [surface.marker, ...surface.steps.map((step) => step.target).filter(Boolean)];
 		for (const id of ids) {
 			if (/^TiqqunRow-\d+-\d+$/.test(id)) {
-				assert.ok(corpus.includes('"TiqqunRow-'), `${surface.name} references row id ${id} but rows have no automation ids`);
+				assert.ok(corpus.includes('"TiqqunRow"'), `${surface.name} references row id ${id} but rows have no automation ids`);
+			} else if (id.startsWith("TiqqunHaftarahVariant-")) {
+				assert.ok(corpus.includes('"TiqqunHaftarahVariant-'), `${surface.name} references variant id ${id} but variants have no automation ids`);
 			} else {
 				assert.ok(corpus.includes(`"${id}"`), `${surface.name} references automation id ${id} which does not exist in app main sources`);
 			}

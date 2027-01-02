@@ -30,6 +30,7 @@ internal fun TiqqunRowOverlay(
     column: ScrollColumn,
     style: TiqqunPageStyle,
     peekedRow: Int?,
+    rowAutomationPrefix: String,
     onRowPress: (rowIndex: Int) -> Unit,
 ) {
     val rowTexts = remember(column, style.inputs, style.view, peekedRow) {
@@ -58,7 +59,7 @@ internal fun TiqqunRowOverlay(
                     val rowModifier = Modifier
                         .fillMaxWidth()
                         .height(rowHeight)
-                        .automationResourceId("TiqqunRow-${column.number}-$index", text)
+                        .automationResourceId("$rowAutomationPrefix-${column.number}-$index", text)
                     Box(
                         if (style.view == TiqqunView.BOTH) {
                             rowModifier

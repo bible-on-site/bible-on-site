@@ -3,6 +3,7 @@ package com.tanah.daily929.dev.shell.parasha
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.tanah.daily929.dev.parasha.HaftarahScroll
 import com.tanah.daily929.dev.parasha.ScrollColumn
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 
@@ -24,7 +25,7 @@ internal enum class TiqqunCasing(val id: String, val label: String, val automati
 }
 
 /** One scroll row temporarily shown in its vocalized form. */
-internal data class TiqqunPeekedRow(val columnNumber: Int, val rowIndex: Int)
+internal data class TiqqunPeekedRow(val surfaceId: String, val columnNumber: Int, val rowIndex: Int)
 
 /** The scroll columns of the open parasha and the reader's choices for them. */
 internal class TiqqunState(private val store: PreferenceKeyValueStore) {
@@ -34,6 +35,10 @@ internal class TiqqunState(private val store: PreferenceKeyValueStore) {
 
     /** Columns of [unitId]; empty when the layout could not be read. */
     var columns by mutableStateOf<List<ScrollColumn>>(emptyList())
+        private set
+
+    /** Computed Haftarah scrolls of [unitId], one per published custom variant. */
+    var haftarahScrolls by mutableStateOf<List<HaftarahScroll>>(emptyList())
         private set
 
     var view by mutableStateOf(TiqqunView.SCROLL)
@@ -53,8 +58,9 @@ internal class TiqqunState(private val store: PreferenceKeyValueStore) {
     /** Whether the columns of [unitId] are ready; a failed load is tried again on the next visit. */
     fun isLoaded(unitId: Int): Boolean = this.unitId == unitId && columns.isNotEmpty()
 
-    fun show(unitId: Int, columns: List<ScrollColumn>) {
+    fun show(unitId: Int, columns: List<ScrollColumn>, haftarahScrolls: List<HaftarahScroll> = emptyList()) {
         this.columns = columns
+        this.haftarahScrolls = haftarahScrolls
         this.unitId = unitId
         peekedRow = null
     }
@@ -72,9 +78,9 @@ internal class TiqqunState(private val store: PreferenceKeyValueStore) {
         this.view = view
     }
 
-    /** Shows [rowIndex] of [columnNumber] vocalized in place, or closes that row when it is already shown. */
-    fun togglePeek(columnNumber: Int, rowIndex: Int) {
-        peekedRow = TiqqunPeekedRow(columnNumber, rowIndex).takeUnless { it == peekedRow }
+    /** Shows [rowIndex] of [columnNumber] on [surfaceId] vocalized, or closes that row when it is already shown. */
+    fun togglePeek(surfaceId: String, columnNumber: Int, rowIndex: Int) {
+        peekedRow = TiqqunPeekedRow(surfaceId, columnNumber, rowIndex).takeUnless { it == peekedRow }
     }
 
     /** A coarse activation moves between the scroll letters and the vocalized text of the same rows. */

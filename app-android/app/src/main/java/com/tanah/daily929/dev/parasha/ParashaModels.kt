@@ -28,6 +28,25 @@ data class ScriptureRange(
     }
 
     /**
+     * Segment-aware point containment, mirroring the shared reading contract:
+     * an unspecified start segment means segment 0 and an unspecified end
+     * segment means the pasuk's last segment.
+     */
+    fun containsCoordinate(perekId: Int, pasuk: Int, segmentIndex: Int): Boolean {
+        val afterStart = perekId > startPerekId ||
+            (
+                perekId == startPerekId &&
+                    (pasuk > startPasuk || (pasuk == startPasuk && segmentIndex >= (startSegmentIndex ?: 0)))
+                )
+        val beforeEnd = perekId < endPerekId ||
+            (
+                perekId == endPerekId &&
+                    (pasuk < endPasuk || (pasuk == endPasuk && segmentIndex <= (endSegmentIndex ?: Int.MAX_VALUE)))
+                )
+        return afterStart && beforeEnd
+    }
+
+    /**
      * Returns the inclusive `(startPasuk, endPasuk)` bounds this range contributes
      * inside [perekId], or null when [perekId] lies outside the range.
      */

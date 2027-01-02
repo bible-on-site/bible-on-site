@@ -99,6 +99,23 @@ object MinhagPreferences {
     }
 
     /**
+     * Chooses the single Haftarah scroll variant to open. An explicit in-session
+     * choice wins while it still exists; otherwise the persisted custom picks the
+     * first variant that names it, and `all` or an unmatched custom opens the
+     * first published variant, matching the website reader.
+     */
+    fun selectedHaftarahScrollId(variantIds: List<String>, chosenId: String?, custom: String): String? {
+        if (chosenId != null && chosenId in variantIds) return chosenId
+        val normalized = normalizeHaftaraCustom(custom)
+        val customMatch = if (normalized == ALL_CUSTOMS) {
+            null
+        } else {
+            variantIds.firstOrNull { normalized in haftaraCustomsOf(it) }
+        }
+        return customMatch ?: variantIds.firstOrNull()
+    }
+
+    /**
      * Selects the aliyah division layers represented by [custom], independently
      * per `(readingId, schemeId)`: a matching custom substitute wins; otherwise
      * the common base layer renders when the catalogue lists [custom] in its

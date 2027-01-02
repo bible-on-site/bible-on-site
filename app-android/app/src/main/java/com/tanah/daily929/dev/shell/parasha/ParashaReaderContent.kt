@@ -152,6 +152,7 @@ internal fun ParashaReaderContent(
                 unit.unitId,
                 display.interaction.tiqqun,
                 rememberTiqqunInk(unit, data, display),
+                TiqqunReadingContext(data.haftaraCustom, display.perekCatalog),
                 Modifier.weight(1f),
             )
         } else {
