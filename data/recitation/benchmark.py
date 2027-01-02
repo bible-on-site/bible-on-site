@@ -25,7 +25,6 @@ from awake import keep_awake
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
 from recite import ROOT, align_track, audio_hash, decode, duration, transcribe, write_json
 import trusted
-from trusted import approve_alignment
 
 
 def trusted_acceptance_pipeline(module):
@@ -160,7 +159,7 @@ def snapshot(root, recordings, output):
                 manifest = json.loads((cache / "alignments" / f"{pid}.json").read_text(encoding="utf-8"))
                 report = json.loads((cache / f"{pid}.review.json").read_text(encoding="utf-8"))
                 asr = json.loads((cache / f"{pid}.asr.json").read_text(encoding="utf-8"))
-                approve_alignment(manifest, report, asr, words, recording, ms)
+                trusted.approve_alignment(manifest, report, asr, words, recording, ms)
                 if [{key: row[key] for key in rows[0]} for row in manifest["words"]] != rows:
                     raise ValueError(f"Raw evidence differs from accepted golden timings: {pid}")
                 track["words"] = manifest["words"]
@@ -382,7 +381,7 @@ def run(goldens, recordings, output, profiles, ids, baseline_ids=None):
                 report.update(totalWords=len(canonical), review=warnings)
                 quality_error = None
                 try:
-                    approve_alignment(manifest, report, cached, canonical, path, golden["durationMs"])
+                    trusted.approve_alignment(manifest, report, cached, canonical, path, golden["durationMs"])
                 except (ValueError, KeyError, TypeError) as error:
                     quality_error = str(error)
                 result = dict(manifest, asr=cached, settings=SETTINGS, qualityPassed=quality_error is None,
