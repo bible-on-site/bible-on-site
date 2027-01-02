@@ -34,8 +34,13 @@ def _drop_retained_attention_maps(outputs):
             OrderedDict.__delitem__(outputs, key)
 
 
+def _cache_argument(kwargs):
+    cache = kwargs.get("cache")
+    return cache if cache is not None else kwargs.get("past_key_values")
+
+
 def _cache_layer(module, kwargs):
-    cache = kwargs.get("past_key_values")
+    cache = _cache_argument(kwargs)
     if cache is None:
         return None
     cache = cache.cross_attention_cache if kwargs.get("key_value_states") is not None else cache.self_attention_cache

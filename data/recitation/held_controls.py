@@ -12,7 +12,7 @@ from alignment import load_chapters, text_hash, words_for
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
 from trusted import ACCEPTANCE_PIPELINE, approve_alignment
 
-DIGEST = "5455071eaeaaee886c75367a9dd959aa95a49eae224c1b5e7753cebfd28eefb5"
+DIGEST = "55c3838b835ed91167a9f77c7680ddc9a6a373c6660a0aad1785157220ccb21f"
 PROFILE = "selected-heads-resident-self"
 
 

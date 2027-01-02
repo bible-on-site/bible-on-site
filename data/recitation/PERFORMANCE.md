@@ -1,8 +1,8 @@
 # Faster only when the boundaries survive
 
 The production pipeline remains unchanged. Its recoverable baseline is the
-pushed annotated tag `recitation-baseline-2026-10-12`, commit
-`d67d3c84e9ac850b92b604668c0df230e114dcf1`. That commit includes the complete
+annotated tag `recitation-baseline-2026-12-28`, commit
+`e770faa2875bc50261c52ba2b94c21ed00e0bd0f`. That commit includes the complete
 pipeline, model pins, accepted SQLite database and canonical JSON. A separate
 worktree contains the experiments; they cannot publish timings.
 
@@ -225,8 +225,8 @@ python data/recitation/held_controls.py `
 python data/recitation/validated_worker.py `
   --memory-profile selected-heads-resident-self `
   --golden-sample data/recitation/benchmarks/resume-sample-2026-10-07.json `
-  --validation data/recitation/.outputs/benchmarks/golden-suite-2026-10-12 `
-  --final-control data/recitation/.outputs/benchmarks/final-source-338-2026-10-12 `
+  --validation data/recitation/.outputs/benchmarks/golden-suite-2026-12-28 `
+  --final-control data/recitation/.outputs/benchmarks/final-source-338-2026-12-28 `
   --held-controls data/recitation/.outputs/benchmarks/held-controls `
   --recordings C:/Users/Dorad/git/tanah-s3/recordings `
   --shortest-first --database path/to/working.sqlite --text path/to/working.json

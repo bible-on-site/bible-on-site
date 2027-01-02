@@ -4,6 +4,7 @@ from copy import deepcopy
 import os
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -144,6 +145,12 @@ class GoldenComparisonTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Original held-control pipeline changed"):
                         held_controls.run(Path("missing-recordings"), Path("missing-output"))
 
+    def test_acceptance_pipeline_accepts_current_and_preserved_baseline_names(self):
+        current = SimpleNamespace(ACCEPTANCE_PIPELINE={"version": 3}, TRUSTED_PIPELINE={"version": 2})
+        preserved = SimpleNamespace(TRUSTED_PIPELINE={"version": 3})
+        self.assertIs(benchmark.trusted_acceptance_pipeline(current), current.ACCEPTANCE_PIPELINE)
+        self.assertIs(benchmark.trusted_acceptance_pipeline(preserved), preserved.TRUSTED_PIPELINE)
+
     def test_source_hashes_are_independent_of_checkout_line_endings(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -162,14 +169,16 @@ class GoldenComparisonTests(unittest.TestCase):
         self.assertEqual(snapshot["baselineCommit"], benchmark.BASELINE_COMMIT)
         current_sources = benchmark.source_hashes(benchmark.ROOT)
         archival_sources = snapshot["sourceHashes"]
-        behavior_sources = ("alignment.py", "acoustic.py", "model_versions.py", "awake.py", "requirements.txt")
+        behavior_sources = ("alignment.py", "model_versions.py", "awake.py", "requirements.txt")
         self.assertEqual({name: archival_sources[name] for name in behavior_sources},
                          {name: current_sources[name] for name in behavior_sources})
         self.assertIn(current_sources["recite.py"], benchmark.APPROVED_RECITE_HASHES)
+        self.assertIn(current_sources["acoustic.py"], benchmark.APPROVED_ACOUSTIC_HASHES)
         self.assertIn(current_sources["whisper_memory.py"], benchmark.APPROVED_WHISPER_MEMORY_HASHES)
         self.assertEqual(benchmark.changed_frozen_sources(archival_sources, dict(archival_sources)), [])
-        self.assertEqual(len(benchmark.APPROVED_RECITE_HASHES), 8)
-        self.assertEqual(len(benchmark.APPROVED_WHISPER_MEMORY_HASHES), 1)
+        self.assertEqual(len(benchmark.APPROVED_RECITE_HASHES), 9)
+        self.assertEqual(len(benchmark.APPROVED_ACOUSTIC_HASHES), 1)
+        self.assertEqual(len(benchmark.APPROVED_WHISPER_MEMORY_HASHES), 2)
         self.assertEqual(snapshot["settings"], benchmark.SETTINGS)
         self.assertEqual(len(snapshot["chapters"]), 54)
         self.assertEqual(sum(c["eligible"] for c in snapshot["chapters"]), 51)

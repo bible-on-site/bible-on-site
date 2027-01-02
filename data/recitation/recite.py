@@ -82,19 +82,23 @@ def decode(path):
     return np.frombuffer(data, dtype=np.float32).copy()
 
 
-def transcribe(audio, args):
+def transcribe(audio, args, pipeline_factory=None):
     import torch
-    from transformers import pipeline
     from transformers.utils import logging
     from whisper_memory import bounded_whisper_memory
 
+    if pipeline_factory is None:
+        from transformers import pipeline as pipeline_factory
     logging.disable_progress_bar()
     model = None
     try:
         # Full large-v3, FP32, native long-form decoding, and five beams throughout.
         print(f"Loading {args.asr_model} on {args.device} (float32)", flush=True)
-        model = pipeline("automatic-speech-recognition", model=args.asr_model,
-                         device=args.device, dtype=torch.float32, revision=args.asr_revision)
+        # Keep inference offline-reproducible: transformers 5.25 otherwise enables
+        # resolution of unpinned Hub kernels by default.
+        model = pipeline_factory("automatic-speech-recognition", model=args.asr_model,
+                                 device=args.device, dtype=torch.float32, revision=args.asr_revision,
+                                 model_kwargs={"use_kernels": False})
         options = {"language": "he", "task": "transcribe", "num_beams": 5,
                    "monitor_progress": report_asr_progress}
         if args.device == "cuda":
