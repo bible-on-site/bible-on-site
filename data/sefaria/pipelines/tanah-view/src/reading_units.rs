@@ -3121,6 +3121,48 @@ mod tests {
         assert_eq!(noted_variants, 2);
     }
 
+    /// A corpus without the Haftarah sefarim fails the export with the
+    /// occasion coordinate of the first unresolvable Haftarah range.
+    #[test]
+    fn insert_parasha_occasions_reports_the_failing_haftarah_range() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_tanah_schema(&conn);
+        let sefarim: Vec<Sefer> = corpus_sefarim()
+            .into_iter()
+            .filter(|sefer| sefer.name == "בראשית")
+            .collect();
+        let tx = conn.transaction().unwrap();
+        let error = insert_parasha_occasions(&tx, &sefarim).unwrap_err();
+        let chain: Vec<String> = error.chain().map(|cause| cause.to_string()).collect();
+        assert!(
+            chain
+                .iter()
+                .any(|cause| cause.starts_with("occasion data: ") && cause.contains(" haftarah ")),
+            "expected the Haftarah coordinate context, got {chain:?}"
+        );
+    }
+
+    /// A corpus missing a Torah sefer fails the export with the occasion
+    /// and division coordinate of the first unresolvable aliyah range.
+    #[test]
+    fn insert_parasha_occasions_reports_the_failing_aliyah_range() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_tanah_schema(&conn);
+        let sefarim: Vec<Sefer> = corpus_sefarim()
+            .into_iter()
+            .filter(|sefer| sefer.name != "דברים")
+            .collect();
+        let tx = conn.transaction().unwrap();
+        let error = insert_parasha_occasions(&tx, &sefarim).unwrap_err();
+        let chain: Vec<String> = error.chain().map(|cause| cause.to_string()).collect();
+        assert!(
+            chain
+                .iter()
+                .any(|cause| cause.starts_with("occasion data: ") && cause.contains(" aliyah ")),
+            "expected the aliyah coordinate context, got {chain:?}"
+        );
+    }
+
     /// The aliyah export writes schemes, standalone and joined reading
     /// contexts, ordered constituent units, and resolved boundary rows —
     /// parity-checked against the checked-in corpus + curated table.
