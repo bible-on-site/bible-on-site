@@ -71,7 +71,7 @@ class TorahScrollLayoutTest {
     /** A special day's simultaneous aliyot collapse to one range label in the margin. */
     @Test
     fun collapsesSimultaneousSpecialDayAliyahLabels() = withDatabase { database, loadPasukim ->
-        val reading = checkNotNull(ParashaCatalogLoader.load(database).specialDay("חול-המועד-סוכות-יום-א"))
+        val reading = checkNotNull(loadParashaCatalog(database).specialDay("חול-המועד-סוכות-יום-א"))
         val edot = reading.divisions.first { it.id == "edot-hamizrah" }
         val notes = TiqqunMarginNotes.forDivision(edot) { 29 }
         val columns = layout.columnsFor(reading.scrolls[0], loadPasukim)
@@ -87,7 +87,7 @@ class TorahScrollLayoutTest {
     /** Two simultaneous aliyot stay separate rather than collapsing into a range. */
     @Test
     fun keepsTwoSimultaneousSpecialDayAliyahLabelsSeparate() = withDatabase { database, loadPasukim ->
-        val reading = checkNotNull(ParashaCatalogLoader.load(database).specialDay("חול-המועד-סוכות-יום-א"))
+        val reading = checkNotNull(loadParashaCatalog(database).specialDay("חול-המועד-סוכות-יום-א"))
         val ashkenaz = reading.divisions.first { it.id == "ashkenaz" }
         val notes = TiqqunMarginNotes.forDivision(ashkenaz) { 29 }
         val columns = layout.columnsFor(reading.scrolls[0], loadPasukim)

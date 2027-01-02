@@ -126,7 +126,7 @@ class SpecialDayCatalogLoaderTest {
     private fun withCatalog(block: (ParashaCatalog, com.tanah.daily929.dev.catalog.PerekCatalog) -> Unit) {
         val file = repositoryFile("app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite")
         JdbcSqliteDatabase.Factory.openReadOnly(file).use { database ->
-            block(ParashaCatalogLoader.load(database), PerekCatalogLoader.load(database))
+            block(loadParashaCatalog(database), PerekCatalogLoader.load(database))
         }
     }
 
