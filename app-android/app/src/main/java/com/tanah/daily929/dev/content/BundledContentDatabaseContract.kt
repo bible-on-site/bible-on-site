@@ -65,6 +65,14 @@ private const val SCHEME_ID_COLUMN = "scheme_id"
 private const val ORDINAL_COLUMN = "ordinal"
 private const val START_PEREK_ID_COLUMN = "start_perek_id"
 private const val START_PASUK_COLUMN = "start_pasuk"
+private const val END_PEREK_ID_COLUMN = "end_perek_id"
+private const val END_PASUK_COLUMN = "end_pasuk"
+private const val LABEL_COLUMN = "label"
+private const val SLUG_COLUMN = "slug"
+private const val ROLE_COLUMN = "role"
+private const val SOURCE_COLUMN = "source"
+private const val CUSTOM_COLUMN = "custom"
+private const val NOTE_COLUMN = "note"
 private const val DIVISION_ID_COLUMN = "division_id"
 private const val UNIT_ID_COLUMN = "unit_id"
 private val METADATA_COLUMNS = setOf("key", "value")
@@ -97,13 +105,13 @@ object BundledContentDatabaseContracts {
             table("tanah_perek_date", PEREK_ID_COLUMN, "cycle", "date", "hebdate", "star_rise"),
             table(
                 "tanah_reading_unit",
-                DIVISION_ID_COLUMN, UNIT_ID_COLUMN, "slug", "sefer_id", "unit_order", "heading", "closing_break",
+                DIVISION_ID_COLUMN, UNIT_ID_COLUMN, SLUG_COLUMN, "sefer_id", "unit_order", "heading", "closing_break",
             ),
             table(
                 "tanah_reading_unit_range",
                 DIVISION_ID_COLUMN, UNIT_ID_COLUMN, "range_index", "auxiliary_ordinal", "auxiliary_id",
                 "auxiliary_label", START_PEREK_ID_COLUMN, START_PASUK_COLUMN, "start_segment_index",
-                "end_perek_id", "end_pasuk", "end_segment_index",
+                END_PEREK_ID_COLUMN, END_PASUK_COLUMN, "end_segment_index",
             ),
             table(
                 "tanah_perek_metric",
@@ -121,14 +129,37 @@ object BundledContentDatabaseContracts {
             ),
             table(
                 "tanah_parasha_aliyah",
-                READING_ID_COLUMN, SCHEME_ID_COLUMN, ORDINAL_COLUMN, "role", "label",
+                READING_ID_COLUMN, SCHEME_ID_COLUMN, ORDINAL_COLUMN, ROLE_COLUMN, LABEL_COLUMN,
                 START_PEREK_ID_COLUMN, START_PASUK_COLUMN,
             ),
-            table("tanah_parasha_aliyah_scheme", "id", "label", "scheme_order"),
+            table("tanah_parasha_aliyah_scheme", "id", LABEL_COLUMN, "scheme_order"),
             table(
                 "tanah_parasha_aliyah_alternative",
                 READING_ID_COLUMN, SCHEME_ID_COLUMN, ORDINAL_COLUMN, "alternative",
-                START_PEREK_ID_COLUMN, START_PASUK_COLUMN, "custom", "source",
+                START_PEREK_ID_COLUMN, START_PASUK_COLUMN, CUSTOM_COLUMN, SOURCE_COLUMN,
+            ),
+            table(
+                "tanah_parasha_occasion",
+                SLUG_COLUMN, "occasion_order", "name", "group_name", "with_weekly_parasha",
+            ),
+            table("tanah_parasha_occasion_note", SLUG_COLUMN, "note_index", NOTE_COLUMN),
+            table(
+                "tanah_parasha_occasion_haftarah",
+                SLUG_COLUMN, "auxiliary_ordinal", "auxiliary_id", "auxiliary_label", "range_index",
+                START_PEREK_ID_COLUMN, START_PASUK_COLUMN, END_PEREK_ID_COLUMN, END_PASUK_COLUMN, NOTE_COLUMN,
+            ),
+            table(
+                "tanah_parasha_occasion_division",
+                SLUG_COLUMN, DIVISION_ID_COLUMN, "division_order", LABEL_COLUMN, SOURCE_COLUMN,
+            ),
+            table(
+                "tanah_parasha_occasion_division_custom",
+                SLUG_COLUMN, DIVISION_ID_COLUMN, "custom_order", CUSTOM_COLUMN,
+            ),
+            table(
+                "tanah_parasha_occasion_aliyah",
+                SLUG_COLUMN, DIVISION_ID_COLUMN, ORDINAL_COLUMN, ROLE_COLUMN, LABEL_COLUMN, "scroll",
+                START_PEREK_ID_COLUMN, START_PASUK_COLUMN, END_PEREK_ID_COLUMN, END_PASUK_COLUMN,
             ),
         ),
     )

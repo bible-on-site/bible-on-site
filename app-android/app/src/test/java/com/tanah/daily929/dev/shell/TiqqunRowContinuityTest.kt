@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.shell
 
+import androidx.compose.foundation.ScrollState
 import com.tanah.daily929.dev.parasha.ScrollColumn
 import com.tanah.daily929.dev.parasha.ScrollCoordinate
 import com.tanah.daily929.dev.parasha.ScrollRow
@@ -7,13 +8,19 @@ import com.tanah.daily929.dev.parasha.ScrollWord
 import com.tanah.daily929.dev.preferences.InMemoryPreferenceStore
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
+import com.tanah.daily929.dev.shell.parasha.TiqqunContinuityController
+import com.tanah.daily929.dev.shell.parasha.TiqqunMetrics
 import com.tanah.daily929.dev.shell.parasha.TiqqunRowGeometry
 import com.tanah.daily929.dev.shell.parasha.TiqqunRowPlace
+import com.tanah.daily929.dev.shell.parasha.TiqqunRowTarget
 import com.tanah.daily929.dev.shell.parasha.TiqqunState
 import com.tanah.daily929.dev.shell.parasha.TiqqunSurfaceLayout
+import com.tanah.daily929.dev.shell.parasha.TiqqunSurfaceRegistry
+import com.tanah.daily929.dev.shell.parasha.TiqqunTorahScrollData
 import com.tanah.daily929.dev.shell.parasha.TiqqunView
 import com.tanah.daily929.dev.shell.parasha.captureTiqqunHeldPlace
 import com.tanah.daily929.dev.shell.parasha.restoreTiqqunScrollValue
+import com.tanah.daily929.dev.shell.parasha.tiqqunRowTargetOf
 import com.tanah.daily929.dev.shell.parasha.tiqqunUnitStartRow
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
@@ -28,13 +35,14 @@ class TiqqunRowContinuityTest {
         val column = ScrollColumn(
             6,
             listOf(
-                ScrollRow(listOf(listOf(scrollWord(inUnit = false))), isOpen = false),
+                ScrollRow(listOf(listOf(scrollWord(inUnit = false, segmentIndex = 1))), isOpen = false),
                 ScrollRow(listOf(listOf(scrollWord(inUnit = true))), isOpen = false),
             ),
         )
 
         assertEquals(1, tiqqunUnitStartRow(column))
         assertEquals(0, tiqqunUnitStartRow(null))
+        assertEquals(TiqqunRowTarget(columnIndex = 0, rowIndex = 1), tiqqunRowTargetOf(listOf(column), 1, 1))
     }
 
     /** A row held through a view change keeps its identity and its viewport offset in the new row height. */
@@ -113,6 +121,46 @@ class TiqqunRowContinuityTest {
         assertEquals((1200f + HANDLE + NEW_TOP + 6 * NEW_ROW_HEIGHT - 7f).roundToInt(), restored)
     }
 
+    /** Torah surfaces accumulate their measured blocks in reading order beneath the division header. */
+    @Test
+    fun contentTopAccumulatesMeasuredTorahBlocksAndHaftarahIntro() {
+        val registry = TiqqunSurfaceRegistry()
+        registry.divisionHeaderHeightPx = 24
+        registry.torahBlockHeights[TORAH_ZERO] = 500
+        registry.torahBlockHeights[TORAH_ONE] = 700
+        registry.haftarahIntroHeightPx = 80
+        val continuity = continuity(registry)
+
+        assertEquals(24f, continuity.contentTop(TORAH_ZERO), TOLERANCE)
+        assertEquals(524f, continuity.contentTop(TORAH_ONE), TOLERANCE)
+        assertEquals(1304f, continuity.contentTop(HAFTARAH_SURFACE), TOLERANCE)
+    }
+
+    /** Before measurement a Torah block falls back to the fixed stage height rather than zero. */
+    @Test
+    fun unmeasuredTorahBlocksUseTheStageHeightFallback() {
+        val registry = TiqqunSurfaceRegistry()
+        registry.divisionHeaderHeightPx = 24
+        val continuity = continuity(registry)
+
+        assertEquals(24f, continuity.contentTop(TORAH_ZERO), TOLERANCE)
+        assertEquals(324f, continuity.contentTop(TORAH_ONE), TOLERANCE)
+    }
+
+    /** A scroll title stands outside the parchment stage, so row geometry starts beneath it. */
+    @Test
+    fun contentTopSkipsMeasuredScrollTitles() {
+        val registry = TiqqunSurfaceRegistry()
+        registry.divisionHeaderHeightPx = 24
+        registry.torahTitleHeights[TORAH_ZERO] = 40
+        registry.torahTitleHeights[TORAH_ONE] = 52
+        registry.torahBlockHeights[TORAH_ZERO] = 500
+        val continuity = continuity(registry)
+
+        assertEquals(64f, continuity.contentTop(TORAH_ZERO), TOLERANCE)
+        assertEquals(576f, continuity.contentTop(TORAH_ONE), TOLERANCE)
+    }
+
     /** Peeking is row-scoped, toggles off on the same row, and closes when the whole view changes. */
     @Test
     fun peekShowsOneVocalizedRowAndClosesWithTheView() {
@@ -132,20 +180,38 @@ class TiqqunRowContinuityTest {
         assertNull(state.peekedRow)
     }
 
-    private fun scrollWord(inUnit: Boolean): ScrollWord {
-        val segment = PasukSegment(PasukSegment.Type.QRI, "א", pairedOffset = null)
-        val pasuk = Pasuk(perekId = 1, pasukNum = 1, text = "א", segments = listOf(segment))
-        return ScrollWord(ScrollCoordinate(1, 1, 0), "א", special = null, inUnit = inUnit, pasuk = pasuk)
-    }
+}
 
-    private companion object {
-        const val HANDLE = 30f
-        const val OLD_TOP = 16f
-        const val NEW_TOP = 32f
-        const val OLD_ROW_HEIGHT = 15.5f
-        const val NEW_ROW_HEIGHT = 31f
-        const val TOLERANCE = 0.01f
-        const val HAFTARAH_SURFACE = "haftara-ashkenazi"
-        const val TORAH_SURFACE = "torah"
-    }
+private const val HANDLE = 30f
+private const val OLD_TOP = 16f
+private const val NEW_TOP = 32f
+private const val OLD_ROW_HEIGHT = 15.5f
+private const val NEW_ROW_HEIGHT = 31f
+private const val TOLERANCE = 0.01f
+private const val HAFTARAH_SURFACE = "haftara-ashkenazi"
+private const val TORAH_SURFACE = "torah"
+private const val TORAH_ZERO = "torah-0"
+private const val TORAH_ONE = "torah-1"
+
+private fun continuity(registry: TiqqunSurfaceRegistry) = TiqqunContinuityController(
+    torahScrolls = listOf(
+        TiqqunTorahScrollData(TORAH_ZERO, emptyList(), title = null, scrollIndex = 0, columns = emptyList()),
+        TiqqunTorahScrollData(TORAH_ONE, emptyList(), title = null, scrollIndex = 1, columns = emptyList()),
+    ),
+    haftarahScrolls = emptyList(),
+    torahPagers = emptyMap(),
+    scroll = ScrollState(0),
+    registry = registry,
+    metrics = TiqqunMetrics(
+        handle = HANDLE,
+        rowHeight = OLD_ROW_HEIGHT,
+        topMargin = OLD_TOP,
+        torahStageHeight = 300f,
+    ),
+)
+
+private fun scrollWord(inUnit: Boolean, segmentIndex: Int = 0): ScrollWord {
+    val segment = PasukSegment(PasukSegment.Type.QRI, "א", pairedOffset = null)
+    val pasuk = Pasuk(perekId = 1, pasukNum = 1, text = "א", segments = listOf(segment, segment))
+    return ScrollWord(ScrollCoordinate(1, 1, segmentIndex), "א", special = null, inUnit = inUnit, pasuk = pasuk)
 }

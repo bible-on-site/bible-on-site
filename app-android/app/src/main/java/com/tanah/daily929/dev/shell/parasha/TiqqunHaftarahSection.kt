@@ -33,14 +33,13 @@ import com.tanah.daily929.dev.shell.automationResourceId
 internal fun TiqqunHaftarahSection(
     presentation: TiqqunHaftarahPresentation,
     environment: TiqqunScrollEnvironment,
-    perekCatalog: PerekCatalog?,
     onSelect: (String) -> Unit,
 ) {
     val activeHaftarah = presentation.active
     TiqqunHaftarahIntro(
         scrolls = presentation.scrolls,
         shownId = activeHaftarah.reading.id,
-        perekCatalog = perekCatalog,
+        perekCatalog = environment.perekCatalog,
         onSelect = onSelect,
         modifier = Modifier.fillMaxWidth().onSizeChanged { size ->
             environment.registry.haftarahIntroHeightPx = size.height
@@ -52,6 +51,15 @@ internal fun TiqqunHaftarahSection(
             spec = haftarahSurfaceSpec(activeHaftarah, presentation.rowCount, presentation.contentTop),
             style = presentation.style,
             runtime = environment.runtime(haftarahPager),
+        )
+    }
+    activeHaftarah.reading.note?.let { note ->
+        Text(
+            text = note,
+            color = haftarahChipLabel,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                .automationResourceId("TiqqunHaftarahNote"),
         )
     }
 }

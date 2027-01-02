@@ -26,7 +26,7 @@ internal object AnalyticsDescriptorSupport {
         if (invalidSlug || unsafeRawSlug) {
             return null
         }
-        return "$root/${AnalyticsScreens.encodeUriComponent(slug)}"
+        return "$root/${encodeUriComponent(slug)}"
     }
 
     /** RFC3986 unreserved set plus the JavaScript punctuation exceptions preserved by encodeURIComponent. */

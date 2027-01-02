@@ -88,7 +88,7 @@ internal fun ParashaReaderHost(
 @Composable
 private fun TiqqunLoadEffect(unit: ParashaUnit, uiState: ParashaUiState, scrollEnabled: Boolean) {
     LaunchedEffect(unit, uiState, uiState.selectedUnitId, scrollEnabled) {
-        if (scrollEnabled && uiState.selectedUnitId == unit.unitId) uiState.loadTiqqun(unit)
+        if (scrollEnabled && uiState.selectedUnitId == unit.unitId) uiState.loadTiqqun(weeklyTiqqunSource(unit))
     }
 }
 

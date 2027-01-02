@@ -109,6 +109,27 @@ class ShellListScrollTest {
         assertEquals(0, state.parashaScroll.catalog.firstVisibleItemIndex)
     }
 
+    /** A special-day reader belongs to the same catalog visit and retains its list anchor. */
+    @Test
+    fun retainsParashaCatalogAcrossASpecialDayReader() {
+        navigation.push(parasha)
+        state.retainListScrollFor(navigation.stackSnapshot())
+        val original = state.parashaScroll
+        original.catalog.requestScrollToItem(20, 12)
+        navigation.push(ShellRoute.TiqqunOccasionReader("שבת-שקלים"))
+        state.retainListScrollFor(navigation.stackSnapshot())
+        navigation.push(perek)
+        state.retainListScrollFor(navigation.stackSnapshot())
+        navigation.pop()
+        state.retainListScrollFor(navigation.stackSnapshot())
+        navigation.pop()
+        state.retainListScrollFor(navigation.stackSnapshot())
+
+        assertSame(original, state.parashaScroll)
+        assertEquals(20, state.parashaScroll.catalog.firstVisibleItemIndex)
+        assertEquals(12, state.parashaScroll.catalog.firstVisibleItemScrollOffset)
+    }
+
     /** Opening a perek captures the reader offset before the outgoing layout is disposed. */
     @Test
     fun openingPerekRetainsAnIndependentParashaReaderAnchor() {

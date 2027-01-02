@@ -136,11 +136,19 @@ class TorahScrollLayout(
 
     /** The whole columns that [range] is written on, in reading order. */
     fun columnsFor(range: ScriptureRange, loadPasukim: (Int) -> List<Pasuk>): List<ScrollColumn> =
-        columns.withIndex().filter { (_, rows) -> overlaps(rows, range) }.map { (index, rows) ->
+        columnsFor(listOf(range), loadPasukim)
+
+    /**
+     * The whole columns that [ranges] are written on, in reading order. Disjoint
+     * ranges of one scroll share their physical columns; words outside every
+     * range are dimmed and intentional overlaps remain written exactly once.
+     */
+    fun columnsFor(ranges: List<ScriptureRange>, loadPasukim: (Int) -> List<Pasuk>): List<ScrollColumn> =
+        columns.withIndex().filter { (_, rows) -> ranges.any { range -> overlaps(rows, range) } }.map { (index, rows) ->
             ScrollColumn(
                 number = index + 1,
                 rows = rows.map { row ->
-                    ScrollRow(blocksOf(row).map { blockWords(it, range, loadPasukim) }, row.endsWith(OPEN_SECTION))
+                    ScrollRow(blocksOf(row).map { blockWords(it, ranges, loadPasukim) }, row.endsWith(OPEN_SECTION))
                 },
             )
         }
@@ -156,7 +164,7 @@ class TorahScrollLayout(
 
     private fun blockWords(
         block: Pair<ScrollCoordinate, ScrollCoordinate>,
-        range: ScriptureRange,
+        ranges: List<ScriptureRange>,
         loadPasukim: (Int) -> List<Pasuk>,
     ): List<ScrollWord> {
         val (start, end) = block
@@ -174,7 +182,7 @@ class TorahScrollLayout(
                                 coordinate = coordinate,
                                 written = writtenLetters(coordinate, segment),
                                 special = specialLetter(coordinate),
-                                inUnit = range.containsPasuk(pasuk.perekId, pasuk.pasukNum),
+                                inUnit = ranges.any { it.containsPasuk(pasuk.perekId, pasuk.pasukNum) },
                                 pasuk = pasuk,
                             ),
                         )

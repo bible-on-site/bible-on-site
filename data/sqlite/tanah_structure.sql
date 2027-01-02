@@ -266,6 +266,96 @@ CREATE TABLE tanah_parasha_aliyah_alternative (
     ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+-- Special days (occasions): the Eretz-Yisrael special-day Torah and
+-- Haftarah readings curated beside the weekly parasha division. These are
+-- tiqqun reading data rather than another reading-unit division, so they
+-- keep their own tables instead of minting unit ids. group_name is the
+-- landing-page grouping (תשרי, חנוכה וארבע פרשיות, ...); occasion_order
+-- preserves the curated table order.
+DROP TABLE IF EXISTS tanah_parasha_occasion;
+CREATE TABLE tanah_parasha_occasion (
+  slug TEXT PRIMARY KEY,
+  occasion_order INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  group_name TEXT NOT NULL,
+  with_weekly_parasha INTEGER NOT NULL DEFAULT 0 CHECK (with_weekly_parasha IN (0, 1))
+);
+
+-- Editorial notes attached to one special day, in authored order.
+DROP TABLE IF EXISTS tanah_parasha_occasion_note;
+CREATE TABLE tanah_parasha_occasion_note (
+  slug TEXT NOT NULL,
+  note_index INTEGER NOT NULL,
+  note TEXT NOT NULL,
+  PRIMARY KEY (slug, note_index),
+  FOREIGN KEY (slug) REFERENCES tanah_parasha_occasion (slug) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- Haftarah ranges of a special day. auxiliary_ordinal identifies one
+-- unmerged custom variant within the occasion and range_index orders that
+-- variant's ranges; note is the variant-specific editorial note, repeated
+-- on its ranges in the same flattened shape as reading-unit auxiliaries.
+DROP TABLE IF EXISTS tanah_parasha_occasion_haftarah;
+CREATE TABLE tanah_parasha_occasion_haftarah (
+  slug TEXT NOT NULL,
+  auxiliary_ordinal INTEGER NOT NULL,
+  auxiliary_id TEXT NOT NULL,
+  auxiliary_label TEXT NOT NULL,
+  range_index INTEGER NOT NULL,
+  start_perek_id INTEGER NOT NULL,
+  start_pasuk INTEGER NOT NULL,
+  end_perek_id INTEGER NOT NULL,
+  end_pasuk INTEGER NOT NULL,
+  note TEXT,
+  PRIMARY KEY (slug, auxiliary_ordinal, range_index),
+  FOREIGN KEY (slug) REFERENCES tanah_parasha_occasion (slug) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- One documented division of a special day's Torah reading. The first
+-- division_order is the default; עדות המזרח is intentionally first on
+-- חנוכה and חול המועד סוכות because it reads that day's offering alone.
+DROP TABLE IF EXISTS tanah_parasha_occasion_division;
+CREATE TABLE tanah_parasha_occasion_division (
+  slug TEXT NOT NULL,
+  division_id TEXT NOT NULL,
+  division_order INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  source TEXT NOT NULL,
+  PRIMARY KEY (slug, division_id),
+  FOREIGN KEY (slug) REFERENCES tanah_parasha_occasion (slug) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- Customs that follow a special-day division, in authored order.
+DROP TABLE IF EXISTS tanah_parasha_occasion_division_custom;
+CREATE TABLE tanah_parasha_occasion_division_custom (
+  slug TEXT NOT NULL,
+  division_id TEXT NOT NULL,
+  custom_order INTEGER NOT NULL,
+  custom TEXT NOT NULL,
+  PRIMARY KEY (slug, division_id, custom),
+  FOREIGN KEY (slug, division_id) REFERENCES tanah_parasha_occasion_division (slug, division_id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- Torah aliyot of one special-day division. scroll is the authored 1-based
+-- scroll opening in the source table; clients resolve the displayed scroll
+-- set across divisions exactly as the website does, because a division may
+-- use fewer scrolls than the fullest variant of the same occasion.
+DROP TABLE IF EXISTS tanah_parasha_occasion_aliyah;
+CREATE TABLE tanah_parasha_occasion_aliyah (
+  slug TEXT NOT NULL,
+  division_id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('aliyah', 'maftir')),
+  label TEXT NOT NULL,
+  scroll INTEGER NOT NULL CHECK (scroll > 0),
+  start_perek_id INTEGER NOT NULL,
+  start_pasuk INTEGER NOT NULL,
+  end_perek_id INTEGER NOT NULL,
+  end_pasuk INTEGER NOT NULL,
+  PRIMARY KEY (slug, division_id, ordinal),
+  FOREIGN KEY (slug, division_id) REFERENCES tanah_parasha_occasion_division (slug, division_id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
 -- Provenance of the imported aliyah dataset: where the boundaries came
 -- from, under which license, pinned to which upstream revision, and
 -- when it was taken — a single row per imported source.

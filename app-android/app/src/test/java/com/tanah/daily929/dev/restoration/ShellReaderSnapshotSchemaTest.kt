@@ -38,7 +38,7 @@ class ShellReaderSnapshotSchemaTest {
 
         val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, route))
 
-        assertEquals("v5;transient,0,0,0;searchReader,9,3,,640,,0,1", payload)
+        assertEquals("v6;transient,0,0,0;searchReader,9,3,,640,,0,1", payload)
         assertEquals(route, ShellStateSnapshot.deserialize(payload)?.routes?.singleOrNull())
     }
 

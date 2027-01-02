@@ -73,6 +73,20 @@ internal object AnalyticsScreens {
         )
     }
 
+    /** Special-day tiqqun reader: canonical shared slug plus its occasion name. */
+    fun forTiqqunOccasion(slug: String?, occasionName: String?): AnalyticsScreen {
+        val validSlug = !slug.isNullOrBlank()
+        return create(
+            contentName(if (validSlug) "TiqqunOccasion/$slug" else TIQQUN_OCCASION_PAGE_TYPE, occasionName),
+            TIQQUN_OCCASION_PAGE_TYPE,
+            if (validSlug) segmentPath(TIQQUN_ROOT_PATH, slug, rawSlug = true) else null,
+            params(
+                "occasion_slug" to slug.takeIf { validSlug },
+                "occasion_name" to occasionName.takeIf { validSlug },
+            ),
+        )
+    }
+
     /** מסורה על הפרק reader: stable masora unit id plus its heading. */
     fun forMasora(unitId: Int, unitName: String?): AnalyticsScreen {
         val validUnit = unitId > 0
@@ -170,19 +184,6 @@ internal object AnalyticsScreens {
         return create(name, screenType, path, parameters)
     }
 
-    /** Browser `encodeURIComponent`: uppercase UTF-8 hex with the JavaScript punctuation exceptions. */
-    internal fun encodeUriComponent(value: String): String {
-        val encoded = StringBuilder(value.length)
-        for (byte in value.toByteArray(Charsets.UTF_8)) {
-            val code = byte.toInt() and BYTE_MASK
-            if (AnalyticsDescriptorSupport.isUnreserved(code)) {
-                encoded.append(code.toChar())
-            } else {
-                encoded.append('%').append(HEX_DIGITS[code ushr NIBBLE_BITS]).append(HEX_DIGITS[code and NIBBLE_MASK])
-            }
-        }
-        return encoded.toString()
-    }
 }
 
 private data class ScopeParams(val idParam: String, val labelParam: String)
@@ -234,16 +235,33 @@ internal const val PEREK_ID_PARAM = "perek_id"
 internal const val PEREK_SOURCE_PARAM = "perek_source"
 private const val PEREK_PAGE_TYPE = "PerekPage"
 private const val PARASHA_PAGE_TYPE = "ParashaPage"
+private const val TIQQUN_OCCASION_PAGE_TYPE = "TiqqunOccasionPage"
 private const val MASORA_PAGE_TYPE = "MasoraPage"
 private const val MOED_PAGE_TYPE = "MoedPage"
 private const val ARTICLE_DETAIL_TYPE = "ArticleDetailPage"
 private const val TANAHPEDIA_ENTRY_TYPE = "TanahpediaEntryPage"
 private const val PARASHA_ROOT_PATH = "/%D7%A4%D7%A8%D7%A9%D7%94"
+private const val TIQQUN_ROOT_PATH =
+    "/%D7%AA%D7%99%D7%A7%D7%95%D7%9F-%D7%A7%D7%95%D7%A8%D7%90%D7%99%D7%9D"
 private const val MASORA_ROOT_PATH = "/%D7%9E%D7%A1%D7%95%D7%A8%D7%94"
 private const val MOADIM_ROOT_PATH = "/%D7%9E%D7%95%D7%A2%D7%93%D7%99%D7%9D"
 internal const val PEDIA_ROOT_PATH = "/pedia"
 internal const val LAST_CANONICAL_PEREK_ID = 929
 private const val PARASHA_UNIT_COUNT = 54
+/** Browser `encodeURIComponent`: uppercase UTF-8 hex with the JavaScript punctuation exceptions. */
+internal fun encodeUriComponent(value: String): String {
+    val encoded = StringBuilder(value.length)
+    for (byte in value.toByteArray(Charsets.UTF_8)) {
+        val code = byte.toInt() and BYTE_MASK
+        if (AnalyticsDescriptorSupport.isUnreserved(code)) {
+            encoded.append(code.toChar())
+        } else {
+            encoded.append('%').append(HEX_DIGITS[code ushr NIBBLE_BITS]).append(HEX_DIGITS[code and NIBBLE_MASK])
+        }
+    }
+    return encoded.toString()
+}
+
 private const val HEX_DIGITS = "0123456789ABCDEF"
 private const val BYTE_MASK = 0xff
 private const val NIBBLE_BITS = 4

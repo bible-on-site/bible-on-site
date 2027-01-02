@@ -139,7 +139,8 @@ internal fun ShellState.retainListScrollFor(stack: List<ShellRoute>) {
         null
     }
     val parashaList = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PARASHA_LIST)
-    if (parashaList !in stack && stack.none { it is ShellRoute.ParashaReader }) {
+    val hasParashaDestination = stack.any { it is ShellRoute.ParashaReader || it is ShellRoute.TiqqunOccasionReader }
+    if (parashaList !in stack && !hasParashaDestination) {
         parashaScroll = ParashaScrollState()
     }
 }
