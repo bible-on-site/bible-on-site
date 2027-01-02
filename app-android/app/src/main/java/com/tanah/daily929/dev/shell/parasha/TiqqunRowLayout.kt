@@ -109,7 +109,12 @@ internal class TiqqunRowGeometry(
     private val handleHeight: Float,
     private val topMargin: Float,
     private val rowHeight: Float,
+    private val rowCount: Int = TIQQUN_ROWS_PER_COLUMN,
 ) {
+    init {
+        require(rowCount > 0) { "A tiqqun column must have rows" }
+    }
+
     /** Reads the first whole row at or below the viewport top. */
     fun capture(columnIndex: Int, scrollValue: Int): TiqqunRowPlace {
         require(rowHeight > 0f) { "A tiqqun row must have height" }
@@ -122,7 +127,7 @@ internal class TiqqunRowGeometry(
             nearestRow
         } else {
             ceil(rowPosition).toInt()
-        }.coerceIn(0, TIQQUN_ROWS_PER_COLUMN - 1)
+        }.coerceIn(0, rowCount - 1)
         return TiqqunRowPlace(columnIndex, rowIndex, rowIndex * rowHeight - viewportContentOffset)
     }
 
@@ -136,6 +141,66 @@ internal class TiqqunRowGeometry(
     fun scrollValue(place: TiqqunRowPlace): Int =
         (handleHeight + topMargin + place.rowIndex * rowHeight - place.rowViewportOffset).roundToInt()
 }
+
+/** A row held through a view change on one of the scrolls shown below each other. */
+internal data class TiqqunHeldPlace(
+    /** Stable identity of the Torah scroll or one Haftarah variant. */
+    val surfaceId: String,
+    /** 0-based horizontal page inside that scroll. */
+    val columnIndex: Int,
+    /** 0-based row inside that scroll's physical column. */
+    val rowIndex: Int,
+    /** Pixels from the vertical viewport's top to this row's top. */
+    val rowViewportOffset: Float,
+    /** Rows in the held column, so shorter Haftarah columns keep their own geometry. */
+    val rowCount: Int,
+) {
+    /** Geometry form used by [TiqqunRowGeometry]. */
+    fun rowPlace(): TiqqunRowPlace = TiqqunRowPlace(columnIndex, rowIndex, rowViewportOffset)
+}
+
+/** One scroll's measured position inside the shared vertical reading column. */
+internal class TiqqunSurfaceLayout(
+    val surfaceId: String,
+    /** Top of the scroll stage, including its upper handle, in unscrolled vertical-content pixels. */
+    val contentTop: Float,
+    /** Current 0-based horizontal page of the scroll. */
+    val columnIndex: Int,
+    /** Rows in the current column of this scroll. */
+    val rowCount: Int,
+)
+
+/**
+ * Captures the nearest whole row at or below the shared viewport top across the
+ * Torah scroll and the Haftarah scroll beneath it. Surfaces already above the
+ * viewport have a negative clamped row offset and are skipped.
+ */
+internal fun captureTiqqunHeldPlace(
+    surfaces: List<TiqqunSurfaceLayout>,
+    scrollValue: Int,
+    geometry: (Int) -> TiqqunRowGeometry,
+): TiqqunHeldPlace? = surfaces.mapNotNull { surface ->
+    val localScroll = (scrollValue - surface.contentTop).roundToInt()
+    val place = geometry(surface.rowCount).capture(surface.columnIndex, localScroll)
+    if (place.rowViewportOffset < -ROW_BOUNDARY_TOLERANCE_PX) {
+        null
+    } else {
+        TiqqunHeldPlace(
+            surfaceId = surface.surfaceId,
+            columnIndex = place.columnIndex,
+            rowIndex = place.rowIndex,
+            rowViewportOffset = place.rowViewportOffset,
+            rowCount = surface.rowCount,
+        )
+    }
+}.minByOrNull { it.rowViewportOffset }
+
+/** Shared vertical scroll value that restores [place] within the surface whose top is [contentTop]. */
+internal fun restoreTiqqunScrollValue(
+    place: TiqqunHeldPlace,
+    contentTop: Float,
+    geometry: TiqqunRowGeometry,
+): Int = (contentTop + geometry.scrollValue(place.rowPlace())).roundToInt().coerceAtLeast(0)
 
 internal const val TIQQUN_ROWS_PER_COLUMN = 42
 

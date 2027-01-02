@@ -114,6 +114,27 @@ export const SURFACE_PLAN = Object.freeze([
 		],
 		marker: "TiqqunParchment",
 	},
+	{
+		name: "tiqqun-bereshit-haftarah",
+		steps: [
+			{ target: "HomeParasha", scrolls: 5 },
+			{ target: "ParashaRow", occurrence: 0, scrolls: 0, waitMs: 15_000 },
+			{ target: "ParashaScrollChip", scrolls: 0, waitMs: 10_000 },
+			{ swipeUp: 3 },
+		],
+		marker: "TiqqunParchment",
+	},
+	{
+		name: "tiqqun-bereshit-haftarah-ashkenazi",
+		steps: [
+			{ target: "HomeParasha", scrolls: 5 },
+			{ target: "ParashaRow", occurrence: 0, scrolls: 0, waitMs: 15_000 },
+			{ target: "ParashaScrollChip", scrolls: 0, waitMs: 10_000 },
+			{ swipeUp: 3 },
+			{ target: "TiqqunHaftarahVariant-haftara-ashkenazi", scrolls: 0, waitMs: 15_000 },
+		],
+		marker: "TiqqunHaftarahParchment",
+	},
 ]);
 
 export function parseArgs(argv) {
@@ -307,6 +328,13 @@ export function createDevice(args, exec = spawnSync) {
 		}, 45_000);
 		const screen = screenSize();
 		for (const step of surface.steps) {
+			if (step.swipeUp) {
+				for (let swipe = 0; swipe < step.swipeUp; swipe += 1) {
+					swipeUp(screen.width, screen.height);
+					await delay(600);
+				}
+				continue;
+			}
 			const occurrence = step.occurrence ?? 0;
 			if (step.waitMs) {
 				await waitFor(

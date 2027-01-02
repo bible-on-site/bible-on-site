@@ -10,7 +10,10 @@ import com.tanah.daily929.dev.reader.data.PasukSegment
 import com.tanah.daily929.dev.shell.parasha.TiqqunRowGeometry
 import com.tanah.daily929.dev.shell.parasha.TiqqunRowPlace
 import com.tanah.daily929.dev.shell.parasha.TiqqunState
+import com.tanah.daily929.dev.shell.parasha.TiqqunSurfaceLayout
 import com.tanah.daily929.dev.shell.parasha.TiqqunView
+import com.tanah.daily929.dev.shell.parasha.captureTiqqunHeldPlace
+import com.tanah.daily929.dev.shell.parasha.restoreTiqqunScrollValue
 import com.tanah.daily929.dev.shell.parasha.tiqqunUnitStartRow
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
@@ -72,20 +75,59 @@ class TiqqunRowContinuityTest {
         assertEquals(OLD_ROW_HEIGHT - 5f, place.rowViewportOffset, TOLERANCE)
     }
 
+    /** A short Haftarah column clamps row capture to its own height rather than the Torah's 42 rows. */
+    @Test
+    fun shortScrollCapturesWithinItsOwnRows() {
+        val rows = TiqqunRowGeometry(HANDLE, OLD_TOP, OLD_ROW_HEIGHT, rowCount = 6)
+
+        val place = rows.capture(0, (HANDLE + OLD_TOP + 30 * OLD_ROW_HEIGHT).roundToInt())
+
+        assertEquals(5, place.rowIndex)
+    }
+
+    /** A row in the Haftarah scroll beneath the Torah is captured and restored in shared vertical coordinates. */
+    @Test
+    fun heldRowCrossesBetweenStackedScrolls() {
+        val haftarahTop = 1000f
+        val localScroll = (HANDLE + OLD_TOP + 6 * OLD_ROW_HEIGHT - 7f).roundToInt()
+        val sharedScroll = (haftarahTop + localScroll).roundToInt()
+        val surfaces = listOf(
+            TiqqunSurfaceLayout(TORAH_SURFACE, contentTop = 0f, columnIndex = 0, rowCount = 42),
+            TiqqunSurfaceLayout(HAFTARAH_SURFACE, haftarahTop, columnIndex = 2, rowCount = 28),
+        )
+
+        val place = captureTiqqunHeldPlace(surfaces, sharedScroll) { rowCount ->
+            TiqqunRowGeometry(HANDLE, OLD_TOP, OLD_ROW_HEIGHT, rowCount)
+        }
+
+        val held = place ?: error("no row was captured")
+        assertEquals(HAFTARAH_SURFACE, held.surfaceId)
+        assertEquals(2, held.columnIndex)
+        assertEquals(6, held.rowIndex)
+        assertEquals(7f, held.rowViewportOffset, TOLERANCE)
+        val restored = restoreTiqqunScrollValue(
+            held,
+            contentTop = 1200f,
+            geometry = TiqqunRowGeometry(HANDLE, NEW_TOP, NEW_ROW_HEIGHT, held.rowCount),
+        )
+        assertEquals((1200f + HANDLE + NEW_TOP + 6 * NEW_ROW_HEIGHT - 7f).roundToInt(), restored)
+    }
+
     /** Peeking is row-scoped, toggles off on the same row, and closes when the whole view changes. */
     @Test
     fun peekShowsOneVocalizedRowAndClosesWithTheView() {
         val state = TiqqunState(InMemoryPreferenceStore())
 
-        state.togglePeek(6, 31)
+        state.togglePeek(TORAH_SURFACE, 6, 31)
         assertEquals(31, state.peekedRow?.rowIndex)
         assertEquals(6, state.peekedRow?.columnNumber)
-        state.togglePeek(6, 32)
+        assertEquals(TORAH_SURFACE, state.peekedRow?.surfaceId)
+        state.togglePeek(TORAH_SURFACE, 6, 32)
         assertEquals(32, state.peekedRow?.rowIndex)
-        state.togglePeek(6, 32)
+        state.togglePeek(TORAH_SURFACE, 6, 32)
         assertNull(state.peekedRow)
 
-        state.togglePeek(6, 31)
+        state.togglePeek(TORAH_SURFACE, 6, 31)
         state.choose(TiqqunView.POINTED)
         assertNull(state.peekedRow)
     }
@@ -103,5 +145,7 @@ class TiqqunRowContinuityTest {
         const val OLD_ROW_HEIGHT = 15.5f
         const val NEW_ROW_HEIGHT = 31f
         const val TOLERANCE = 0.01f
+        const val HAFTARAH_SURFACE = "haftara-ashkenazi"
+        const val TORAH_SURFACE = "torah"
     }
 }

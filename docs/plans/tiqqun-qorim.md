@@ -85,11 +85,12 @@ the view changes, and lets a scroll row peek at its vocalized text in place.
 A phone in portrait shows one side at a time, and tapping a vocalized row
 returns to the scroll spelling in the same place. Tablets and landscape can
 show both sides. The reader remembers whether the scroll sits on bare rollers
-or in a תיק. `TikkunFlowView` keeps its greedy flow for books outside the
-Torah and for the chapter reader.
+or in a תיק. Its Haftarah lies below on a computed scroll of its own, one
+custom at a time starting from the saved custom. `TikkunFlowView` keeps its
+greedy flow for books outside the Torah and for the chapter reader.
 
 Still to bring forward from the website: the Blender-rendered casing, pointer
-and cloth; special days; aliyah division choices; and the haftarah treatment.
+and cloth; special days; and aliyah division choices.
 
 ### 3. iOS
 

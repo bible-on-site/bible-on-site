@@ -74,6 +74,48 @@ class MinhagPreferencesTest {
         assertEquals(onlyAshkenazi, MinhagPreferences.visibleHaftarot(onlyAshkenazi, MinhagPreferences.HAFTARA_TEMANI))
     }
 
+    /** Scroll mode opens the persisted Haftarah custom first, then falls back exactly as the website does. */
+    @Test
+    fun `selected haftarah scroll starts at saved custom and falls back to first variant`() {
+        val ids = listOf(ID_SEFARADI_TEMANI, ID_ASHKENAZI)
+
+        assertEquals(
+            ID_ASHKENAZI,
+            MinhagPreferences.selectedHaftarahScrollId(ids, null, MinhagPreferences.HAFTARA_ASHKENAZI),
+        )
+        assertEquals(
+            ID_SEFARADI_TEMANI,
+            MinhagPreferences.selectedHaftarahScrollId(ids, null, MinhagPreferences.HAFTARA_TEMANI),
+        )
+        assertEquals(
+            ID_SEFARADI_TEMANI,
+            MinhagPreferences.selectedHaftarahScrollId(ids, null, MinhagPreferences.ALL_CUSTOMS),
+        )
+        assertEquals(
+            ID_SEFARADI_TEMANI,
+            MinhagPreferences.selectedHaftarahScrollId(ids, null, MinhagPreferences.HAFTARA_SEFARADI),
+        )
+    }
+
+    /** An in-session chip choice wins while it exists, but a stale choice returns to the persisted custom. */
+    @Test
+    fun `selected haftarah scroll honors live choice then stale choice falls back`() {
+        val ids = listOf(ID_SEFARADI_TEMANI, ID_ASHKENAZI)
+
+        assertEquals(
+            ID_ASHKENAZI,
+            MinhagPreferences.selectedHaftarahScrollId(ids, ID_ASHKENAZI, MinhagPreferences.HAFTARA_TEMANI),
+        )
+        assertEquals(
+            ID_SEFARADI_TEMANI,
+            MinhagPreferences.selectedHaftarahScrollId(ids, "haftara-removed", MinhagPreferences.HAFTARA_TEMANI),
+        )
+        assertEquals(
+            null,
+            MinhagPreferences.selectedHaftarahScrollId(emptyList(), ID_ASHKENAZI, MinhagPreferences.HAFTARA_TEMANI),
+        )
+    }
+
     /** Aliyah layer filtering picks a matching substitute over the common layer and respects fallback lists. */
     @Test
     fun `visible aliyah layers selects matching custom substitute or documented fallback`() {

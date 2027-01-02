@@ -12,6 +12,8 @@ import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
 import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
+import com.tanah.daily929.dev.parasha.HaftarahScroll
+import com.tanah.daily929.dev.parasha.HaftarahScrollLayout
 import com.tanah.daily929.dev.parasha.MinhagPreferences
 import com.tanah.daily929.dev.parasha.ParashaCatalog
 import com.tanah.daily929.dev.parasha.ParashaCatalogLoader
@@ -19,6 +21,7 @@ import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.parasha.ParashaDisplayBuilder
 import com.tanah.daily929.dev.parasha.ParashaDisplayRow
 import com.tanah.daily929.dev.parasha.ParashaUnit
+import com.tanah.daily929.dev.parasha.ScrollColumn
 import com.tanah.daily929.dev.parasha.TorahScrollLayout
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
@@ -232,21 +235,33 @@ internal class ParashaUiState(
         executor.shutdown()
     }
 
-    /** Loads the scroll columns of [unit] for [tiqqun], unless they are already there. */
+    /** Loads the Torah and Haftarah scroll columns of [unit] for [tiqqun], unless they are already there. */
     fun loadTiqqun(unit: ParashaUnit) {
         if (tiqqun.isLoaded(unit.unitId)) return
         val loadedPasukim = playbackPasukim
         executor.execute {
-            val columns = openTanahDatabase(appContext) { database ->
+            val payload = openTanahDatabase(appContext) { database ->
                 val layout = appContext.assets.open(TorahScrollLayout.ASSET_NAME).use(TorahScrollLayout::load)
                 val cache = mutableMapOf<Int, List<Pasuk>>()
-                layout.columnsFor(unit.torahRange) { perekId ->
+                val loadPasukim = { perekId: Int ->
                     cache.getOrPut(perekId) {
                         loadedPasukim[perekId] ?: PesukimLoader.load(database, perekId, appContext.assets)
                     }
                 }
-            }.orEmpty()
-            mainThread.post { if (selectedUnitId == unit.unitId) tiqqun.show(unit.unitId, columns) }
+                val columns = layout.columnsFor(unit.torahRange, loadPasukim)
+                val haftarahScrolls = unit.haftarot.map { reading ->
+                    HaftarahScroll(
+                        reading,
+                        HaftarahScrollLayout.columnsFor(reading.ranges, loadPasukim, layout),
+                    )
+                }
+                TiqqunPayload(columns, haftarahScrolls)
+            }
+            mainThread.post {
+                if (selectedUnitId == unit.unitId) {
+                    tiqqun.show(unit.unitId, payload?.columns.orEmpty(), payload?.haftarahScrolls.orEmpty())
+                }
+            }
         }
     }
 
@@ -303,6 +318,11 @@ internal class ParashaUiState(
     private data class ParashaUnitPayload(
         val rows: List<ParashaDisplayRow>,
         val pasukim: Map<Int, List<Pasuk>>,
+    )
+
+    private data class TiqqunPayload(
+        val columns: List<ScrollColumn>,
+        val haftarahScrolls: List<HaftarahScroll>,
     )
 
     private companion object {
