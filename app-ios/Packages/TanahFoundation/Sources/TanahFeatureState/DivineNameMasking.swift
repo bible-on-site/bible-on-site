@@ -37,8 +37,8 @@ public enum DivineNameMasking {
         let stem: String
     }
 
-    private static let forms: [String: Form] = {
-        var forms: [String: Form] = [:]
+    private static let forms: [UInt64: Form] = {
+        var forms: [UInt64: Form] = [:]
         let clitics = "ובכלמהש".map(String.init)
         let prefixes = [""] + clitics + clitics.flatMap { first in clitics.map { first + $0 } }
         let elPrefixes = ["", "ו"] + "בכלמה".flatMap { [String($0), "ו\($0)"] }
@@ -51,7 +51,7 @@ public enum DivineNameMasking {
         func register(_ name: Name, _ stem: String, _ suffixes: [String], _ prefixes: [String]) {
             for prefix in prefixes {
                 for suffix in suffixes {
-                    let key = prefix + stem + suffix
+                    let key = packedKey(prefix + stem + suffix)
                     if forms[key] == nil {
                         forms[key] = Form(name: name, prefixLength: prefix.count, stem: stem)
                     }
@@ -74,17 +74,37 @@ public enum DivineNameMasking {
         guard enabled, !text.isEmpty else {
             return text
         }
-        let demonstrative = verse.flatMap { demonstrativeEl(perekID: $0.perekID, pasukNumber: $0.pasukNumber) }
-        var result = ""
+        let demonstrative =
+            verse
+            .flatMap { demonstrativeEl(perekID: $0.perekID, pasukNumber: $0.pasukNumber) }
+            .map(packedKey)
+        var result: String?
         var start = text.unicodeScalars.startIndex
         for index in text.unicodeScalars.indices
         where text.unicodeScalars[index] == " " || text.unicodeScalars[index] == "־" {
-            result += maskWord(text.unicodeScalars[start..<index], options: options, demonstrative: demonstrative)
-            result.unicodeScalars.append(text.unicodeScalars[index])
+            let maskedWord = maskWord(
+                text.unicodeScalars[start..<index], options: options, demonstrative: demonstrative
+            )
+            if let masked = maskedWord {
+                if result == nil {
+                    result = String(text.unicodeScalars[..<start])
+                }
+                result?.append(masked)
+            } else if result != nil {
+                result?.append(String(text.unicodeScalars[start..<index]))
+            }
+            result?.unicodeScalars.append(text.unicodeScalars[index])
             start = text.unicodeScalars.index(after: index)
         }
-        result += maskWord(text.unicodeScalars[start...], options: options, demonstrative: demonstrative)
-        return result
+        if let masked = maskWord(text.unicodeScalars[start...], options: options, demonstrative: demonstrative) {
+            if result == nil {
+                result = String(text.unicodeScalars[..<start])
+            }
+            result?.append(masked)
+        } else if result != nil {
+            result?.append(String(text.unicodeScalars[start...]))
+        }
+        return result ?? text
     }
 
     private static func demonstrativeEl(perekID: Int, pasukNumber: Int) -> String? {
@@ -96,56 +116,6 @@ public enum DivineNameMasking {
         default:
             return nil
         }
-    }
-
-    private static func maskWord(
-        _ word: String.UnicodeScalarView.SubSequence, options: Options, demonstrative: String?
-    ) -> String {
-        var end = word.endIndex
-        while end > word.startIndex {
-            let last = word[word.index(before: end)]
-            if isHebrewLetter(last) || isMark(last) || isPresentationForm(last) {
-                break
-            }
-            end = word.index(before: end)
-        }
-        let body = word[..<end]
-        let decomposed =
-            body.contains(where: isPresentationForm)
-            ? String(body).decomposedStringWithCanonicalMapping
-            : String(body)
-        var letters = String.UnicodeScalarView()
-        var marks: [[Unicode.Scalar]] = []
-        for scalar in decomposed.unicodeScalars {
-            if isHebrewLetter(scalar), letters.count < 9 {
-                letters.append(scalar)
-                marks.append([])
-            } else if isMark(scalar), !marks.isEmpty {
-                marks[marks.count - 1].append(scalar)
-            } else {
-                return String(word)
-            }
-        }
-        let token = String(letters)
-        guard token != demonstrative, let form = forms[token] else {
-            return String(word)
-        }
-        // Matching is mark-blind, but letters that survive the transform keep their marks.
-        let markedLetters = zip(letters, marks).map { letter, letterMarks in
-            var marked = String.UnicodeScalarView()
-            marked.append(letter)
-            marked.append(contentsOf: letterMarks)
-            return String(marked)
-        }
-        let stemStart = form.prefixLength
-        let stemEnd = stemStart + form.stem.count
-        let stem = Array(markedLetters[stemStart..<stemEnd])
-        guard let replacement = replacement(form, stem: stem, marks: marks, options: options) else {
-            return String(word)
-        }
-        let prefix = markedLetters.prefix(form.prefixLength).joined()
-        let suffix = markedLetters.dropFirst(stemEnd).joined()
-        return prefix + replacement + suffix + String(word[end...])
     }
 
     private static func replacement(
@@ -254,11 +224,17 @@ public enum DivineNameMasking {
     }
 
     private static func isHebrewLetter(_ scalar: Unicode.Scalar) -> Bool {
-        ("א"..."ת").contains(scalar)
+        (0x05D0...0x05EA).contains(scalar.value)
     }
 
     private static func isMark(_ scalar: Unicode.Scalar) -> Bool {
-        scalar.properties.generalCategory == .nonspacingMark || scalar.properties.generalCategory == .spacingMark
+        if (0x0591...0x05BD).contains(scalar.value) || scalar.value == 0x05BF
+            || (0x05C1...0x05C2).contains(scalar.value) || (0x05C4...0x05C5).contains(scalar.value)
+            || scalar.value == 0x05C7
+        {
+            return true
+        }
+        return scalar.properties.generalCategory == .nonspacingMark || scalar.properties.generalCategory == .spacingMark
     }
 
     private static func isNiqqud(_ scalar: Unicode.Scalar) -> Bool {
@@ -273,4 +249,110 @@ public enum DivineNameMasking {
     private static func isPresentationForm(_ scalar: Unicode.Scalar) -> Bool {
         (0xFB1D...0xFB4F).contains(scalar.value)
     }
+}
+
+extension DivineNameMasking {
+    fileprivate static func maskWord(
+        _ word: String.UnicodeScalarView.SubSequence, options: Options, demonstrative: UInt64?
+    ) -> String? {
+        var end = word.endIndex
+        while end > word.startIndex {
+            let last = word[word.index(before: end)]
+            if isHebrewLetter(last) || isMark(last) || isPresentationForm(last) {
+                break
+            }
+            end = word.index(before: end)
+        }
+        let body = word[..<end]
+        guard let scanned = scanLetters(body) else {
+            return nil
+        }
+        if scanned.sawPresentationForm {
+            let decomposed = String(body).decomposedStringWithCanonicalMapping
+            guard let decomposedScan = scanLetters(decomposed.unicodeScalars), !decomposedScan.sawPresentationForm
+            else {
+                return nil
+            }
+            return maskWordBody(
+                decomposedScan, scalars: decomposed.unicodeScalars, trailing: word[end...],
+                options: options, demonstrative: demonstrative
+            )
+        }
+        return maskWordBody(
+            scanned, scalars: body, trailing: word[end...], options: options, demonstrative: demonstrative)
+    }
+
+    fileprivate static func maskWordBody<S: Collection>(
+        _ scanned: LetterScan,
+        scalars: S,
+        trailing: String.UnicodeScalarView.SubSequence,
+        options: Options,
+        demonstrative: UInt64?
+    ) -> String? where S.Element == Unicode.Scalar {
+        guard scanned.key != demonstrative, let form = forms[scanned.key] else {
+            return nil
+        }
+
+        // Ordinary words stop after the mark-blind lookup above. Only a divine
+        // name pays for this second pass, which attaches every mark to its letter.
+        var letters: [Unicode.Scalar] = []
+        var marks: [[Unicode.Scalar]] = []
+        for scalar in scalars {
+            if isHebrewLetter(scalar) {
+                letters.append(scalar)
+                marks.append([])
+            } else {
+                marks[marks.count - 1].append(scalar)
+            }
+        }
+        // Matching is mark-blind, but letters that survive the transform keep their marks.
+        let markedLetters = zip(letters, marks).map { letter, letterMarks in
+            var marked = String.UnicodeScalarView()
+            marked.append(letter)
+            marked.append(contentsOf: letterMarks)
+            return String(marked)
+        }
+        let stemStart = form.prefixLength
+        let stemEnd = stemStart + form.stem.count
+        let stem = Array(markedLetters[stemStart..<stemEnd])
+        guard let replacement = replacement(form, stem: stem, marks: marks, options: options) else {
+            return nil
+        }
+        let prefix = markedLetters.prefix(form.prefixLength).joined()
+        let suffix = markedLetters.dropFirst(stemEnd).joined()
+        return prefix + replacement + suffix + String(trailing)
+    }
+
+    fileprivate struct LetterScan {
+        let key: UInt64
+        let sawPresentationForm: Bool
+    }
+
+    fileprivate static func scanLetters<S: Collection>(_ scalars: S) -> LetterScan? where S.Element == Unicode.Scalar {
+        var key: UInt64 = 0
+        var count = 0
+        for scalar in scalars {
+            if isPresentationForm(scalar) {
+                return LetterScan(key: key, sawPresentationForm: true)
+            }
+            if isHebrewLetter(scalar), count < 9 {
+                key = (key << 5) | UInt64(scalar.value - 0x05CF)
+                count += 1
+            } else if isMark(scalar), count > 0 {
+                continue
+            } else {
+                return nil
+            }
+        }
+        return LetterScan(key: key, sawPresentationForm: false)
+    }
+
+    fileprivate static func packedKey(_ text: String) -> UInt64 {
+        var key: UInt64 = 0
+        for scalar in text.unicodeScalars {
+            key = (key << 5) | UInt64(scalar.value - 0x05CF)
+        }
+        return key
+    }
+
 }

@@ -10,6 +10,10 @@ public actor PerekCatalogService {
     private let openDatabase: DatabaseOpener
     private var database: SQLiteDatabase?
     private var catalog: PerekCatalog?
+    var divisionCatalogs: [ReadingDivisionID: ReadingDivisionCatalog] = [:]
+    private var passageCache: [Int: [PerekPasuk]] = [:]
+    private var passageCacheRecency: [Int] = []
+    private let passageCacheLimit = 16
 
     public init(openDatabase: @escaping DatabaseOpener) {
         self.openDatabase = openDatabase
@@ -58,7 +62,36 @@ public actor PerekCatalogService {
     /// when a fixture or legacy pack has no qri rows at all. Segment rows are
     /// word-sized values in stable SQLite id order.
     public func pesukim(perekID: Int) async throws -> [PerekPasuk] {
-        try await passagePesukim(perekID: perekID)
+        try await pesukim(perekIDs: [perekID])[perekID] ?? []
+    }
+
+    /// Batch display reads share one SQLite scan and keep recently used
+    /// perakim resident so reading-unit custom changes do not decode them again.
+    public func pesukim(perekIDs requestedPerekIDs: [Int]) async throws -> [Int: [PerekPasuk]] {
+        let perekIDs = Array(Set(requestedPerekIDs)).sorted()
+        guard !perekIDs.isEmpty else {
+            return [:]
+        }
+        var result: [Int: [PerekPasuk]] = [:]
+        var missing: [Int] = []
+        for perekID in perekIDs {
+            if let cached = cachedPassagePesukim(perekID: perekID) {
+                result[perekID] = cached
+            } else {
+                missing.append(perekID)
+            }
+        }
+        guard !missing.isEmpty else {
+            return result
+        }
+
+        let segmentedByPerek = try await segmentedPesukim(perekIDs: missing)
+        for perekID in missing {
+            let loaded = passagePesukim(perekID: perekID, segmented: segmentedByPerek[perekID] ?? [])
+            storePassagePesukim(loaded, perekID: perekID)
+            result[perekID] = loaded
+        }
+        return result
     }
 
     /// Reads the complete canonical segment sequence for segment-accurate
@@ -250,8 +283,25 @@ public actor PerekCatalogService {
 }
 
 extension PerekCatalogService {
-    private func passagePesukim(perekID: Int) async throws -> [PerekPasuk] {
-        let pesukim = try await segmentedPesukim(perekID: perekID)
+    private func cachedPassagePesukim(perekID: Int) -> [PerekPasuk]? {
+        guard let cached = passageCache[perekID] else {
+            return nil
+        }
+        passageCacheRecency.removeAll { $0 == perekID }
+        passageCacheRecency.append(perekID)
+        return cached
+    }
+
+    private func storePassagePesukim(_ pesukim: [PerekPasuk], perekID: Int) {
+        passageCache[perekID] = pesukim
+        passageCacheRecency.removeAll { $0 == perekID }
+        passageCacheRecency.append(perekID)
+        while passageCacheRecency.count > passageCacheLimit {
+            passageCache.removeValue(forKey: passageCacheRecency.removeFirst())
+        }
+    }
+
+    private func passagePesukim(perekID: Int, segmented pesukim: [SegmentedPerekPasuk]) -> [PerekPasuk] {
         let hasQri = pesukim.contains { $0.segments.contains { $0.type == .qri } }
         let displayType: TanahPasukSegmentType = hasQri ? .qri : .ktiv
         return pesukim.compactMap { pasuk in

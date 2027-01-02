@@ -7,10 +7,7 @@ public enum MoedReadingPresentation {
     ) async throws -> [ReadingUnitTextSection] {
         let specs = sectionSpecs(for: unit)
         let perekIDs = ReadingRangeSlicing.distinctPerekIDs(for: specs.flatMap(\.ranges))
-        var pesukimByPerek: [Int: [PerekPasuk]] = [:]
-        for perekID in perekIDs {
-            pesukimByPerek[perekID] = try await catalogService.pesukim(perekID: perekID)
-        }
+        let pesukimByPerek = try await catalogService.pesukim(perekIDs: perekIDs)
         var nextAnchor = 1
         return specs.map { spec in
             let section = ReadingUnitTextFactory.makeSection(

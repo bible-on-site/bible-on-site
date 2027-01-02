@@ -138,6 +138,38 @@ final class PerekCatalogServiceTests: XCTestCase {
         )
     }
 
+    func testBatchDisplayPesukimPreserveEveryRequestedPerekAndCachedReadsDoNotRequery() async throws {
+        let contract = BundledContentDatabaseContracts.tanahView
+        let fixture = try AdoptionFixture(fileName: contract.fileName)
+        try await fixture.writeSQLitePackage(statements: catalogFixtureStatements(includeScheduleRows: true))
+        let databaseURL = fixture.packageURL.appendingPathComponent(contract.fileName, isDirectory: false)
+        let database = try SQLiteDatabase(path: databaseURL)
+        let service = PerekCatalogService(openDatabase: { .ready(database: database, fingerprint: nil) })
+
+        let batch = try await service.pesukim(perekIDs: [999, 2, 1, 1])
+        XCTAssertEqual(
+            batch[1],
+            [
+                PerekPasuk(number: 1, text: "בְּרֵאשִׁית עַל־אֱלֹהִים"),
+                PerekPasuk(number: 2, text: "וְהָאָרֶץ")
+            ]
+        )
+        XCTAssertEqual(batch[2], [])
+        XCTAssertEqual(batch[999], [])
+
+        await database.close()
+        XCTAssertEqual(try await service.pesukim(perekID: 1), batch[1])
+        XCTAssertEqual(try await service.pesukim(perekID: 2), [])
+        do {
+            _ = try await service.pesukim(perekID: 3)
+            XCTFail("Expected an uncached perek to require the closed database")
+        } catch let error as SQLiteDatabaseError {
+            XCTAssertEqual(error, .closed)
+        } catch {
+            XCTFail("Expected the closed database error, got \(error)")
+        }
+    }
+
     func testCatalogAndPasukReadsReuseOneAdoptedDatabaseOpening() async throws {
         let contract = BundledContentDatabaseContracts.tanahView
         let fixture = try AdoptionFixture(fileName: contract.fileName)
