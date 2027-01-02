@@ -212,7 +212,10 @@ private fun TiqqunToolbar(
             }
         }
         actions.startLabel?.let { label ->
-            TextButton(onClick = actions.onToStart, modifier = Modifier.heightIn(min = TOUCH_TARGET_DP.dp)) { Text(label) }
+            TextButton(
+                onClick = actions.onToStart,
+                modifier = Modifier.heightIn(min = TOUCH_TARGET_DP.dp),
+            ) { Text(label) }
         }
     }
 }

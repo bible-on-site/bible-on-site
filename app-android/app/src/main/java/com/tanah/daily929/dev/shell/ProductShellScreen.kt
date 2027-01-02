@@ -320,16 +320,7 @@ private fun ScaffoldDestinationContent(
         route is ShellRoute.ParashaReader ||
         route is ShellRoute.TiqqunOccasionReader
     ) {
-        ParashaDestinationContent(
-            ParashaDestinationInput(
-                parashaRoute = route as? ShellRoute.ParashaReader,
-                occasionRoute = route as? ShellRoute.TiqqunOccasionReader,
-                state = state,
-                capsuleVisible = capsuleVisible,
-                windowMetrics = windowMetrics,
-                navigator = navigator,
-            ),
-        )
+        ParashaDestination(route, state, capsuleVisible, windowMetrics, navigator)
     } else {
         ScaffoldScreen(
             route = route,
@@ -342,6 +333,27 @@ private fun ScaffoldDestinationContent(
             ),
         )
     }
+}
+
+/** The parasha list, weekly reader, or special-day occasion reader destination. */
+@Composable
+private fun ParashaDestination(
+    route: ShellRoute,
+    state: ShellState,
+    capsuleVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
+    navigator: ShellNavigator,
+) {
+    ParashaDestinationContent(
+        ParashaDestinationInput(
+            parashaRoute = route as? ShellRoute.ParashaReader,
+            occasionRoute = route as? ShellRoute.TiqqunOccasionReader,
+            state = state,
+            capsuleVisible = capsuleVisible,
+            windowMetrics = windowMetrics,
+            navigator = navigator,
+        ),
+    )
 }
 
 /** Creates the route-binding callbacks exactly like the imperative home binder did. */

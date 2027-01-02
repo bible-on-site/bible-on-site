@@ -138,7 +138,9 @@ private fun ParashaContent(
         activeSpecial != null -> SpecialDayReaderScreen(
             reading = activeSpecial,
             uiState = uiState,
-            display = parashaReaderDisplay(screen.state, uiState.taamimTable, screen.layout, screen.scroll, uiState.tiqqun),
+            display = parashaReaderDisplay(
+                screen.state, uiState.taamimTable, screen.layout, screen.scroll, uiState.tiqqun,
+            ),
         )
         activeUnit != null -> ParashaReaderHost(
             unit = activeUnit,
