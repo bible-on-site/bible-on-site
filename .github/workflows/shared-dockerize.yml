@@ -134,12 +134,13 @@ jobs:
         if: ${{ env.IS_CARGO == 'true' && (runner.os != 'Linux' || runner.arch != 'ARM64') }}
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
-          tool: cargo-make@0.38.3, tomato-toml, semver-bump
+          tool: cargo-make@0.39.0, tomato-toml, semver-bump
 
-      # cargo-make's latest release (0.37.24) publishes no aarch64-linux
-      # prebuilt, so on ARM64 Linux install-action can only fall back to a
-      # third-party QuickInstall rebuild. Compile the pinned release from
-      # crates.io there instead: first-party source, locked dependency graph.
+      # cargo-make 0.39.0 publishes an aarch64-linux prebuilt, but
+      # taiki-e/install-action's cargo-make manifest still has no aarch64_linux
+      # key, so on ARM64 Linux it can only fall back to a third-party
+      # QuickInstall rebuild. Compile the pinned release from crates.io there
+      # instead: first-party source, locked dependency graph.
       - uses: taiki-e/install-action@v2
         if: ${{ env.IS_CARGO == 'true' && runner.os == 'Linux' && runner.arch == 'ARM64' }}
         with:
@@ -147,7 +148,7 @@ jobs:
 
       - name: Install cargo-make (aarch64-linux)
         if: ${{ env.IS_CARGO == 'true' && runner.os == 'Linux' && runner.arch == 'ARM64' }}
-        run: cargo install --locked cargo-make@0.38.3
+        run: cargo install --locked cargo-make@0.39.0
 
       - name: Get Module Version
         id: get_module_version

@@ -692,7 +692,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
-          tool: cargo-make@0.38.3
+          tool: cargo-make@0.39.0
 
       - name: Get Module Version
         id: get_version
@@ -1088,7 +1088,7 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
-          tool: cargo-make@0.38.3
+          tool: cargo-make@0.39.0
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -1362,7 +1362,7 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
-          tool: cargo-make@0.38.3
+          tool: cargo-make@0.39.0
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -1847,7 +1847,7 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
-          tool: cargo-make@0.38.3
+          tool: cargo-make@0.39.0
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -2168,7 +2168,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
-          tool: cargo-make@0.38.3, cargo-llvm-cov, cargo-nextest
+          tool: cargo-make@0.39.0, cargo-llvm-cov, cargo-nextest
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -2707,7 +2707,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
-          tool: cargo-make@0.38.3
+          tool: cargo-make@0.39.0
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -3084,7 +3084,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
-          tool: cargo-make@0.38.3, cargo-llvm-cov, cargo-nextest
+          tool: cargo-make@0.39.0, cargo-llvm-cov, cargo-nextest
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -3285,7 +3285,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
-          tool: cargo-make@0.38.3, cargo-llvm-cov, cargo-nextest
+          tool: cargo-make@0.39.0, cargo-llvm-cov, cargo-nextest
 
       # Per-job key: rust-cache never overwrites an existing key, so a shared key is owned by whichever job saves first.
       - name: Cache Cargo dependencies
@@ -3551,7 +3551,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
-          tool: cargo-make@0.38.3
+          tool: cargo-make@0.39.0
 
       # The checked-in scripture sqlite is an input to the search-index pack.
       # Verify its logical rows against the canonical website JSON and the
