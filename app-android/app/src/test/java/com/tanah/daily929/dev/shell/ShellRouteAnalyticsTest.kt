@@ -41,6 +41,7 @@ class ShellRouteAnalyticsTest {
             ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.MASORA),
             ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES),
             ShellRoute.ParashaReader(unitId = 3),
+            ShellRoute.TiqqunOccasionReader("שבת-שקלים"),
             ShellRoute.MoedDetail("תשעה-באב"),
             ShellRoute.TanahpediaCategory("PERSON"),
             ShellRoute.TanahpediaEntry("משה-רבנו"),

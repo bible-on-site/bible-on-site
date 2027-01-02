@@ -1,6 +1,6 @@
 # Plan: תיקון קוראים in scroll layout
 
-**Status:** the website view and first native iOS and Android readers are implemented. The native readers still use the shared JSON asset; the offline content pack and deeper website parity below remain planned.
+**Status:** the website view and first native iOS and Android readers are implemented. Android also renders the special-day readings and their Torah-scroll divisions from the bundled content database. The native readers still use the shared JSON asset for the scroll layout; the offline scroll-layout pack and deeper website parity below remain planned.
 
 The scroll layout ([torah-scroll-layout.md](../data/torah-scroll-layout.md))
 is one shared source. Every client renders the same 245 columns of 42 rows and
@@ -89,8 +89,13 @@ or in a תיק. Its Haftarah lies below on a computed scroll of its own, one
 custom at a time starting from the saved custom. `TikkunFlowView` keeps its
 greedy flow for books outside the Torah and for the chapter reader.
 
+The Android catalog also lists the website's Eretz-Yisrael special days. Each
+occasion opens in the tiqqun reader with one surface per Sefer Torah taken
+out, the documented division of its aliyot, the editorial notes, and its
+Haftarah variants. Days without a Torah reading open directly on the Haftarah.
+
 Still to bring forward from the website: the Blender-rendered casing, pointer
-and cloth; special days; and aliyah division choices.
+and cloth; and the remaining aliyah division choices of the weekly parashot.
 
 ### 3. iOS
 

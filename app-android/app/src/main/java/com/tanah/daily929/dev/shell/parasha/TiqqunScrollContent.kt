@@ -14,44 +14,53 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.parasha.HaftarahScroll
-import com.tanah.daily929.dev.parasha.ScrollColumn
 import com.tanah.daily929.dev.shell.automationResourceId
 
-/** Torah surface and viewport facts the stacked scroll content needs. */
-internal class TiqqunTorahPresentation(
-    val columns: List<ScrollColumn>,
+/** One Torah surface, its horizontal pager, and its measured position in the reading column. */
+internal class TiqqunTorahSurface(
+    val data: TiqqunTorahScrollData,
     val pager: PagerState,
+    val contentTop: () -> Float,
+)
+
+/** Torah surfaces and viewport facts the stacked scroll content needs. */
+internal class TiqqunTorahPresentation(
+    val surfaces: List<TiqqunTorahSurface>,
     val style: TiqqunPageStyle,
     val isWide: Boolean,
 )
 
 /** User actions that cross individual scroll surfaces. */
 internal class TiqqunScrollActions(
+    val startLabel: String?,
     val onSelectHaftarah: (String) -> Unit,
     val onBeforeViewChange: () -> Unit,
     val onToStart: () -> Unit,
 )
 
-/** The toolbar and the vertically stacked Torah and Haftarah scroll surfaces. */
+/** The toolbar and the vertically stacked division notes, Torah scrolls, and Haftarah scroll. */
 @Composable
 internal fun TiqqunScrollContent(
     torah: TiqqunTorahPresentation,
     haftarah: TiqqunHaftarahPresentation?,
     environment: TiqqunScrollEnvironment,
     actions: TiqqunScrollActions,
-    perekCatalog: PerekCatalog?,
+    headerContent: (@Composable () -> Unit)? = null,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(Modifier.fillMaxSize()) {
@@ -59,46 +68,110 @@ internal fun TiqqunScrollContent(
                 environment.state,
                 torah.style.view,
                 torah.isWide,
-                actions.onBeforeViewChange,
-                actions.onToStart,
+                actions,
             )
             Box(
                 Modifier.weight(1f).fillMaxWidth().background(tableColor).verticalScroll(environment.scroll)
                     .automationResourceId(TIQQUN_SCROLLS_ID),
             ) {
-                Column(Modifier.fillMaxWidth()) {
-                    TiqqunScrollStage(
-                        spec = torahSurfaceSpec(torah.columns),
-                        style = torah.style,
-                        runtime = environment.runtime(torah.pager),
-                    )
-                    if (haftarah != null) {
-                        TiqqunHaftarahSection(
-                            presentation = haftarah,
-                            environment = environment,
-                            perekCatalog = perekCatalog,
-                            onSelect = actions.onSelectHaftarah,
-                        )
-                    }
-                }
+                TiqqunReadingColumnContent(
+                    torah = torah,
+                    haftarah = haftarah,
+                    environment = environment,
+                    onSelectHaftarah = actions.onSelectHaftarah,
+                    headerContent = headerContent,
+                )
             }
         }
     }
 }
 
-private fun torahSurfaceSpec(columns: List<ScrollColumn>) = TiqqunScrollSurfaceSpec(
-    surfaceId = TIQQUN_SURFACE_TORAH,
-    columns = columns,
-    rowCount = TIQQUN_ROWS_PER_COLUMN,
-    contentTop = 0f,
-    trackTorahWinding = true,
-    automation = TiqqunScrollAutomation(COPY_SCROLL_TORAH, TIQQUN_PARCHMENT_ID, TIQQUN_ROW_PREFIX),
-)
+@Composable
+private fun TiqqunReadingColumnContent(
+    torah: TiqqunTorahPresentation,
+    haftarah: TiqqunHaftarahPresentation?,
+    environment: TiqqunScrollEnvironment,
+    onSelectHaftarah: (String) -> Unit,
+    headerContent: (@Composable () -> Unit)?,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        if (headerContent != null) {
+            Box(
+                Modifier.fillMaxWidth().onSizeChanged { size ->
+                    environment.registry.divisionHeaderHeightPx = size.height
+                },
+            ) {
+                headerContent()
+            }
+        }
+        for (surface in torah.surfaces) {
+            key(surface.data.surfaceId) {
+                TiqqunTorahSurfaceBlock(surface, torah.style, environment)
+            }
+        }
+        if (haftarah != null) {
+            TiqqunHaftarahSection(
+                presentation = haftarah,
+                environment = environment,
+                onSelect = onSelectHaftarah,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TiqqunTorahSurfaceBlock(
+    surface: TiqqunTorahSurface,
+    style: TiqqunPageStyle,
+    environment: TiqqunScrollEnvironment,
+) {
+    Column(
+        Modifier.fillMaxWidth().onSizeChanged { size ->
+            environment.registry.torahBlockHeights[surface.data.surfaceId] = size.height
+        },
+    ) {
+        surface.data.title?.let { title ->
+            Text(
+                text = title,
+                modifier = Modifier.fillMaxWidth()
+                    .onSizeChanged { size ->
+                        environment.registry.torahTitleHeights[surface.data.surfaceId] = size.height
+                    }
+                    .padding(vertical = 8.dp)
+                    .automationResourceId("TiqqunScrollTitle-${surface.data.surfaceId}"),
+                color = scrollTitleColor,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+        }
+        TiqqunScrollStage(
+            spec = torahSurfaceSpec(surface),
+            style = style,
+            runtime = environment.runtime(surface.pager),
+        )
+    }
+}
+
+private fun torahSurfaceSpec(surface: TiqqunTorahSurface): TiqqunScrollSurfaceSpec {
+    val suffix = if (surface.data.surfaceId == TIQQUN_SURFACE_TORAH) "" else "-${surface.data.surfaceId}"
+    return TiqqunScrollSurfaceSpec(
+        surfaceId = surface.data.surfaceId,
+        columns = surface.data.columns,
+        rowCount = TIQQUN_ROWS_PER_COLUMN,
+        contentTop = surface.contentTop,
+        trackTorahWinding = true,
+        automation = TiqqunScrollAutomation(
+            surface.data.title ?: COPY_SCROLL_TORAH,
+            "$TIQQUN_PARCHMENT_ID$suffix",
+            "$TIQQUN_ROW_PREFIX$suffix",
+        ),
+    )
+}
 
 internal fun haftarahSurfaceSpec(
     haftarah: HaftarahScroll,
     rowCount: Int,
-    contentTop: Float,
+    contentTop: () -> Float,
 ) = TiqqunScrollSurfaceSpec(
     surfaceId = haftarah.reading.id,
     columns = haftarah.columns,
@@ -117,8 +190,7 @@ private fun TiqqunToolbar(
     state: TiqqunState,
     view: TiqqunView,
     isWide: Boolean,
-    onBeforeViewChange: () -> Unit,
-    onToStart: () -> Unit,
+    actions: TiqqunScrollActions,
 ) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)
@@ -129,7 +201,7 @@ private fun TiqqunToolbar(
         for (option in TiqqunView.entries.filter { isWide || it != TiqqunView.BOTH }) {
             TiqqunChip(option.label, option == view) {
                 if (option != view) {
-                    onBeforeViewChange()
+                    actions.onBeforeViewChange()
                     state.choose(option)
                 }
             }
@@ -139,7 +211,9 @@ private fun TiqqunToolbar(
                 state.choose(option)
             }
         }
-        TextButton(onClick = onToStart, modifier = Modifier.heightIn(min = TOUCH_TARGET_DP.dp)) { Text(COPY_TO_START) }
+        actions.startLabel?.let { label ->
+            TextButton(onClick = actions.onToStart, modifier = Modifier.heightIn(min = TOUCH_TARGET_DP.dp)) { Text(label) }
+        }
     }
 }
 
@@ -154,6 +228,7 @@ private const val TIQQUN_HAFTARAH_PARCHMENT_ID = "TiqqunHaftarahParchment"
 private const val TIQQUN_ROW_PREFIX = "TiqqunRow"
 private const val TIQQUN_HAFTARAH_ROW_PREFIX = "TiqqunHaftarahRow-"
 private const val COPY_SCROLL_TORAH = "ספר תורה"
-private const val COPY_TO_START = "לתחילת הפרשה"
+internal const val COPY_TO_START = "לתחילת הפרשה"
 private const val TOUCH_TARGET_DP = 48
 private val tableColor = Color(0xFF1B3260)
+private val scrollTitleColor = Color(0xFF9DB1D1)

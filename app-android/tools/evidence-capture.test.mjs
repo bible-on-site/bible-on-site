@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	captureFileName,
+	coldStartRecovery,
 	classifyInterference,
 	findNodeBounds,
 	parseArgs,
@@ -12,7 +13,15 @@ import {
 	SURFACE_PLAN,
 } from "./evidence-capture.mjs";
 
-const mainSourcesRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "app", "src", "main");
+const toolsDirectory = path.dirname(fileURLToPath(import.meta.url));
+const mainSourcesRoot = path.join(toolsDirectory, "..", "app", "src", "main");
+const parashaDivision = JSON.parse(
+	fs.readFileSync(
+		path.join(toolsDirectory, "..", "..", "web", "bible-on-site", "src", "data", "parasha", "parasha-division.json"),
+		"utf8",
+	),
+);
+const specialDaySlugs = new Set(parashaDivision.occasions.map((occasion) => occasion.slug));
 
 test("parseArgs requires apk and out", () => {
 	assert.throws(() => parseArgs([]), /--apk is required/);
@@ -41,7 +50,7 @@ test("parseArgs splits the surface selection", () => {
 
 test("planSurfaces defaults to the full ordered plan", () => {
 	assert.deepEqual(planSurfaces(undefined), [...SURFACE_PLAN]);
-	assert.equal(planSurfaces(undefined).length, 14);
+	assert.equal(planSurfaces(undefined).length, 17);
 });
 
 test("planSurfaces preserves the requested order and validates names", () => {
@@ -64,6 +73,12 @@ test("captureFileName numbers frames in plan order", () => {
 		captureFileName("after", "tiqqun-bereshit-haftarah-ashkenazi"),
 		"after-14-tiqqun-bereshit-haftarah-ashkenazi.png",
 	);
+	assert.equal(captureFileName("after", "tiqqun-special-simchat-torah"), "after-15-tiqqun-special-simchat-torah.png");
+	assert.equal(
+		captureFileName("after", "tiqqun-special-simchat-torah-stacked"),
+		"after-16-tiqqun-special-simchat-torah-stacked.png",
+	);
+	assert.equal(captureFileName("after", "parasha-special-days"), "after-17-parasha-special-days.png");
 });
 
 test("findNodeBounds selects repeated resource ids by occurrence", () => {
@@ -77,17 +92,36 @@ test("findNodeBounds selects repeated resource ids by occurrence", () => {
 	assert.equal(findNodeBounds(xml, "ParashaRow", "example.pkg", 2), null);
 });
 
+test("coldStartRecovery prefers a blocking picker over home", () => {
+	const xml = [
+		'<node resource-id="example.pkg:id/TopBarHomeButton" bounds="[900,20][1000,90]"/>',
+		'<node resource-id="example.pkg:id/PerekPickerCancel" bounds="[20,100][200,170]"/>',
+	].join("");
+
+	assert.deepEqual(coldStartRecovery(xml, "example.pkg"), { id: "PerekPickerCancel", bounds: [20, 100, 200, 170] });
+});
+
+test("coldStartRecovery uses the explicit home control of a restored reader", () => {
+	const xml = [
+		'<node resource-id="com.tanah.daily929:id/SpecialDayReaderScreen" bounds="[0,0][1080,2400]"/>',
+		'<node resource-id="com.tanah.daily929:id/TopBarHomeButton" bounds="[900,20][1000,90]"/>',
+	].join("");
+
+	assert.deepEqual(coldStartRecovery(xml, "example.pkg"), { id: "TopBarHomeButton", bounds: [900, 20, 1000, 90] });
+	assert.equal(coldStartRecovery('<node resource-id="example.pkg:id/Launcher" bounds="[0,0][1,1]"/>', "example.pkg"), null);
+});
+
 test("every plan surface declares a marker and bounded scrolls", () => {
 	for (const surface of SURFACE_PLAN) {
 		assert.ok(surface.name.length > 0);
 		assert.ok(surface.marker.length > 0, `${surface.name} has no marker`);
 		for (const step of surface.steps) {
-			if (step.swipeUp) {
-				assert.ok(step.swipeUp <= 5, `${surface.name} swipes unbounded`);
+			if (step.swipeUp || step.swipeDown) {
+				assert.ok((step.swipeUp ?? step.swipeDown) <= 5, `${surface.name} swipes unbounded`);
 				continue;
 			}
 			assert.ok(step.target.length > 0);
-			assert.ok(step.scrolls <= 5, `${surface.name}/${step.target} scrolls unbounded`);
+			assert.ok(step.scrolls <= 8, `${surface.name}/${step.target} scrolls unbounded`);
 			if (step.waitMs !== undefined) assert.ok(step.waitMs <= 15_000, `${surface.name}/${step.target} waits unbounded`);
 		}
 	}
@@ -122,6 +156,11 @@ test("every plan automation id exists in the app main sources", () => {
 				assert.ok(corpus.includes('"TiqqunRow"'), `${surface.name} references row id ${id} but rows have no automation ids`);
 			} else if (id.startsWith("TiqqunHaftarahVariant-")) {
 				assert.ok(corpus.includes('"TiqqunHaftarahVariant-'), `${surface.name} references variant id ${id} but variants have no automation ids`);
+			} else if (id.startsWith("TiqqunScrollTitle-")) {
+				assert.ok(corpus.includes('"TiqqunScrollTitle-'), `${surface.name} references scroll-title id ${id} but titles have no automation ids`);
+			} else if (id.startsWith("SpecialDayRow-")) {
+				assert.ok(corpus.includes('"SpecialDayRow-'), `${surface.name} references special-day id ${id} but rows have no automation ids`);
+				assert.ok(specialDaySlugs.has(id.slice("SpecialDayRow-".length)), `${surface.name} references unknown special-day slug ${id}`);
 			} else {
 				assert.ok(corpus.includes(`"${id}"`), `${surface.name} references automation id ${id} which does not exist in app main sources`);
 			}

@@ -76,6 +76,8 @@ data class AuxiliaryReading(
     val label: String,
     /** Ordered scripture ranges (may jump perakim/sefarim or repeat pesukim). */
     val ranges: List<ScriptureRange>,
+    /** Variant-specific editorial note when the curated source carries one. */
+    val note: String? = null,
 )
 
 /** One inclusive aliyah boundary in a parasha reading layer. */
@@ -161,8 +163,11 @@ data class ParashaSeferGroup(
 class ParashaCatalog(
     /** All loaded parasha units in canonical order. */
     val units: List<ParashaUnit>,
+    /** Resolved special-day readings in curated order. */
+    val specialDays: List<SpecialDayReading> = emptyList(),
 ) {
     private val indexById: Map<Int, Int> = units.withIndex().associate { (index, unit) -> unit.unitId to index }
+    private val specialDayBySlug: Map<String, SpecialDayReading> = specialDays.associateBy { it.occasion.slug }
     private val unitsByPerekId: Map<Int, List<ParashaUnit>> = buildMap {
         for (unit in units) {
             for (perekId in unit.torahRange.perekIds()) {
@@ -205,6 +210,15 @@ class ParashaCatalog(
         unitId?.let(::getParasha)
             ?: targetPerekId?.let { parashaContainingPasuk(it, pasuk = 1) }
             ?: initialUnit(lastLearntPerek)
+
+    /** Finds a special day by its canonical shared slug, or null when absent. */
+    fun specialDay(slug: String): SpecialDayReading? = specialDayBySlug[slug]
+
+    /** Groups special days by their curated landing-page group while preserving authored order. */
+    fun specialDayGroups(): List<SpecialDayGroup> =
+        specialDays.groupBy { it.occasion.group }.map { (group, readings) ->
+            SpecialDayGroup(name = group, readings = readings)
+        }
 
     /** Groups all units by their owning Torah sefer while preserving canonical order. */
     fun seferGroups(): List<ParashaSeferGroup> =

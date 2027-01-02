@@ -27,9 +27,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.parasha.ParashaCatalog
-import com.tanah.daily929.dev.parasha.ParashaSeferGroup
 import com.tanah.daily929.dev.parasha.ParashaUnit
+import com.tanah.daily929.dev.parasha.SpecialDayGroup
+import com.tanah.daily929.dev.parasha.SpecialDayReading
 import com.tanah.daily929.dev.shell.FluentGlyph
 import com.tanah.daily929.dev.shell.FluentIcons
 import com.tanah.daily929.dev.shell.automationResourceId
@@ -49,9 +51,11 @@ internal fun ParashaListContent(
     catalog: ParashaCatalog,
     listState: LazyListState,
     layout: ParashaLayout,
-    onSelectParasha: (Int) -> Unit,
+    perekCatalog: PerekCatalog?,
+    navigation: ParashaNavigation,
 ) {
     val seferGroups = remember(catalog) { catalog.seferGroups() }
+    val specialDayGroups = remember(catalog) { catalog.specialDayGroups() }
     val maxWidthDp = layout.maxWidthDp
     val topPadding = if (layout.capsuleVisible) CAPSULE_CLEARANCE_DP.dp else PAGE_MARGIN_DP.dp
 
@@ -67,7 +71,8 @@ internal fun ParashaListContent(
             modifier = Modifier
                 .widthIn(max = maxWidthDp.dp)
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .automationResourceId("ParashaList"),
             contentPadding = PaddingValues(
                 start = PAGE_MARGIN_DP.dp,
                 end = PAGE_MARGIN_DP.dp,
@@ -77,10 +82,27 @@ internal fun ParashaListContent(
         ) {
             for (group in seferGroups) {
                 item(key = "sefer-${group.seferId}") {
-                    SeferSectionHeader(group)
+                    SectionHeader(group.seferName)
                 }
                 items(items = group.units, key = { unit -> "parasha-${unit.unitId}" }) { unit ->
-                    ParashaListRow(unit = unit, onClick = { onSelectParasha(unit.unitId) })
+                    ParashaListRow(unit = unit, onClick = { navigation.onSelectParasha(unit.unitId) })
+                }
+            }
+            if (specialDayGroups.isNotEmpty()) {
+                item(key = "special-days-title") {
+                    SectionHeader(COPY_SPECIAL_DAYS_TITLE)
+                }
+                for (group in specialDayGroups) {
+                    item(key = "special-group-${group.name}") {
+                        SpecialDayGroupHeader(group)
+                    }
+                    items(items = group.readings, key = { reading -> "special-${reading.occasion.slug}" }) { reading ->
+                        SpecialDayListRow(
+                            reading = reading,
+                            subtitle = specialDayListSubtitle(reading, perekCatalog),
+                            onClick = { navigation.onSelectOccasion(reading.occasion.slug) },
+                        )
+                    }
                 }
             }
         }
@@ -88,9 +110,9 @@ internal fun ParashaListContent(
 }
 
 @Composable
-private fun SeferSectionHeader(group: ParashaSeferGroup) {
+private fun SectionHeader(title: String) {
     Text(
-        text = group.seferName,
+        text = title,
         fontSize = 17.sp,
         fontWeight = FontWeight.Bold,
         color = if (isSystemInDarkTheme()) MauiAccentOnDark else MauiPrimary,
@@ -102,7 +124,41 @@ private fun SeferSectionHeader(group: ParashaSeferGroup) {
 }
 
 @Composable
+private fun SpecialDayGroupHeader(group: SpecialDayGroup) {
+    Text(
+        text = group.name,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold,
+        color = MauiGray400,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 2.dp)
+            .semantics { heading() },
+    )
+}
+
+@Composable
 private fun ParashaListRow(unit: ParashaUnit, onClick: () -> Unit) {
+    CollectionListRow(
+        title = unit.heading,
+        subtitle = null,
+        automationId = "ParashaRow",
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun SpecialDayListRow(reading: SpecialDayReading, subtitle: String, onClick: () -> Unit) {
+    CollectionListRow(
+        title = reading.occasion.name,
+        subtitle = subtitle,
+        automationId = "SpecialDayRow-${reading.occasion.slug}",
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun CollectionListRow(title: String, subtitle: String?, automationId: String, onClick: () -> Unit) {
     val dark = isSystemInDarkTheme()
     Surface(
         onClick = onClick,
@@ -111,7 +167,7 @@ private fun ParashaListRow(unit: ParashaUnit, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = MIN_TOUCH_TARGET_DP.dp)
-            .automationResourceId("ParashaRow", unit.heading),
+            .automationResourceId(automationId, title),
     ) {
         Row(
             modifier = Modifier
@@ -119,14 +175,22 @@ private fun ParashaListRow(unit: ParashaUnit, onClick: () -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = unit.heading,
-                fontSize = 16.sp,
-                color = if (dark) MauiGray100 else MauiGray900,
-                modifier = Modifier
-                    .weight(1f)
-                    .automationResourceId("ParashaName"),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    color = if (dark) MauiGray100 else MauiGray900,
+                    modifier = Modifier.automationResourceId("ParashaName"),
+                )
+                subtitle?.let {
+                    Text(
+                        text = it,
+                        fontSize = 13.sp,
+                        color = MauiGray400,
+                        modifier = Modifier.automationResourceId("SpecialDayReference"),
+                    )
+                }
+            }
             FluentGlyph(
                 glyph = FluentIcons.CHEVRON_CIRCLE_LEFT_SMALL,
                 color = MauiGray400,
@@ -138,6 +202,7 @@ private fun ParashaListRow(unit: ParashaUnit, onClick: () -> Unit) {
 }
 
 private const val COPY_PARASHA_TITLE = "פרשה על הפרק"
+private const val COPY_SPECIAL_DAYS_TITLE = "ימים מיוחדים"
 private const val CAPSULE_CLEARANCE_DP = 80
 private const val PAGE_MARGIN_DP = 8
 private const val ROW_GAP_DP = 6

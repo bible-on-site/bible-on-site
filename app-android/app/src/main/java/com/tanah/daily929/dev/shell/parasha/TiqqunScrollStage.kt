@@ -37,6 +37,7 @@ import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlinx.coroutines.launch
+import com.tanah.daily929.dev.catalog.PerekCatalog
 
 private data class TiqqunVisibleRows(val first: Int, val last: Int)
 
@@ -45,6 +46,7 @@ internal class TiqqunScrollEnvironment(
     val state: TiqqunState,
     val scroll: ScrollState,
     val registry: TiqqunSurfaceRegistry,
+    val perekCatalog: PerekCatalog?,
     val onHoldPlace: (surfaceId: String, columnIndex: Int, rowIndex: Int, rowCount: Int) -> Unit,
 )
 
@@ -117,10 +119,10 @@ private fun TiqqunParchment(
     val rowHeight = letter * TIQQUN_ROW_HEIGHT_EMS
     val topMargin = letter * TOP_MARGIN_EMS
     val sharedScroll = runtime.scroll
-    val visibleRows = remember(sharedScroll, handle, rowHeight, topMargin, spec.contentTop, spec.rowCount) {
+    val visibleRows = remember(sharedScroll, handle, rowHeight, topMargin, spec.surfaceId, spec.rowCount) {
         derivedStateOf {
             val viewport = sharedScroll.viewportSize.toFloat()
-            val localScroll = sharedScroll.value - spec.contentTop
+            val localScroll = sharedScroll.value - spec.contentTop()
             val top = localScroll - handle
             val bottom = top + viewport
             val first = floor((top - topMargin) / rowHeight).toInt() - VISIBLE_ROW_OVERSCAN

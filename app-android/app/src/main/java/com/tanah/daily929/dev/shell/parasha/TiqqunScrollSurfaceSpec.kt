@@ -14,7 +14,7 @@ internal class TiqqunScrollSurfaceSpec(
     val surfaceId: String,
     val columns: List<ScrollColumn>,
     val rowCount: Int,
-    val contentTop: Float,
+    val contentTop: () -> Float,
     val trackTorahWinding: Boolean,
     val automation: TiqqunScrollAutomation,
 )

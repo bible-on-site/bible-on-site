@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.tanah.daily929.dev.parasha.HaftarahScroll
 import com.tanah.daily929.dev.parasha.ScrollColumn
+import com.tanah.daily929.dev.parasha.ScriptureRange
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 
 /** What the reader sees of each column. */
@@ -27,17 +28,37 @@ internal enum class TiqqunCasing(val id: String, val label: String, val automati
 /** One scroll row temporarily shown in its vocalized form. */
 internal data class TiqqunPeekedRow(val surfaceId: String, val columnNumber: Int, val rowIndex: Int)
 
-/** The scroll columns of the open parasha and the reader's choices for them. */
+/** Ranges and display identity of one Torah scroll before its columns are computed. */
+internal class TiqqunTorahScrollRequest(
+    val surfaceId: String,
+    val ranges: List<ScriptureRange>,
+    val title: String?,
+    val scrollIndex: Int,
+)
+
+/** One Torah scroll surface with its computed physical columns. */
+internal class TiqqunTorahScrollData(
+    val surfaceId: String,
+    val ranges: List<ScriptureRange>,
+    val title: String?,
+    val scrollIndex: Int,
+    val columns: List<ScrollColumn>,
+)
+
+/** The scroll columns of the open parasha or special day and the reader's choices for them. */
 internal class TiqqunState(private val store: PreferenceKeyValueStore) {
-    /** Unit the loaded [columns] belong to. */
-    var unitId by mutableStateOf<Int?>(null)
+    /** Stable key of the loaded parasha or special-day reading. */
+    var readingKey by mutableStateOf<String?>(null)
         private set
 
-    /** Columns of [unitId]; empty when the layout could not be read. */
-    var columns by mutableStateOf<List<ScrollColumn>>(emptyList())
+    /** Torah scroll surfaces of [readingKey], empty for a Haftarah-only reading or a failed load. */
+    var torahScrolls by mutableStateOf<List<TiqqunTorahScrollData>>(emptyList())
         private set
 
-    /** Computed Haftarah scrolls of [unitId], one per published custom variant. */
+    /** Columns of the first Torah surface, kept for the weekly parasha's single-scroll reader. */
+    val columns: List<ScrollColumn> get() = torahScrolls.firstOrNull()?.columns.orEmpty()
+
+    /** Computed Haftarah scrolls of [readingKey], one per published custom variant. */
     var haftarahScrolls by mutableStateOf<List<HaftarahScroll>>(emptyList())
         private set
 
@@ -56,12 +77,42 @@ internal class TiqqunState(private val store: PreferenceKeyValueStore) {
         private set
 
     /** Whether the columns of [unitId] are ready; a failed load is tried again on the next visit. */
-    fun isLoaded(unitId: Int): Boolean = this.unitId == unitId && columns.isNotEmpty()
+    fun isLoaded(unitId: Int): Boolean = isLoaded(parashaReadingKey(unitId))
 
+    /**
+     * Whether the scrolls of [readingKey] are ready; a failed or empty load is tried again on the
+     * next visit. Scroll-less readings count on their Haftarah variants alone.
+     */
+    fun isLoaded(readingKey: String): Boolean =
+        this.readingKey == readingKey &&
+            (torahScrolls.any { it.columns.isNotEmpty() } || haftarahScrolls.isNotEmpty())
+
+    /** Shows the single Torah scroll of a weekly parasha. */
     fun show(unitId: Int, columns: List<ScrollColumn>, haftarahScrolls: List<HaftarahScroll> = emptyList()) {
-        this.columns = columns
+        show(
+            readingKey = parashaReadingKey(unitId),
+            torahScrolls = listOf(
+                TiqqunTorahScrollData(
+                    surfaceId = TIQQUN_SURFACE_TORAH,
+                    ranges = emptyList(),
+                    title = null,
+                    scrollIndex = 0,
+                    columns = columns,
+                ),
+            ),
+            haftarahScrolls = haftarahScrolls,
+        )
+    }
+
+    /** Shows every computed Torah surface and Haftarah variant of one reading. */
+    fun show(
+        readingKey: String,
+        torahScrolls: List<TiqqunTorahScrollData>,
+        haftarahScrolls: List<HaftarahScroll> = emptyList(),
+    ) {
+        this.torahScrolls = torahScrolls
         this.haftarahScrolls = haftarahScrolls
-        this.unitId = unitId
+        this.readingKey = readingKey
         peekedRow = null
     }
 
@@ -92,3 +143,9 @@ internal class TiqqunState(private val store: PreferenceKeyValueStore) {
         const val KEY_CASING = "tiqqunCasing"
     }
 }
+
+/** Stable tiqqun-state key of one weekly parasha. */
+internal fun parashaReadingKey(unitId: Int): String = "parasha:$unitId"
+
+/** Stable tiqqun-state key of one special-day occasion. */
+internal fun specialReadingKey(slug: String): String = "special:$slug"

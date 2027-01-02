@@ -10,8 +10,8 @@ class AnalyticsScreensEncodingTest {
     fun `uri component encoding uses uppercase utf8 hex and javascript punctuation exceptions`() {
         assertEquals(
             "a%20b%2B!~*'()%2F%5C%3F%23%25",
-            AnalyticsScreens.encodeUriComponent("a b+!~*'()/\\?#%"),
+            encodeUriComponent("a b+!~*'()/\\?#%"),
         )
-        assertEquals("%D7%90%D7%99%D7%A9%D7%99%D7%9D", AnalyticsScreens.encodeUriComponent("אישים"))
+        assertEquals("%D7%90%D7%99%D7%A9%D7%99%D7%9D", encodeUriComponent("אישים"))
     }
 }

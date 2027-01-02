@@ -430,8 +430,8 @@ fn insert_range(
 // the website stay in parity.
 
 /// Source-table mirror of parasha-division.json. Only the fields the
-/// export needs are modeled; `occasions` are landing-page reference
-/// data, not reading units.
+/// export needs are modeled; `occasions` are special-day tiqqun readings
+/// rather than units of the weekly parasha division.
 #[derive(Debug, serde::Deserialize)]
 pub struct ParashaDivisionSource {
     #[serde(rename = "rootPath")]
@@ -440,6 +440,22 @@ pub struct ParashaDivisionSource {
     pub menu_label: String,
     pub customs: HashMap<String, String>,
     pub units: Vec<ParashaSourceUnit>,
+    #[serde(default)]
+    pub occasions: Vec<ParashaOccasionSource>,
+}
+
+/// Special-day metadata curated in parasha-division.json.
+#[derive(Debug, serde::Deserialize)]
+pub struct ParashaOccasionSource {
+    pub name: String,
+    pub slug: String,
+    pub group: String,
+    #[serde(rename = "withWeeklyParasha", default)]
+    pub with_weekly_parasha: bool,
+    #[serde(default)]
+    pub haftarot: Vec<SourceHaftara>,
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -478,6 +494,7 @@ pub struct SourceRange {
 pub struct SourceHaftara {
     pub customs: Vec<String>,
     pub ranges: Vec<SourceRange>,
+    pub note: Option<String>,
 }
 
 /// The (perek_from, perek_to) span of a sefer part named in the source
@@ -755,6 +772,8 @@ pub struct ParashaAliyotSource {
     pub provenance: AliyahProvenanceSource,
     pub schemes: Vec<AliyahSchemeSource>,
     pub readings: Vec<AliyahReadingSource>,
+    #[serde(default)]
+    pub occasions: Vec<OccasionAliyotReadingSource>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -803,6 +822,38 @@ pub struct AliyahAlternativeSource {
     pub end: SourceVerse,
     pub custom: Option<String>,
     pub source: Option<String>,
+}
+
+/// Torah-reading divisions curated for one special-day slug.
+#[derive(Debug, serde::Deserialize)]
+pub struct OccasionAliyotReadingSource {
+    pub slug: String,
+    #[serde(default)]
+    pub divisions: Vec<OccasionDivisionSource>,
+}
+
+/// One documented division of a special day's Torah reading.
+#[derive(Debug, serde::Deserialize)]
+pub struct OccasionDivisionSource {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub customs: Vec<String>,
+    pub source: String,
+    #[serde(default)]
+    pub aliyot: Vec<OccasionAliyahSource>,
+}
+
+/// One special-day aliyah. `scroll` is the authored 1-based opening in the
+/// source table; clients resolve cross-division scroll use at render time.
+#[derive(Debug, serde::Deserialize)]
+pub struct OccasionAliyahSource {
+    pub ordinal: i32,
+    pub role: String,
+    pub label: String,
+    pub scroll: i32,
+    #[serde(flatten)]
+    pub range: SourceRange,
 }
 
 /// Path of the shared aliyah source table the website also consumes.
@@ -996,6 +1047,144 @@ pub fn insert_parasha_aliyot(tx: &Transaction, sefarim: &[Sefer]) -> Result<()> 
                         &alternative.source,
                     ))?;
                 }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Insert the curated special-day occasions, their Haftarah variants, and
+/// every Torah-reading division/aliyah. Occasions are not reading units:
+/// they have no ordinal unit identity, but they share the same canonical
+/// coordinate resolution so the Android tiqqun reader consumes exactly the
+/// data the website renders.
+pub fn insert_parasha_occasions(tx: &Transaction, sefarim: &[Sefer]) -> Result<()> {
+    let division_source = load_parasha_division()?;
+    if division_source.occasions.is_empty() {
+        return Ok(());
+    }
+    if !division_source
+        .units
+        .iter()
+        .any(|unit| sefarim.iter().any(|sefer| sefer.name == unit.sefer))
+    {
+        return Ok(());
+    }
+    let aliyot_source = load_parasha_aliyot()?;
+    let readings_by_slug: HashMap<&str, &OccasionAliyotReadingSource> = aliyot_source
+        .occasions
+        .iter()
+        .map(|reading| (reading.slug.as_str(), reading))
+        .collect();
+
+    let mut occasion_stmt = tx.prepare(
+        "INSERT INTO tanah_parasha_occasion
+           (slug, occasion_order, name, group_name, with_weekly_parasha)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    let mut note_stmt = tx.prepare(
+        "INSERT INTO tanah_parasha_occasion_note (slug, note_index, note)
+         VALUES (?1, ?2, ?3)",
+    )?;
+    let mut haftarah_stmt = tx.prepare(
+        "INSERT INTO tanah_parasha_occasion_haftarah
+           (slug, auxiliary_ordinal, auxiliary_id, auxiliary_label, range_index,
+            start_perek_id, start_pasuk, end_perek_id, end_pasuk, note)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+    )?;
+    let mut division_stmt = tx.prepare(
+        "INSERT INTO tanah_parasha_occasion_division
+           (slug, division_id, division_order, label, source)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    let mut custom_stmt = tx.prepare(
+        "INSERT INTO tanah_parasha_occasion_division_custom
+           (slug, division_id, custom_order, custom)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    let mut aliyah_stmt = tx.prepare(
+        "INSERT INTO tanah_parasha_occasion_aliyah
+           (slug, division_id, ordinal, role, label, scroll,
+            start_perek_id, start_pasuk, end_perek_id, end_pasuk)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+    )?;
+
+    for (occasion_index, occasion) in division_source.occasions.iter().enumerate() {
+        occasion_stmt.execute((
+            &occasion.slug,
+            occasion_index as i32 + 1,
+            &occasion.name,
+            &occasion.group,
+            occasion.with_weekly_parasha as i32,
+        ))?;
+        for (note_index, note) in occasion.notes.iter().enumerate() {
+            note_stmt.execute((&occasion.slug, note_index as i32 + 1, note))?;
+        }
+        for (auxiliary_ordinal, haftara) in occasion.haftarot.iter().enumerate() {
+            let auxiliary_id = haftara_id(&haftara.customs);
+            let auxiliary_label = haftara_label(&haftara.customs, &division_source.customs);
+            for (range_index, source_range) in haftara.ranges.iter().enumerate() {
+                let range = resolve_parasha_range(sefarim, source_range).with_context(|| {
+                    format!(
+                        "occasion data: {} haftarah {} range {}",
+                        occasion.slug,
+                        auxiliary_ordinal + 1,
+                        range_index + 1
+                    )
+                })?;
+                haftarah_stmt.execute((
+                    &occasion.slug,
+                    auxiliary_ordinal as i32,
+                    &auxiliary_id,
+                    &auxiliary_label,
+                    range_index as i32,
+                    range.start.perek_id,
+                    range.start.pasuk,
+                    range.end.perek_id,
+                    range.end.pasuk,
+                    &haftara.note,
+                ))?;
+            }
+        }
+
+        let Some(reading) = readings_by_slug.get(occasion.slug.as_str()) else {
+            continue;
+        };
+        for (division_index, division) in reading.divisions.iter().enumerate() {
+            division_stmt.execute((
+                &occasion.slug,
+                &division.id,
+                division_index as i32 + 1,
+                &division.label,
+                &division.source,
+            ))?;
+            for (custom_order, custom) in division.customs.iter().enumerate() {
+                custom_stmt.execute((
+                    &occasion.slug,
+                    &division.id,
+                    custom_order as i32 + 1,
+                    custom,
+                ))?;
+            }
+            for aliyah in &division.aliyot {
+                let range = resolve_parasha_range(sefarim, &aliyah.range).with_context(|| {
+                    format!(
+                        "occasion data: {}/{} aliyah {}",
+                        occasion.slug, division.id, aliyah.ordinal
+                    )
+                })?;
+                aliyah_stmt.execute((
+                    &occasion.slug,
+                    &division.id,
+                    aliyah.ordinal,
+                    &aliyah.role,
+                    &aliyah.label,
+                    aliyah.scroll,
+                    range.start.perek_id,
+                    range.start.pasuk,
+                    range.end.perek_id,
+                    range.end.pasuk,
+                ))?;
             }
         }
     }
@@ -1492,6 +1681,15 @@ mod tests {
         serde_json::from_str(&json).unwrap()
     }
 
+    /// Applies the exact shipping SQLite schema to an in-memory database.
+    fn create_tanah_schema(conn: &Connection) {
+        let schema_path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../sqlite/tanah_structure.sql");
+        let schema = fs::read_to_string(&schema_path)
+            .unwrap_or_else(|e| panic!("Failed to read schema {}: {e}", schema_path.display()));
+        conn.execute_batch(&schema).unwrap();
+    }
+
     /// Export parity: resolve the shared parasha source table against
     /// the checked-in dump and assert the exact units, ranges, and
     /// auxiliary readings the website's parasha-units.ts produces.
@@ -1800,6 +1998,7 @@ mod tests {
             menu_label: "פרשה על הפרק".to_string(),
             customs: HashMap::from([("ashkenazi".to_string(), "אשכנזים".to_string())]),
             units,
+            occasions: vec![],
         }
     }
 
@@ -1831,6 +2030,7 @@ mod tests {
             vec![SourceHaftara {
                 customs: vec!["ashkenazi".to_string()],
                 ranges: vec![source_range("בראשית", Some("א"), (1, 1), (1, 2))],
+                note: None,
             }],
         )]);
         let err = derive_parasha_units(&source, &parasha_fixture_sefarim()).unwrap_err();
@@ -1848,6 +2048,7 @@ mod tests {
             vec![SourceHaftara {
                 customs: vec!["ashkenazi".to_string()],
                 ranges: vec![source_range("מלכים", Some("ז"), (1, 1), (1, 2))],
+                note: None,
             }],
         )]);
         let err = derive_parasha_units(&source, &parasha_fixture_sefarim()).unwrap_err();
@@ -1902,6 +2103,7 @@ mod tests {
         let haftara = |customs: Vec<String>| SourceHaftara {
             customs,
             ranges: vec![source_range("מלכים", Some("ב"), (1, 1), (1, 2))],
+            note: None,
         };
         let source = parasha_fixture_source(vec![parasha_fixture_unit(
             "בראשית",
@@ -2113,6 +2315,162 @@ mod tests {
                 "haftara-temani".to_string(),
             ]
         );
+    }
+
+    /// The special-day export writes every occasion row plus its notes,
+    /// unmerged Haftarah variants, Torah divisions, customs, and canonical
+    /// aliyah coordinates against the shipping schema.
+    #[test]
+    fn insert_parasha_occasions_writes_readings_and_coordinates() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_tanah_schema(&conn);
+        let sefarim = corpus_sefarim();
+        let tx = conn.transaction().unwrap();
+        insert_parasha_occasions(&tx, &sefarim).unwrap();
+        tx.commit().unwrap();
+
+        let occasion_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM tanah_parasha_occasion", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(occasion_count, 46);
+        let torah_occasions: i64 = conn
+            .query_row(
+                "SELECT COUNT(DISTINCT slug) FROM tanah_parasha_occasion_division",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(torah_occasions, 43);
+        for slug in ["שבת-הגדול", "יום-העצמאות", "שבת-ערב-ראש-חודש"]
+        {
+            let divisions: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM tanah_parasha_occasion_division WHERE slug = ?1",
+                    [slug],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(divisions, 0, "{slug} is Haftarah-only");
+        }
+
+        // Rosh Chodesh Shekalim resolves במדבר כח ט-טו and שמות ל יא-טז
+        // to canonical perek ids 145 and 80 while preserving the two
+        // authored scroll openings.
+        let rosh_chodesh: (i64, i64, i64, i64, i64, i64) = conn
+            .query_row(
+                "SELECT scroll, start_perek_id, start_pasuk, end_perek_id, end_pasuk, ordinal
+                 FROM tanah_parasha_occasion_aliyah
+                 WHERE slug = 'שבת-שקלים' AND division_id = 'rosh-chodesh' AND ordinal = 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(rosh_chodesh, (1, 145, 9, 145, 15, 1));
+        let shekalim_maftir: (i64, i64, i64, i64, i64) = conn
+            .query_row(
+                "SELECT scroll, start_perek_id, start_pasuk, end_perek_id, end_pasuk
+                 FROM tanah_parasha_occasion_aliyah
+                 WHERE slug = 'שבת-שקלים' AND division_id = 'rosh-chodesh' AND ordinal = 2",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(shekalim_maftir, (2, 80, 11, 80, 16));
+
+        // חנוכה יום ו keeps Rosh Chodesh in scroll 1 and the day's offering
+        // in scroll 2; במדבר ז is canonical perek 124.
+        let chanukah_offering: (i64, i64, i64, i64, i64) = conn
+            .query_row(
+                "SELECT scroll, start_perek_id, start_pasuk, end_perek_id, end_pasuk
+                 FROM tanah_parasha_occasion_aliyah
+                 WHERE slug = 'חנוכה-יום-ו' AND division_id = 'reading' AND ordinal = 4",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(chanukah_offering, (2, 124, 42, 124, 47));
+
+        // The default division of חנוכה is עדות המזרח, and the alternative
+        // carries both Ashkenaz and Chabad in authored order.
+        let first_division: String = conn
+            .query_row(
+                "SELECT division_id FROM tanah_parasha_occasion_division
+                 WHERE slug = 'חנוכה-יום-א' AND division_order = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(first_division, "edot-hamizrah");
+        let customs: Vec<String> = {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT custom FROM tanah_parasha_occasion_division_custom
+                     WHERE slug = 'חנוכה-יום-א' AND division_id = 'ashkenaz'
+                     ORDER BY custom_order",
+                )
+                .unwrap();
+            stmt.query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+        };
+        assert_eq!(customs, vec!["אשכנז".to_string(), "חב\"ד".to_string()]);
+
+        // Notes and Haftarah variants survive unmerged; שמחת תורה carries
+        // its Eretz-Yisrael note and variant-specific Haftarah notes.
+        let simchat_note: String = conn
+            .query_row(
+                "SELECT note FROM tanah_parasha_occasion_note WHERE slug = 'שמחת-תורה'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(simchat_note, "בארץ ישראל שמיני עצרת ושמחת תורה הם יום אחד.");
+        let haftarah_variants: i64 = conn
+            .query_row(
+                "SELECT COUNT(DISTINCT auxiliary_id) FROM tanah_parasha_occasion_haftarah
+                 WHERE slug = 'שמחת-תורה'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(haftarah_variants, 2);
+        let noted_variants: i64 = conn
+            .query_row(
+                "SELECT COUNT(DISTINCT auxiliary_id) FROM tanah_parasha_occasion_haftarah
+                 WHERE slug = 'שמחת-תורה' AND note IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(noted_variants, 2);
     }
 
     /// The aliyah export writes schemes, standalone and joined reading
@@ -2385,6 +2743,195 @@ mod tests {
             .unwrap();
         assert!(provenance.0.contains("hebcal"));
         assert_eq!(provenance.1, "ec5c7642e3");
+    }
+
+    /// Special-day export parity: the curated Eretz-Yisrael occasions keep their
+    /// notes, custom-keyed Haftarah variants, division order, raw scroll assignments,
+    /// and canonical coordinates exactly as the website's shared tables author them.
+    #[test]
+    fn insert_parasha_occasions_matches_website_export_parity() {
+        let sefarim = corpus_sefarim();
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_tanah_schema(&conn);
+        let tx = conn.transaction().unwrap();
+        insert_parasha_occasions(&tx, &sefarim).unwrap();
+        tx.commit().unwrap();
+
+        let counts: (i64, i64, i64, i64, i64) = conn
+            .query_row(
+                "SELECT
+                   (SELECT COUNT(*) FROM tanah_parasha_occasion),
+                   (SELECT COUNT(*) FROM tanah_parasha_occasion_note),
+                   (SELECT COUNT(DISTINCT slug) FROM tanah_parasha_occasion_haftarah),
+                   (SELECT COUNT(*) FROM tanah_parasha_occasion_division),
+                   (SELECT COUNT(*) FROM tanah_parasha_occasion_aliyah)",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(counts, (46, 26, 24, 77, 308));
+
+        // Diaspora-only second days stay outside the Eretz-Yisrael table.
+        let diaspora_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM tanah_parasha_occasion
+                 WHERE slug IN ('פסח-יום-ב', 'פסח-יום-ח', 'שבועות-יום-ב', 'שמיני-עצרת-חוץ-לארץ')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(diaspora_rows, 0);
+
+        // Haftarah-only occasions are catalogued but intentionally have no Torah divisions.
+        for slug in ["שבת-הגדול", "יום-העצמאות", "שבת-ערב-ראש-חודש"]
+        {
+            let divisions: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM tanah_parasha_occasion_division WHERE slug = ?1",
+                    [slug],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(divisions, 0, "{slug} must remain Haftarah-only");
+        }
+
+        // שמחת תורה: חתן תורה, חתן בראשית and the offering are authored on
+        // three raw scrolls; canonical coordinates cross the דברים/במדבר perek ids.
+        let simchat_first: (i64, String, i64, i64, i64, i64, i64) = conn
+            .query_row(
+                "SELECT ordinal, label, scroll, start_perek_id, start_pasuk, end_perek_id, end_pasuk
+                 FROM tanah_parasha_occasion_aliyah
+                 WHERE slug = 'שמחת-תורה' AND division_id = 'weekday' AND ordinal = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?)),
+            )
+            .unwrap();
+        assert_eq!(simchat_first, (1, "ראשון".to_string(), 1, 186, 1, 186, 7));
+        let simchat_last: (String, i64, i64, i64, i64, i64) = conn
+            .query_row(
+                "SELECT label, scroll, start_perek_id, start_pasuk, end_perek_id, end_pasuk
+                 FROM tanah_parasha_occasion_aliyah
+                 WHERE slug = 'שמחת-תורה' AND division_id = 'weekday' AND role = 'maftir'",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(simchat_last, ("מפטיר".to_string(), 3, 146, 35, 147, 1));
+
+        // חול המועד סוכות keeps עדות המזרח first and carries the Ashkenaz custom tag
+        // on the alternative division. The repeated day offering is exported verbatim.
+        let division_order: Vec<(String, i64)> = conn
+            .prepare(
+                "SELECT division_id, division_order FROM tanah_parasha_occasion_division
+                 WHERE slug = 'חול-המועד-סוכות-יום-א' ORDER BY division_order",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            division_order,
+            vec![
+                ("edot-hamizrah".to_string(), 1),
+                ("ashkenaz".to_string(), 2)
+            ]
+        );
+        let ashkenaz_customs: Vec<String> = conn
+            .prepare(
+                "SELECT custom FROM tanah_parasha_occasion_division_custom
+                 WHERE slug = 'חול-המועד-סוכות-יום-א' AND division_id = 'ashkenaz'
+                 ORDER BY custom_order",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            ashkenaz_customs,
+            vec!["אשכנז".to_string(), "חב\"ד".to_string()]
+        );
+        let repeated_offering: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM tanah_parasha_occasion_aliyah
+                 WHERE slug = 'חול-המועד-סוכות-יום-א' AND division_id = 'edot-hamizrah'
+                   AND start_perek_id = 146 AND start_pasuk = 17 AND end_perek_id = 146 AND end_pasuk = 19",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(repeated_offering, 4);
+
+        // Composite Haftarah custom keys receive the website's conjunctive Hebrew label,
+        // while separate variants keep their editorial notes per row.
+        let hagadol: (String, String, i64) = conn
+            .query_row(
+                "SELECT auxiliary_id, auxiliary_label, COUNT(*) FROM tanah_parasha_occasion_haftarah
+                 WHERE slug = 'שבת-הגדול'
+                 GROUP BY auxiliary_id, auxiliary_label",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            hagadol,
+            (
+                "haftara-sefaradi-ashkenazi-temani".to_string(),
+                "ספרדים, אשכנזים ותימנים".to_string(),
+                2
+            )
+        );
+        let simchat_notes: Vec<String> = conn
+            .prepare(
+                "SELECT DISTINCT note FROM tanah_parasha_occasion_haftarah
+                 WHERE slug = 'שמחת-תורה' ORDER BY note",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            simchat_notes,
+            vec![
+                "בשמחת תורה".to_string(),
+                "ויש אומרים - מוסיפים יהושע ו כז".to_string()
+            ]
+        );
+    }
+
+    /// Partial corpora skip the optional special-day table family atomically.
+    #[test]
+    fn insert_parasha_occasions_noops_without_torah_sefarim() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_tanah_schema(&conn);
+        let tx = conn.transaction().unwrap();
+        insert_parasha_occasions(&tx, &[]).unwrap();
+        tx.commit().unwrap();
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM tanah_parasha_occasion", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(rows, 0);
     }
 
     /// Corpus without Torah sefarim degrades to a no-op (the parasha

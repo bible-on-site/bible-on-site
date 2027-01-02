@@ -30,6 +30,7 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarHost
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarScreen
 import com.tanah.daily929.dev.shell.info.InfoScreen
+import com.tanah.daily929.dev.shell.parasha.ParashaDestinationInput
 import com.tanah.daily929.dev.shell.parasha.ParashaNavigation
 import com.tanah.daily929.dev.shell.parasha.ParashaScreen
 import com.tanah.daily929.dev.search.ui.SearchScreenHost
@@ -186,21 +187,13 @@ internal fun MasoraDestinationContent(
 }
 
 @Composable
-internal fun ParashaDestinationContent(
-    parashaRoute: ShellRoute.ParashaReader?,
-    state: ShellState,
-    capsuleVisible: Boolean,
-    windowMetrics: ShellWindowMetrics,
-    navigator: ShellNavigator,
-) {
+internal fun ParashaDestinationContent(input: ParashaDestinationInput) {
+    val navigator = input.navigator
     ParashaScreen(
-        readerRoute = parashaRoute,
-        state = state,
-        capsuleVisible = capsuleVisible,
-        windowMetrics = windowMetrics,
+        input = input,
         navigation = ParashaNavigation(
             onSelectParasha = { unitId ->
-                if (parashaRoute != null) {
+                if (input.parashaRoute != null) {
                     navigator.pop()
                 }
                 navigator.pushUser(ShellRoute.ParashaReader(unitId))
@@ -209,6 +202,9 @@ internal fun ParashaDestinationContent(
                 navigator.pushUser(
                     ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
                 )
+            },
+            onSelectOccasion = { slug ->
+                navigator.pushUser(ShellRoute.TiqqunOccasionReader(slug))
             },
         ),
     )

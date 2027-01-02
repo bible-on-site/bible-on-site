@@ -46,6 +46,7 @@ import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenSnapshot
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
 import com.tanah.daily929.dev.shell.info.INFO_DESTINATIONS
+import com.tanah.daily929.dev.shell.parasha.ParashaDestinationInput
 import com.tanah.daily929.dev.shell.preferences.PreferencesHost
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
 import com.tanah.daily929.dev.tanahpedia.TanahpediaDestination
@@ -316,14 +317,18 @@ private fun ScaffoldDestinationContent(
         LearningCalendarDestinationContent(state, capsuleVisible, windowMetrics, navigator)
     } else if (
         scaffoldDestination == ShellRoute.ScaffoldDestination.PARASHA_LIST ||
-        route is ShellRoute.ParashaReader
+        route is ShellRoute.ParashaReader ||
+        route is ShellRoute.TiqqunOccasionReader
     ) {
         ParashaDestinationContent(
-            parashaRoute = route as? ShellRoute.ParashaReader,
-            state = state,
-            capsuleVisible = capsuleVisible,
-            windowMetrics = windowMetrics,
-            navigator = navigator,
+            ParashaDestinationInput(
+                parashaRoute = route as? ShellRoute.ParashaReader,
+                occasionRoute = route as? ShellRoute.TiqqunOccasionReader,
+                state = state,
+                capsuleVisible = capsuleVisible,
+                windowMetrics = windowMetrics,
+                navigator = navigator,
+            ),
         )
     } else {
         ScaffoldScreen(

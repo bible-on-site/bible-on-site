@@ -135,6 +135,34 @@ export const SURFACE_PLAN = Object.freeze([
 		],
 		marker: "TiqqunHaftarahParchment",
 	},
+	{
+		name: "tiqqun-special-simchat-torah",
+		steps: [
+			{ target: "HomeParasha", scrolls: 5 },
+			{ target: "SpecialDayRow-שמחת-תורה", scrolls: 8 },
+			{ swipeDown: 4 },
+		],
+		marker: "TiqqunScrolls",
+	},
+	{
+		name: "tiqqun-special-simchat-torah-stacked",
+		steps: [
+			{ target: "HomeParasha", scrolls: 5 },
+			{ target: "SpecialDayRow-שמחת-תורה", scrolls: 8 },
+			{ swipeDown: 4 },
+			{ target: "TiqqunScrollTitle-torah-1", scrolls: 5 },
+		],
+		marker: "TiqqunScrolls",
+	},
+	{
+		name: "parasha-special-days",
+		steps: [
+			{ target: "HomeParasha", scrolls: 5 },
+			{ swipeUp: 4 },
+			{ swipeUp: 4 },
+		],
+		marker: "ParashaListScreen",
+	},
 ]);
 
 export function parseArgs(argv) {
@@ -195,6 +223,15 @@ export function findNodeBounds(xml, resId, pkg, occurrence = 0) {
 			searchFrom = at + needle.length;
 		}
 	}
+	return null;
+}
+
+/** Cold-start recovery control visible in one UI hierarchy, picker first because it blocks home. */
+export function coldStartRecovery(xml, pkg) {
+	const cancel = findNodeBounds(xml, "PerekPickerCancel", pkg);
+	if (cancel) return { id: "PerekPickerCancel", bounds: cancel };
+	const home = findNodeBounds(xml, "TopBarHomeButton", pkg);
+	if (home) return { id: "TopBarHomeButton", bounds: home };
 	return null;
 }
 
@@ -278,6 +315,11 @@ export function createDevice(args, exec = spawnSync) {
 		run(["shell", "input", "swipe", String(x), String(Math.round(height * 0.66)), String(x), String(Math.round(height * 0.3)), "350"]);
 	}
 
+	function swipeDown(width, height) {
+		const x = Math.round(width / 2);
+		run(["shell", "input", "swipe", String(x), String(Math.round(height * 0.3)), String(x), String(Math.round(height * 0.66)), "350"]);
+	}
+
 	function screenSize() {
 		const output = run(["shell", "wm", "size"], { allowFailure: true });
 		const match = output.match(/(\d+)x(\d+)\s*$/);
@@ -320,17 +362,25 @@ export function createDevice(args, exec = spawnSync) {
 		await waitFor("home or a blocking picker", () => {
 			const xml = xmlLive();
 			if (xml.includes("HomeScrollView")) return xml;
-			const cancel = nodeBounds(xml, "PerekPickerCancel");
-			if (cancel) {
-				tap([(cancel[0] + cancel[2]) / 2, (cancel[1] + cancel[3]) / 2]);
+			// Cold starts can restore a reader instead of home. Use its explicit
+			// home control rather than BACK, whose needed count depends on the
+			// restored route and can exit to the launcher.
+			const recovery = coldStartRecovery(xml, args.pkg);
+			if (recovery) {
+				tap([
+					(recovery.bounds[0] + recovery.bounds[2]) / 2,
+					(recovery.bounds[1] + recovery.bounds[3]) / 2,
+				]);
 			}
 			return false;
 		}, 45_000);
 		const screen = screenSize();
 		for (const step of surface.steps) {
-			if (step.swipeUp) {
-				for (let swipe = 0; swipe < step.swipeUp; swipe += 1) {
-					swipeUp(screen.width, screen.height);
+			if (step.swipeUp || step.swipeDown) {
+				const swipes = step.swipeUp ?? step.swipeDown;
+				const swipe = step.swipeUp ? swipeUp : swipeDown;
+				for (let index = 0; index < swipes; index += 1) {
+					swipe(screen.width, screen.height);
 					await delay(600);
 				}
 				continue;

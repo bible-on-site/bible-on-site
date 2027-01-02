@@ -26,6 +26,7 @@ class AnalyticsScreensTest {
         val parasha = AnalyticsScreens.forParasha(3, "פרשת וירא", "וירא")
         val masora = AnalyticsScreens.forMasora(12, "בראשית פרשה ח")
         val moed = AnalyticsScreens.forMoed(9, "תשעה באב", "תשעה-באב")
+        val occasion = AnalyticsScreens.forTiqqunOccasion(PURIM, PURIM)
 
         assertEquals("ParashaAlHaperek/3 פרשת וירא", parasha.name)
         assertEquals("/%D7%A4%D7%A8%D7%A9%D7%94/%D7%95%D7%99%D7%A8%D7%90", parasha.screenClass)
@@ -37,6 +38,14 @@ class AnalyticsScreensTest {
             moed.screenClass,
         )
         assertEquals("MoedPage", moed.screenType)
+        assertEquals("TiqqunOccasion/פורים פורים", occasion.name)
+        assertEquals(
+            "/%D7%AA%D7%99%D7%A7%D7%95%D7%9F-%D7%A7%D7%95%D7%A8%D7%90%D7%99%D7%9D/%D7%A4%D7%95%D7%A8%D7%99%D7%9D",
+            occasion.screenClass,
+        )
+        assertEquals(TIQQUN_OCCASION_PAGE_TYPE, occasion.screenType)
+        assertEquals(PURIM, occasion.parameters?.get("occasion_slug"))
+        assertEquals(PURIM, occasion.parameters?.get("occasion_name"))
     }
 
     /** Article detail uses the resolved public title and nests its id under the real perek path. */
@@ -174,6 +183,22 @@ class AnalyticsScreensTest {
         assertEquals(PARASHA_PAGE_TYPE, AnalyticsScreens.forParasha(55, null, "וירא").screenClass)
         assertEquals(PARASHA_PAGE_TYPE, AnalyticsScreens.forParasha(3, null, "../וירא").screenClass)
         assertEquals(PARASHA_PAGE_TYPE, AnalyticsScreens.forParasha(3, null, "וירא/זר").screenClass)
+        assertEquals(
+            TIQQUN_OCCASION_PAGE_TYPE,
+            AnalyticsScreens.forTiqqunOccasion(null, SHABBAT_SHEKALIM).screenClass,
+        )
+        assertEquals(
+            TIQQUN_OCCASION_PAGE_TYPE,
+            AnalyticsScreens.forTiqqunOccasion("../שבת", "שבת").screenClass,
+        )
+        assertEquals(
+            TIQQUN_OCCASION_PAGE_TYPE,
+            AnalyticsScreens.forTiqqunOccasion("שבת-שקלים", SHABBAT_SHEKALIM).screenClass,
+        )
+        assertFalse(
+            AnalyticsScreens.forTiqqunOccasion(null, SHABBAT_SHEKALIM)
+                .parameters?.containsKey("occasion_name") == true,
+        )
         assertEquals(TANAHPEDIA_ENTRY_TYPE, AnalyticsScreens.forPediaEntry("..", null).screenClass)
         val exactLimit = AnalyticsScreens.forPediaEntry("a".repeat(PEDIA_SLUG_AT_LIMIT), null)
         val oversized = AnalyticsScreens.forPediaEntry("a".repeat(PEDIA_SLUG_AT_LIMIT + 1), null)
@@ -221,6 +246,9 @@ class AnalyticsScreensTest {
         const val PEREK_SCOPE = "perek"
         const val ALL_SCOPE = "all"
         const val TANAHPEDIA_ENTRY_TYPE = "TanahpediaEntryPage"
+        const val TIQQUN_OCCASION_PAGE_TYPE = "TiqqunOccasionPage"
+        const val PURIM = "פורים"
+        const val SHABBAT_SHEKALIM = "שבת שקלים"
         const val PEDIA_SLUG_AT_LIMIT = 93
     }
 }

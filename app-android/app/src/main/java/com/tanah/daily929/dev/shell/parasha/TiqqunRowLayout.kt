@@ -172,7 +172,7 @@ internal class TiqqunSurfaceLayout(
 
 /**
  * Captures the nearest whole row at or below the shared viewport top across the
- * Torah scroll and the Haftarah scroll beneath it. Surfaces already above the
+ * Torah scrolls and the Haftarah scroll beneath them. Surfaces already above the
  * viewport have a negative clamped row offset and are skipped.
  */
 internal fun captureTiqqunHeldPlace(
@@ -201,6 +201,21 @@ internal fun restoreTiqqunScrollValue(
     contentTop: Float,
     geometry: TiqqunRowGeometry,
 ): Int = (contentTop + geometry.scrollValue(place.rowPlace())).roundToInt().coerceAtLeast(0)
+
+/** Column and row where a pasuk begins inside one computed scroll. */
+internal data class TiqqunRowTarget(val columnIndex: Int, val rowIndex: Int)
+
+/** Finds the row whose written line begins the pasuk at ([perekId], [pasuk]), or null when absent. */
+internal fun tiqqunRowTargetOf(columns: List<ScrollColumn>, perekId: Int, pasuk: Int): TiqqunRowTarget? {
+    columns.forEachIndexed { columnIndex, column ->
+        column.rows.forEachIndexed { rowIndex, row ->
+            if (row.pasukStarts.any { it.perekId == perekId && it.pasuk == pasuk && it.segmentIndex == 0 }) {
+                return TiqqunRowTarget(columnIndex, rowIndex)
+            }
+        }
+    }
+    return null
+}
 
 internal const val TIQQUN_ROWS_PER_COLUMN = 42
 

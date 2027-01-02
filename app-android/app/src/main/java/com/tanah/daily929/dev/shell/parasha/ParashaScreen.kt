@@ -13,7 +13,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,15 +21,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.tanah.daily929.dev.analytics.AnalyticsScreens
-import com.tanah.daily929.dev.analytics.AnalyticsVisit
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.parasha.ParashaCatalog
 import com.tanah.daily929.dev.parasha.ParashaUnit
+import com.tanah.daily929.dev.parasha.SpecialDayReading
 import com.tanah.daily929.dev.parasha.WeeklyParashaTarget
 import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
 import com.tanah.daily929.dev.shell.ShellState
@@ -45,55 +42,139 @@ import com.tanah.daily929.dev.shell.automationResourceId
  * capsule Back, system Back on all API levels, and returning from `פתח פרק`
  * preserve the active parasha.
  */
+/** The mutually exclusive reader targets resolved from the active route. */
+internal class ParashaRouteResolution(
+    val activeUnit: ParashaUnit?,
+    val activeSpecial: SpecialDayReading?,
+)
+
+/** Resolved routes, catalog state, and shell services shared by the parasha screen sections. */
+internal class ParashaScreenContext(
+    val input: ParashaDestinationInput,
+    val catalog: ParashaCatalog?,
+    val uiState: ParashaUiState,
+    val layout: ParashaLayout,
+    val navigation: ParashaNavigation,
+    val resolution: ParashaRouteResolution,
+) {
+    val state: ShellState get() = input.state
+    val scroll: ParashaScrollState get() = input.state.parashaScroll
+    val activeUnit: ParashaUnit? get() = resolution.activeUnit
+    val activeSpecial: SpecialDayReading? get() = resolution.activeSpecial
+}
+
+/** Everything the shell destination hands down to the parasha screen. */
+internal class ParashaDestinationInput(
+    val parashaRoute: ShellRoute.ParashaReader?,
+    val occasionRoute: ShellRoute.TiqqunOccasionReader?,
+    val state: ShellState,
+    val capsuleVisible: Boolean,
+    val windowMetrics: ShellWindowMetrics,
+    val navigator: com.tanah.daily929.dev.shell.ShellNavigator,
+)
+
 @Composable
 internal fun ParashaScreen(
-    readerRoute: ShellRoute.ParashaReader?,
-    state: ShellState,
-    capsuleVisible: Boolean,
-    windowMetrics: ShellWindowMetrics,
+    input: ParashaDestinationInput,
     navigation: ParashaNavigation,
 ) {
+    val state = input.state
     val scroll = remember(state) { state.parashaScroll }
     val uiState = rememberParashaUiState(state)
     LaunchedEffect(uiState, state.preferenceVersion) { uiState.refreshCustomsFromStore() }
     val loadedCatalog = uiState.catalog
-    val activeUnit = rememberParashaActiveUnit(readerRoute, loadedCatalog, state)
-    ParashaAnalytics(readerRoute != null, activeUnit, uiState.catalogLoading)
-    val activeUnitId = activeUnit?.unitId
-    LaunchedEffect(uiState, activeUnitId) {
-        if (activeUnitId != null) uiState.openParasha(activeUnitId) else uiState.closeParasha()
+    val activeUnit = rememberParashaActiveUnit(input.parashaRoute, loadedCatalog, state)
+    val activeSpecial = remember(input.occasionRoute, loadedCatalog) {
+        input.occasionRoute?.let { route -> loadedCatalog?.specialDay(route.slug) }
     }
-    ParashaSelectionEffects(state, scroll.selection, activeUnitId, uiState.haftaraCustom)
-
-    var pickerVisible by rememberSaveable(readerRoute) { mutableStateOf(false) }
+    var pickerVisible by rememberSaveable(input.parashaRoute) { mutableStateOf(false) }
     var holidayWeeklyTarget by remember { mutableStateOf<WeeklyParashaTarget?>(null) }
-    val layout = ParashaLayout(capsuleVisible, windowMetrics)
+    val layout = ParashaLayout(input.capsuleVisible, input.windowMetrics)
+    val screen = ParashaScreenContext(
+        input = input,
+        catalog = loadedCatalog,
+        uiState = uiState,
+        layout = layout,
+        navigation = navigation,
+        resolution = ParashaRouteResolution(activeUnit, activeSpecial),
+    )
+    ParashaAnalytics(
+        input.parashaRoute != null,
+        input.occasionRoute != null,
+        activeUnit,
+        activeSpecial,
+        uiState.catalogLoading,
+    )
+    ParashaRouteEffects(screen, scroll.selection)
     Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        when {
-            uiState.catalogLoading -> ParashaLoadingState()
-            loadedCatalog == null || !loadedCatalog.isAvailable -> ParashaUnavailableState()
-            activeUnit != null -> ParashaReaderHost(
-                unit = activeUnit,
-                input = ParashaReaderHostInput(
-                    catalog = loadedCatalog,
-                    uiState = uiState,
-                    state = state,
-                    chrome = ParashaReaderChrome(scroll, layout, navigation),
-                ),
-                onShowPicker = { pickerVisible = true },
-                onHolidayTarget = { holidayWeeklyTarget = it },
-            )
-            else -> ParashaListContent(
-                catalog = loadedCatalog,
-                listState = scroll.catalog,
-                layout = layout,
-                onSelectParasha = navigation.onSelectParasha,
-            )
-        }
+        ParashaContent(
+            screen = screen,
+            onShowPicker = { pickerVisible = true },
+            onHolidayTarget = { holidayWeeklyTarget = it },
+        )
     }
-    if (pickerVisible && loadedCatalog != null && activeUnit != null) {
-        ParashaUnitPickerDialog(loadedCatalog, activeUnit, onDismiss = { pickerVisible = false }) { unitId ->
-            pickerVisible = false
+    ParashaOverlayDialogs(
+        screen = screen,
+        pickerVisible = pickerVisible,
+        holidayWeeklyTarget = holidayWeeklyTarget,
+        onPickerVisibleChange = { pickerVisible = it },
+        onHolidayTargetHandled = { holidayWeeklyTarget = null },
+    )
+}
+
+@Composable
+private fun ParashaContent(
+    screen: ParashaScreenContext,
+    onShowPicker: () -> Unit,
+    onHolidayTarget: (WeeklyParashaTarget) -> Unit,
+) {
+    val catalog = screen.catalog
+    val uiState = screen.uiState
+    val activeUnit = screen.activeUnit
+    val activeSpecial = screen.activeSpecial
+    when {
+        uiState.catalogLoading -> ParashaLoadingState()
+        catalog == null || !catalog.isAvailable -> ParashaUnavailableState()
+        activeSpecial != null -> SpecialDayReaderScreen(
+            reading = activeSpecial,
+            uiState = uiState,
+            display = parashaReaderDisplay(screen.state, uiState.taamimTable, screen.layout, screen.scroll, uiState.tiqqun),
+        )
+        activeUnit != null -> ParashaReaderHost(
+            unit = activeUnit,
+            input = ParashaReaderHostInput(
+                catalog = catalog,
+                uiState = uiState,
+                state = screen.state,
+                chrome = ParashaReaderChrome(screen.scroll, screen.layout, screen.navigation),
+            ),
+            onShowPicker = onShowPicker,
+            onHolidayTarget = onHolidayTarget,
+        )
+        else -> ParashaListContent(
+            catalog = catalog,
+            listState = screen.scroll.catalog,
+            layout = screen.layout,
+            perekCatalog = screen.state.catalog,
+            navigation = screen.navigation,
+        )
+    }
+}
+
+@Composable
+private fun ParashaOverlayDialogs(
+    screen: ParashaScreenContext,
+    pickerVisible: Boolean,
+    holidayWeeklyTarget: WeeklyParashaTarget?,
+    onPickerVisibleChange: (Boolean) -> Unit,
+    onHolidayTargetHandled: () -> Unit,
+) {
+    val catalog = screen.catalog
+    val activeUnit = screen.activeUnit
+    val navigation = screen.navigation
+    if (pickerVisible && catalog != null && activeUnit != null) {
+        ParashaUnitPickerDialog(catalog, activeUnit, onDismiss = { onPickerVisibleChange(false) }) { unitId ->
+            onPickerVisibleChange(false)
             if (unitId != activeUnit.unitId) navigation.onSelectParasha(unitId)
         }
     }
@@ -102,99 +183,8 @@ internal fun ParashaScreen(
             target = target,
             activeUnitId = activeUnit?.unitId,
             onNavigate = navigation.onSelectParasha,
-            onDismiss = { holidayWeeklyTarget = null },
+            onDismiss = onHolidayTargetHandled,
         )
-    }
-}
-
-/** Reports the resolved parasha reader once its canonical unit identity is available. */
-@Composable
-private fun ParashaAnalytics(
-    readerActive: Boolean,
-    activeUnit: ParashaUnit?,
-    catalogLoading: Boolean,
-) {
-    val analyticsVisit = remember { AnalyticsVisit<Int>() }
-    DisposableEffect(analyticsVisit) {
-        analyticsVisit.begin()
-        onDispose { analyticsVisit.end() }
-    }
-    LaunchedEffect(analyticsVisit, readerActive, activeUnit, catalogLoading) {
-        if (!readerActive) return@LaunchedEffect
-        val key = when {
-            activeUnit != null -> activeUnit.unitId
-            !catalogLoading -> 0
-            else -> return@LaunchedEffect
-        }
-        analyticsVisit.report(key) {
-            if (activeUnit != null) {
-                AnalyticsScreens.forParasha(
-                    activeUnit.unitId,
-                    "$PARASHA_TITLE_PREFIX${activeUnit.heading}",
-                    activeUnit.slug,
-                )
-            } else {
-                AnalyticsScreens.forParasha(0, null, null)
-            }
-        }
-    }
-}
-
-@Composable
-private fun rememberParashaUiState(state: ShellState): ParashaUiState {
-    val context = LocalContext.current
-    val uiState = remember(context, state.catalog, state.preferenceStore) {
-        ParashaUiState(context, state.catalog, state.preferenceStore)
-    }
-    LaunchedEffect(uiState) { uiState.loadCatalog() }
-    DisposableEffect(uiState) { onDispose { uiState.dispose() } }
-    return uiState
-}
-
-@Composable
-private fun rememberParashaActiveUnit(
-    readerRoute: ShellRoute.ParashaReader?,
-    catalog: ParashaCatalog?,
-    state: ShellState,
-): ParashaUnit? {
-    val lastLearntPerek = state.preferences?.lastLearntPerek
-    return remember(readerRoute, catalog, lastLearntPerek) {
-        if (readerRoute == null || catalog == null) {
-            null
-        } else {
-            catalog.resolveUnit(
-                unitId = readerRoute.unitId,
-                targetPerekId = readerRoute.perekId,
-                lastLearntPerek = lastLearntPerek,
-            )
-        }
-    }
-}
-
-/**
- * The selection survives a visit to a perek, but not the unit list, another unit
- * or another Haftarah custom. Back clears it before leaving the reader.
- */
-@Composable
-private fun ParashaSelectionEffects(
-    state: ShellState,
-    selection: ParashaSelection,
-    selectedUnitId: Int?,
-    haftaraCustom: String,
-) {
-    LaunchedEffect(selection, selectedUnitId, haftaraCustom) {
-        if (selectedUnitId != null) selection.bind(selectedUnitId, haftaraCustom) else selection.clear()
-    }
-    DisposableEffect(state, selection) {
-        val dismiss = {
-            val active = selection.isActive
-            selection.clear()
-            active
-        }
-        state.dismissParashaSelection = dismiss
-        onDispose {
-            if (state.dismissParashaSelection === dismiss) state.dismissParashaSelection = null
-        }
     }
 }
 
@@ -250,4 +240,3 @@ private fun ParashaUnavailableState() {
 private const val COPY_UNAVAILABLE_TITLE = "פרשה על הפרק אינה זמינה"
 private const val COPY_UNAVAILABLE_BODY =
     "מאגר התוכן המותקן אינו כולל יחידות קריאה לפרשת השבוע."
-private const val PARASHA_TITLE_PREFIX = "פרשת "
