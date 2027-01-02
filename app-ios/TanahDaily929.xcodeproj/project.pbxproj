@@ -65,6 +65,8 @@
 		AA4524000000000000000005 /* TiqqunRollerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4524000000000000000006 /* TiqqunRollerView.swift */; };
 		AA4524000000000000000003 /* TiqqunReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4524000000000000000004 /* TiqqunReaderView.swift */; };
 		AA4524000000000000000001 /* TiqqunColumnView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4524000000000000000002 /* TiqqunColumnView.swift */; };
+		AA4524000000000000000007 /* TiqqunRowDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4524000000000000000008 /* TiqqunRowDrawing.swift */; };
+		AA4524000000000000000009 /* TiqqunReaderView+Rows.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA452400000000000000000A /* TiqqunReaderView+Rows.swift */; };
 		AA4327000000000000000005 /* ReaderCompanionArticleCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000006 /* ReaderCompanionArticleCard.swift */; };
 		AA4327000000000000000009 /* ReaderTurnControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432700000000000000000A /* ReaderTurnControls.swift */; };
 		AA432700000000000000000B /* ReadingUnitCatalogServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432700000000000000000C /* ReadingUnitCatalogServiceTests.swift */; };
@@ -155,6 +157,8 @@
 		AA4524000000000000000006 /* TiqqunRollerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiqqunRollerView.swift; sourceTree = "<group>"; };
 		AA4524000000000000000004 /* TiqqunReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiqqunReaderView.swift; sourceTree = "<group>"; };
 		AA4524000000000000000002 /* TiqqunColumnView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiqqunColumnView.swift; sourceTree = "<group>"; };
+		AA4524000000000000000008 /* TiqqunRowDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiqqunRowDrawing.swift; sourceTree = "<group>"; };
+		AA452400000000000000000A /* TiqqunReaderView+Rows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TiqqunReaderView+Rows.swift"; sourceTree = "<group>"; };
 		AA4327000000000000000006 /* ReaderCompanionArticleCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderCompanionArticleCard.swift; sourceTree = "<group>"; };
 		AA432700000000000000000A /* ReaderTurnControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTurnControls.swift; sourceTree = "<group>"; };
 		AA432700000000000000000C /* ReadingUnitCatalogServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingUnitCatalogServiceTests.swift; sourceTree = "<group>"; };
@@ -284,6 +288,8 @@
 				AA4524000000000000000006 /* TiqqunRollerView.swift */,
 				AA4524000000000000000004 /* TiqqunReaderView.swift */,
 				AA4524000000000000000002 /* TiqqunColumnView.swift */,
+				AA4524000000000000000008 /* TiqqunRowDrawing.swift */,
+				AA452400000000000000000A /* TiqqunReaderView+Rows.swift */,
 				AA4327000000000000000006 /* ReaderCompanionArticleCard.swift */,
 				AA432700000000000000000A /* ReaderTurnControls.swift */,
 				AA4327000000000000000010 /* MasoraListView.swift */,
@@ -548,6 +554,8 @@
 				AA4524000000000000000005 /* TiqqunRollerView.swift in Sources */,
 				AA4524000000000000000003 /* TiqqunReaderView.swift in Sources */,
 				AA4524000000000000000001 /* TiqqunColumnView.swift in Sources */,
+				AA4524000000000000000007 /* TiqqunRowDrawing.swift in Sources */,
+				AA4524000000000000000009 /* TiqqunReaderView+Rows.swift in Sources */,
 				AA4327000000000000000005 /* ReaderCompanionArticleCard.swift in Sources */,
 				AA4327000000000000000009 /* ReaderTurnControls.swift in Sources */,
 				AA432700000000000000000F /* MasoraListView.swift in Sources */,

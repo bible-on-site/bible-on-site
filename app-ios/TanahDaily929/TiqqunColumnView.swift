@@ -39,6 +39,18 @@ struct TiqqunRowPlace {
     let viewportOffset: CGFloat
 }
 
+/// One scroll row temporarily shown in its vocalized form.
+struct TiqqunPeekedRow: Equatable {
+    let columnNumber: Int
+    let rowIndex: Int
+
+    /// Shows the pressed row vocalized, or closes it when it already is.
+    static func toggled(current: TiqqunPeekedRow?, columnNumber: Int, rowIndex: Int) -> TiqqunPeekedRow? {
+        let row = TiqqunPeekedRow(columnNumber: columnNumber, rowIndex: rowIndex)
+        return current == row ? nil : row
+    }
+}
+
 /// Mutable measurements that change while scrolling without invalidating the reader view.
 final class TiqqunScrollTracker {
     var rowMetrics: TiqqunRowMetrics?
@@ -66,6 +78,15 @@ enum TiqqunRowContinuity {
             ? Int(nearest) : Int(rowPosition.rounded(.up))
         let rowIndex = min(max(rawIndex, 0), rowCount - 1)
         return TiqqunRowPlace(
+            columnIndex: columnIndex,
+            rowIndex: rowIndex,
+            viewportOffset: metrics.rowZeroY + CGFloat(rowIndex) * metrics.rowHeight
+        )
+    }
+
+    /// Reads the exact viewport place of [rowIndex], for a press inside that row.
+    static func at(metrics: TiqqunRowMetrics, columnIndex: Int, rowIndex: Int) -> TiqqunRowPlace {
+        TiqqunRowPlace(
             columnIndex: columnIndex,
             rowIndex: rowIndex,
             viewportOffset: metrics.rowZeroY + CGFloat(rowIndex) * metrics.rowHeight
@@ -121,6 +142,14 @@ struct TiqqunColumnSideView: View {
     let preferences: ShellPreferenceSnapshot
     /// One physical row is read once, from the leading side of the chosen view.
     let exposesAccessibilityRows: Bool
+    /// Row vocalized in place on the written side.
+    let peekedRow: Int?
+    /// Row press action; nil where the facing view has no row toggle.
+    let onRowPress: ((Int) -> Void)?
+
+    private static let peekBackingHorizontalEms: CGFloat = 0.22
+    private static let peekBackingVerticalEms: CGFloat = 0.12
+    private static let peekBacking = Color(red: 1, green: 250 / 255, blue: 235 / 255)
 
     private var rowHeight: CGFloat { letterSize * Self.rowHeight }
     private var columnWidth: CGFloat { letterSize * column.width }
@@ -133,22 +162,56 @@ struct TiqqunColumnSideView: View {
                 row: row, side: side, letterSize: letterSize, columnWidth: columnWidth, ink: ink,
                 preferences: preferences)
         }
+        let peekDrawing = peekedRow.flatMap { index -> TiqqunRowDrawing? in
+            guard side == .written, column.rows.indices.contains(index) else { return nil }
+            return TiqqunRowDrawing(
+                row: column.rows[index], side: .pointed, letterSize: letterSize, columnWidth: columnWidth, ink: ink,
+                preferences: preferences)
+        }
         Canvas { context, _ in
             for (index, drawing) in drawings.enumerated() {
                 drawing.draw(in: context, top: CGFloat(index) * rowHeight, height: rowHeight)
             }
+            if let peekedRow, let peekDrawing {
+                let top = CGFloat(peekedRow) * rowHeight
+                drawPeekBacking(in: context, top: top)
+                peekDrawing.draw(in: context, top: top, height: rowHeight, drawsDecorations: false)
+            }
         }
         // Positions are computed from the right edge, so nothing may mirror them.
-        .environment(\.layoutDirection, .leftToRight)
         .frame(width: width, height: rowHeight * CGFloat(column.rows.count))
+        .overlay(alignment: .topLeading) {
+            if let onRowPress {
+                VStack(spacing: 0) {
+                    ForEach(column.rows.indices, id: \.self) { index in
+                        Color.clear
+                            .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                guard !column.rows[index].blocks.isEmpty else { return }
+                                onRowPress(index)
+                            }
+                    }
+                }
+                .frame(width: columnWidth)
+                .accessibilityHidden(true)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
         .accessibilityChildren {
             if exposesAccessibilityRows {
                 VStack(spacing: 0) {
                     ForEach(column.rows.indices, id: \.self) { index in
-                        Text(accessibilityText(column.rows[index]))
+                        let text = accessibilityText(column.rows[index], rowIndex: index)
+                        Text(text)
                             .frame(height: rowHeight)
                             .accessibilityIdentifier("TiqqunRow-\(column.number)-\(index)")
-                            .accessibilityHidden(column.rows[index].blocks.isEmpty)
+                            .accessibilityHidden(text.isEmpty)
+                            .modifier(
+                                TiqqunRowPressAccessibilityAction(enabled: onRowPress != nil) {
+                                    onRowPress?(index)
+                                }
+                            )
                     }
                 }
             }
@@ -156,215 +219,43 @@ struct TiqqunColumnSideView: View {
         .accessibilityHidden(!exposesAccessibilityRows)
     }
 
-    private func accessibilityText(_ row: TorahScrollRow) -> String {
-        row.blocks.joined().map { word in
-            side == .written
+    /// The light backing parts one vocalized peek row from the scroll letters beneath it.
+    private func drawPeekBacking(in context: GraphicsContext, top: CGFloat) {
+        let horizontalPad = letterSize * Self.peekBackingHorizontalEms
+        let verticalPad = letterSize * Self.peekBackingVerticalEms
+        let rect = CGRect(
+            x: -horizontalPad,
+            y: top - verticalPad / 2,
+            width: columnWidth + horizontalPad * 2,
+            height: rowHeight + verticalPad
+        )
+        context.fill(Path(roundedRect: rect, cornerRadius: horizontalPad), with: .color(Self.peekBacking))
+    }
+
+    private func accessibilityText(_ row: TorahScrollRow, rowIndex: Int) -> String {
+        Self.accessibilityText(row: row, side: side, preferences: preferences, peeked: rowIndex == peekedRow)
+    }
+
+    static func accessibilityText(
+        row: TorahScrollRow, side: TiqqunSide, preferences: ShellPreferenceSnapshot, peeked: Bool = false
+    ) -> String {
+        let effectiveSide: TiqqunSide = side == .written && peeked ? .pointed : side
+        return row.blocks.joined().map { word in
+            effectiveSide == .written
                 ? word.displayWritten(preferences: preferences) : word.displayPointed(preferences: preferences)
         }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
 
-private struct TiqqunRowDrawing {
-    private struct DisplayWord {
-        let word: TorahScrollWord
-        let value: String
-        let styled: Text?
-    }
+private struct TiqqunRowPressAccessibilityAction: ViewModifier {
+    let enabled: Bool
+    let action: () -> Void
 
-    private struct Glyphs {
-        let text: GraphicsContext.ResolvedText
-        let size: CGSize
-        let baseline: CGFloat
-        let isOutside: Bool
-        let joinsNext: Bool
-        /// Distance from the word's right edge to a severed letter, and its width.
-        let severed: (offset: CGFloat, width: CGFloat)?
-    }
-
-    private static let maxLetterStretch: CGFloat = 1.12
-    private static let outsideOpacity = 0.5
-    /// Vocalized letters are drawn smaller, leaving their marks room.
-    private static let pointedScale: CGFloat = 0.9
-    private static let unbounded = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
-
-    let row: TorahScrollRow
-    let side: TiqqunSide
-    let letterSize: CGFloat
-    let columnWidth: CGFloat
-    let ink: TiqqunInk
-    private let displayBlocks: [[DisplayWord]]
-
-    @MainActor
-    init(
-        row: TorahScrollRow, side: TiqqunSide, letterSize: CGFloat, columnWidth: CGFloat, ink: TiqqunInk,
-        preferences: ShellPreferenceSnapshot
-    ) {
-        self.row = row
-        self.side = side
-        self.letterSize = letterSize
-        self.columnWidth = columnWidth
-        self.ink = ink
-        let size = letterSize * Self.pointedScale
-        displayBlocks = row.blocks.map { words in
-            words.map { word in
-                if side == .written {
-                    return DisplayWord(word: word, value: word.displayWritten(preferences: preferences), styled: nil)
-                }
-                let reading = word.pointedReading(preferences: preferences)
-                guard !reading.features.isEmpty else {
-                    return DisplayWord(word: word, value: reading.text, styled: nil)
-                }
-                let text = AppTypography.scripture(reading, prefix: "\u{200F}", suffix: "\u{200F}", size: size)
-                return DisplayWord(
-                    word: word, value: reading.text,
-                    styled: text.font(AppTypography.fixedFont(size: size)).foregroundColor(ink.text))
-            }
-        }
-    }
-
-    private var fontSize: CGFloat { side == .written ? letterSize : letterSize * Self.pointedScale }
-    private var wordSpace: CGFloat { fontSize * 0.3 }
-
-    func draw(in context: GraphicsContext, top: CGFloat, height: CGFloat) {
-        if side == .written {
-            // The scored line the letters hang from.
-            let line = CGRect(x: 0, y: top + letterSize * 0.36, width: columnWidth, height: 1)
-            context.fill(Path(line), with: .color(ink.scored))
+    func body(content: Content) -> some View {
+        if enabled {
+            content.accessibilityAction(named: Text("מעבר בין ספר תורה לניקוד וטעמים"), action)
         } else {
-            drawMargin(in: context, top: top, height: height)
+            content
         }
-        let blocks = displayBlocks.map { words in
-            words.compactMap { glyphs(for: $0, in: context) }
-        }.filter { !$0.isEmpty }
-        let widths = blocks.map(naturalWidth)
-        let natural = widths.reduce(0, +)
-        guard natural > 0 else { return }
-
-        let baseline = top + height * 0.68
-        // Section and song spaces keep at least one word space each.
-        let gaps = CGFloat(blocks.count - 1)
-        let fit = min(1, columnWidth / (natural + gaps * wordSpace))
-        guard blocks.count > 1 else {
-            drawSingle(blocks[0], natural: natural, fit: fit, baseline: baseline, in: context)
-            return
-        }
-        let gap = (columnWidth - natural * fit) / gaps
-        var right = columnWidth
-        for (block, width) in zip(blocks, widths) {
-            draw(block, from: CGPoint(x: right, y: baseline), scale: fit, extraSpace: 0, in: context)
-            right -= width * fit + gap
-        }
-    }
-
-    /// A full row meets both edges: letters widen a little, then the word
-    /// spaces take the rest. An open section keeps its natural width.
-    private func drawSingle(
-        _ block: [Glyphs], natural: CGFloat, fit: CGFloat, baseline: CGFloat, in context: GraphicsContext
-    ) {
-        guard !row.isOpen else {
-            draw(block, from: CGPoint(x: columnWidth, y: baseline), scale: fit, extraSpace: 0, in: context)
-            return
-        }
-        let limit = side == .written ? Self.maxLetterStretch : 1
-        let scale = min(columnWidth / natural, limit)
-        let spaces = block.dropLast().filter { !$0.joinsNext }.count
-        let extra = spaces > 0 ? (columnWidth / scale - natural) / CGFloat(spaces) : 0
-        draw(block, from: CGPoint(x: columnWidth, y: baseline), scale: scale, extraSpace: extra, in: context)
-    }
-
-    /// Draws words leftwards from the right end of their baseline.
-    private func draw(
-        _ block: [Glyphs], from origin: CGPoint, scale: CGFloat, extraSpace: CGFloat, in context: GraphicsContext
-    ) {
-        var context = context
-        context.translateBy(x: origin.x, y: origin.y)
-        context.scaleBy(x: scale, y: 1)
-        var edge: CGFloat = 0
-        for word in block {
-            context.opacity = word.isOutside ? Self.outsideOpacity : 1
-            context.draw(
-                word.text, at: CGPoint(x: edge - word.size.width, y: -word.baseline), anchor: .topLeading)
-            if let severed = word.severed {
-                let cut = CGRect(
-                    x: edge - severed.offset - severed.width, y: -fontSize * 0.32,
-                    width: severed.width, height: fontSize * 0.05)
-                context.fill(Path(cut), with: .color(ink.parchment))
-            }
-            edge -= word.size.width + (word.joinsNext ? 0 : wordSpace + extraSpace)
-        }
-    }
-
-    private func naturalWidth(_ block: [Glyphs]) -> CGFloat {
-        block.map(\.size.width).reduce(0, +)
-            + CGFloat(block.dropLast().filter { !$0.joinsNext }.count) * wordSpace
-    }
-
-    private func glyphs(for display: DisplayWord, in context: GraphicsContext) -> Glyphs? {
-        let word = display.word
-        let value = display.value
-        guard !value.isEmpty else { return nil }
-        var text = display.styled ?? styled(value, size: fontSize)
-        var severed: (offset: CGFloat, width: CGFloat)?
-        // A masked word no longer holds the letter that the index points to.
-        if side == .written, value == word.written, let special = word.special,
-            let index = value.index(value.startIndex, offsetBy: special.letter, limitedBy: value.endIndex),
-            index < value.endIndex
-        {
-            let before = String(value[..<index])
-            let letter = String(value[index])
-            let after = String(value[value.index(after: index)...])
-            switch special.form {
-            case .large, .small:
-                let size = fontSize * (special.form == .large ? 1.4 : 0.65)
-                text = styled(before, size: fontSize) + styled(letter, size: size) + styled(after, size: fontSize)
-            case .broken:
-                severed = (measure(before, in: context), measure(letter, in: context))
-            }
-        }
-        let resolved = context.resolve(text)
-        return Glyphs(
-            text: resolved,
-            size: resolved.measure(in: Self.unbounded),
-            baseline: resolved.firstBaseline(in: Self.unbounded),
-            isOutside: !word.inUnit,
-            joinsNext: side == .pointed && value.hasSuffix("\u{05BE}"),
-            severed: severed
-        )
-    }
-
-    private func measure(_ value: String, in context: GraphicsContext) -> CGFloat {
-        value.isEmpty ? 0 : context.resolve(styled(value, size: fontSize)).measure(in: Self.unbounded).width
-    }
-
-    /// Right-to-left marks keep the hyphen and apostrophe of a masked name in place.
-    private func styled(_ value: String, size: CGFloat) -> Text {
-        Text(verbatim: value.isEmpty ? "" : "\u{200F}\(value)\u{200F}")
-            .font(AppTypography.fixedFont(size: size))
-            .foregroundColor(ink.text)
-    }
-
-    /// Aliyot, perek and pasuk letters beside the row, as printed tiqqunim place them.
-    private func drawMargin(in context: GraphicsContext, top: CGFloat, height: CGFloat) {
-        let pesukim = row.pesukim.map { word in
-            let number = HebrewNumerals.letters(for: word.pasuk)
-            guard word.pasuk == 1 else { return number }
-            return "\(HebrewNumerals.letters(for: Self.perekNumber(word.perekID))) \(number)"
-        }.joined(separator: ", ")
-        var lines = row.aliyot.map { Text(verbatim: $0).font(AppTypography.fixedFont(size: 11, weight: .bold)) }
-        if !pesukim.isEmpty {
-            lines.append(Text(verbatim: pesukim).font(AppTypography.fixedFont(size: 11)))
-        }
-        let lineHeight: CGFloat = 12
-        var middle = top + height / 2 - lineHeight * CGFloat(lines.count - 1) / 2
-        for line in lines {
-            context.draw(
-                line.foregroundColor(ink.margin), at: CGPoint(x: columnWidth + 6, y: middle), anchor: .leading)
-            middle += lineHeight
-        }
-    }
-
-    private static func perekNumber(_ perekID: Int) -> Int {
-        // Last perek of each sefer of the Torah, before the one asked for.
-        perekID - ([0, 50, 90, 117, 153].last { $0 < perekID } ?? 0)
     }
 }
