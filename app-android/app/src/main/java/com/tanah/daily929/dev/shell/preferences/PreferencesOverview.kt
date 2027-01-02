@@ -1,14 +1,17 @@
 package com.tanah.daily929.dev.shell.preferences
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,32 +22,49 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tanah.daily929.dev.BuildConfig
-import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
 import com.tanah.daily929.dev.config.LayeredAppConfiguration
 import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
-import com.tanah.daily929.dev.reminders.DailyReminderPlan
-import com.tanah.daily929.dev.reminders.DailyReminderPreferences
+import com.tanah.daily929.dev.shell.FluentGlyph
+import com.tanah.daily929.dev.shell.FluentIcons
 import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.shell.info.InfoLink
 import com.tanah.daily929.dev.shell.info.SUPPORT_EMAIL
 import com.tanah.daily929.dev.shell.info.openExternal
+import com.tanah.daily929.dev.shell.theme.MauiGray100
+import com.tanah.daily929.dev.shell.theme.MauiGray200
+import com.tanah.daily929.dev.shell.theme.MauiGray350
+import com.tanah.daily929.dev.shell.theme.MauiGray400
+import com.tanah.daily929.dev.shell.theme.MauiGray500
+import com.tanah.daily929.dev.shell.theme.MauiGray600
+import com.tanah.daily929.dev.shell.theme.MauiGray700
+import com.tanah.daily929.dev.shell.theme.MauiGray900
 import kotlin.math.roundToInt
 
-internal enum class PreferencesCategory(val title: String, val rowId: String) {
-    REMINDER("תזכורת יומית", "SettingsDailyReminderRow"),
-    PACKS("חבילות תוכן", "SettingsPacksRow"),
-    PEREK("על הפרק", "SettingsPerekRow"),
-    DISPLAY("תצוגה", "SettingsDisplayRow"),
-    SOUND("שמע", "SettingsSoundRow"),
-    BOOKMARKS("סימניות", "SettingsBookmarksRow"),
-    SUPPORT("תמיכה", "SettingsSupportRow"),
+internal enum class PreferencesCategory(
+    val title: String,
+    val rowId: String,
+    val iconGlyph: String,
+    val contentAutomationId: String,
+) {
+    DISPLAY("תצוגה", "SettingsDisplayRow", FluentIcons.TEXT_FONT_SIZE, "DisplayPreferencesContentColumn"),
+    PEREK("על הפרק", "SettingsPerekRow", FluentIcons.CALENDAR_TODAY, "PerekPreferencesContentColumn"),
+    BOOKMARKS(
+        "סימניות", "SettingsBookmarksRow", FluentIcons.BOOKMARK_MULTIPLE, "BookmarksPreferencesContentColumn",
+    ),
+    PACKS("חבילות הרחבה", "SettingsPacksRow", FluentIcons.PUZZLE_PIECE, "ExtensionPacksContentColumn"),
+    QRIYNOT("קריינות", "RecitationSettingsRow", FluentIcons.HEADPHONES, "RecitationPreferencesContentColumn"),
+    SOUND("שמע", "SettingsSoundRow", FluentIcons.SPEAKER, "SoundPreferencesContentColumn"),
+    SUPPORT("תמיכה", "SettingsSupportRow", FluentIcons.QUESTION_CIRCLE, "SupportPreferencesContentColumn"),
 }
 
 internal class PreferencesCategoryNavigation(initial: PreferencesCategory? = null) {
@@ -76,30 +96,6 @@ internal class PreferencesCategoryNavigation(initial: PreferencesCategory? = nul
     }
 }
 
-internal fun reminderSummary(enabled: Boolean): String =
-    if (enabled) "פעילה בשעה ${DailyReminderPlan.MORNING_HOUR}:00 בימי לימוד" else "כבויה"
-
-internal fun packsSummary(installed: Boolean, downloading: Boolean, recitation: String?): String {
-    val notes = when {
-        downloading -> "פירושים בהורדה"
-        installed -> "פירושים מותקנים"
-        else -> "פירושים לא מותקנים"
-    }
-    return "$notes · ${recitation ?: "אין הקלטות זמינות"}"
-}
-
-internal fun perekSummary(perekToLoad: Int): String =
-    if (perekToLoad == PerekCatalog.PEREK_TO_LOAD_LAST_LEARNT) "האחרון שלמדתי" else "הפרק של היום"
-
-internal fun displaySummary(fontFactor: Double) = "גודל גופן ${percent(fontFactor)}"
-
-internal fun soundSummary(enabled: Boolean, volume: Double) =
-    if (enabled) "קריינות פעילה · עוצמה ${percent(volume)}" else "קריינות כבויה"
-
-private const val PERCENT = 100
-
-private fun percent(factor: Double) = "${(factor * PERCENT).roundToInt()}%"
-
 @Composable
 internal fun PreferencesOverview(
     state: ShellState,
@@ -108,55 +104,122 @@ internal fun PreferencesOverview(
     onOpen: (PreferencesCategory) -> Unit,
 ) {
     val preferences = state.preferences
-    val recitationStatus = recitation?.let { pack ->
-        val progress = pack.progress
-        if (progress != null) "הקלטות בהורדה" else remember(pack, pack.revision) { pack.status() }
-    }
+    val recitationState = recitation?.let { pack ->
+        remember(pack, pack.revision) { pack.stateSummary() }
+    } ?: "לא מותקנת"
     val readingSummaries = remember(preferences, state.preferenceVersion) {
         mapOf(
             PreferencesCategory.PEREK to perekSummary(preferences?.perekToLoad ?: PerekCatalog.PEREK_TO_LOAD_TODAYS),
             PreferencesCategory.DISPLAY to displaySummary(preferences?.fontFactor ?: 1.0),
-            PreferencesCategory.SOUND to soundSummary(
-                preferences?.qriynotEnabled == true,
+            PreferencesCategory.QRIYNOT to recitationSummary(
+                preferences?.recitationSpeed ?: 1.0,
                 preferences?.recitationVolume ?: 1.0,
             ),
-            PreferencesCategory.BOOKMARKS to "סימניות שמורות: ${preferences?.bookmarkedPerakim?.size ?: 0}",
+            PreferencesCategory.SOUND to soundSummary(
+                preferences?.recitationVolume ?: 1.0,
+                preferences?.lessonsVolume ?: 1.0,
+            ),
+            PreferencesCategory.BOOKMARKS to bookmarksSummary(preferences?.bookmarkedPerakim?.size ?: 0),
         )
     }
-    PreferencesCategory.entries.forEach { category ->
-        val summary = when (category) {
-            PreferencesCategory.REMINDER ->
-                reminderSummary(state.preferenceStore.getBoolean(DailyReminderPreferences.DAILY_PEREK_KEY, false))
-            PreferencesCategory.PACKS -> packsSummary(
-                perushim.availability == PerushimNotesAvailability.AVAILABLE,
-                perushim.downloading,
-                recitationStatus,
-            )
-            PreferencesCategory.SUPPORT -> "פרטי היישומון ויצירת קשר"
-            else -> readingSummaries.getValue(category)
+    PreferenceCategoryGroup {
+        PreferencesCategory.entries.forEachIndexed { index, category ->
+            val summary = when (category) {
+                PreferencesCategory.PACKS -> packsSummary(
+                    perushim.availability == PerushimNotesAvailability.AVAILABLE,
+                    recitationState,
+                )
+                PreferencesCategory.SUPPORT -> "ייצוא לוגים לתמיכה"
+                else -> readingSummaries.getValue(category)
+            }
+            if (index > 0) PreferenceCategoryDivider()
+            PreferenceCategoryRow(category, summary) { onOpen(category) }
         }
-        PreferenceCategoryRow(category, summary) { onOpen(category) }
+    }
+}
+
+internal data class PreferencesOverviewPalette(
+    val surface: Color,
+    val outline: Color,
+    val title: Color,
+    val icon: Color,
+    val summary: Color,
+    val chevron: Color,
+)
+
+/** The neutral light/dark row palette used by the MAUI grouped overview. */
+internal fun preferencesOverviewPalette(dark: Boolean): PreferencesOverviewPalette =
+    if (dark) {
+        PreferencesOverviewPalette(
+            surface = MauiGray900,
+            outline = MauiGray700,
+            title = MauiGray100,
+            icon = MauiGray350,
+            summary = MauiGray400,
+            chevron = MauiGray400,
+        )
+    } else {
+        PreferencesOverviewPalette(
+            surface = Color.White,
+            outline = MauiGray200,
+            title = MauiGray900,
+            icon = MauiGray600,
+            summary = MauiGray500,
+            chevron = MauiGray400,
+        )
+    }
+
+@Composable
+private fun PreferenceCategoryGroup(content: @Composable () -> Unit) {
+    val palette = preferencesOverviewPalette(isSystemInDarkTheme())
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.outline),
+    ) {
+        Column { content() }
     }
 }
 
 @Composable
+private fun PreferenceCategoryDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 52.dp),
+        thickness = 1.dp,
+        color = preferencesOverviewPalette(isSystemInDarkTheme()).outline,
+    )
+}
+
+@Composable
 private fun PreferenceCategoryRow(category: PreferencesCategory, summary: String, onOpen: () -> Unit) {
-    OutlinedCard(onClick = onOpen, modifier = Modifier.fillMaxWidth().automationResourceId(category.rowId)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(category.title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    summary,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            Icon(painterResource(R.drawable.ic_calendar_chevron_left), contentDescription = null)
+    val palette = preferencesOverviewPalette(isSystemInDarkTheme())
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .automationResourceId(category.rowId, "${category.title}, $summary")
+            .clickable(role = Role.Button, onClick = onOpen)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FluentGlyph(
+            glyph = category.iconGlyph,
+            color = palette.icon,
+            size = 24.sp,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+        Column(Modifier.weight(1f)) {
+            Text(category.title, color = palette.title, fontSize = 16.sp)
+            Text(summary, color = palette.summary, fontSize = 13.sp)
         }
+        FluentGlyph(
+            glyph = FluentIcons.CHEVRON_CIRCLE_LEFT,
+            color = palette.chevron,
+            size = 20.sp,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
     }
 }
 

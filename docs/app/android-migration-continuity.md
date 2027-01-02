@@ -192,7 +192,15 @@ which is what Android keys sandbox preservation on:
   cd bos-wt/donor-5.1.95/app/BibleOnSite
   # remove the AssetPacks directory first: the decompress target needs devops
   # node_modules that a bare tag checkout does not carry, and the content
-  # databases are already present in Resources/Raw
+  # databases are already present in Resources/Raw. Also rewrite the single
+  # google-services.json client_info package_name to
+  # com.tanah.daily929.dev.upgrade first, keeping the production
+  # mobilesdk_app_id: the Xamarin GooglePlayServices build target only bakes
+  # Firebase options for a matching package name, so without the
+  # substitution the donor FirebaseApp never initializes and anonymous
+  # sign-in is impossible. The backend accepts the registration because the
+  # project API key is not Android-restricted, which the harness proves end
+  # to end on every continuity run.
   dotnet build BibleOnSite.csproj -f net11.0-android \
     -p:ApplicationId=com.tanah.daily929.dev.upgrade \
     -p:EmbedAssembliesIntoApk=true \

@@ -19,4 +19,10 @@ class ArticleProgressBlocksTest {
         val rendered = listOf("—", "  אב  ", "", "גד", "").joinToString("\n")
         assertEquals(listOf(6, 12), readableBlockEnds(rendered))
     }
+
+    /** Split fragments keep their independent trailing blocks instead of merging across media. */
+    @Test
+    fun `segmented counting preserves trailing partial blocks at fragment boundaries`() {
+        assertEquals(listOf(2, 4), segmentedReadableBlockEnds(listOf("אב", "גד")))
+    }
 }

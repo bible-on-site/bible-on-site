@@ -141,4 +141,4 @@ private fun FailureDialog(message: String, onDismiss: () -> Unit) {
     )
 }
 
-private const val CAPSULE_CLEARANCE_DP = 64
+private const val CAPSULE_CLEARANCE_DP = 80

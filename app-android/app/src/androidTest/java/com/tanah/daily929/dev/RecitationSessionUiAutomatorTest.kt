@@ -16,6 +16,10 @@ import org.junit.runner.RunWith
 
 private const val SESSION_WORD_MS = 500.0
 private const val ID_HEADER_SPINNER = "HeaderPlaySpinner"
+private const val VERSE_PAUSE_LIVE_MS = 750
+private const val POSITION_BEFORE_CHANGE_MS = 1500.0
+private const val POSITION_TOLERANCE_MS = 250.0
+private const val DURATION_TOLERANCE_MS = 120
 
 /** recitation AC-6 to AC-8: in-place download, live preferences and session boundaries. */
 @RunWith(AndroidJUnit4::class)
@@ -81,6 +85,37 @@ class RecitationSessionUiAutomatorTest {
             assertEquals(0.25, relaunched.preferences.recitationVolume, 0.0)
             assertEquals(750, relaunched.preferences.recitationVersePauseMs)
         }
+    }
+
+    /** AC-7: a verse-pause change re-bakes the sounding audio live and keeps the playback position. */
+    @Test
+    fun versePauseChangeAppliesLiveWithoutRestartingPlayback() {
+        harness.launchReader()
+        val surface = instrumentation.readerSurface()
+        instrumentation.installRecitationFixture(surface, RecitationFixtureOptions(wordMs = SESSION_WORD_MS))
+        val engine = instrumentation.onMain { surface.engine }
+        val pasukCount = instrumentation.awaitPasukim(surface).size
+        harness.clickResource(ID_HEADER_PLAY)
+        instrumentation.await(PLAYBACK) { surface.playingState == RecitationState.PLAYING }
+        instrumentation.await("playback advances") {
+            (engine.resumePoint?.sourceMs ?: 0.0) >= POSITION_BEFORE_CHANGE_MS
+        }
+
+        val durationBefore = surface.mediaPlayerDuration
+        val positionBefore = instrumentation.onMain { engine.resumePoint?.sourceMs } ?: 0.0
+        instrumentation.runOnMainSync { surface.preferences.recitationVersePauseMs = VERSE_PAUSE_LIVE_MS }
+
+        val expectedDuration = (durationBefore ?: 0) + VERSE_PAUSE_LIVE_MS * (pasukCount - 1)
+        instrumentation.await("re-baked duration") {
+            val current = surface.mediaPlayerDuration
+            current != null && kotlin.math.abs(current - expectedDuration) <= DURATION_TOLERANCE_MS
+        }
+        instrumentation.await("playing after the re-bake") { engine.state == RecitationState.PLAYING }
+        val positionAfter = instrumentation.onMain { engine.resumePoint?.sourceMs } ?: 0.0
+        assertTrue(
+            "playback restarted at $positionAfter instead of continuing near $positionBefore",
+            positionAfter >= positionBefore - POSITION_TOLERANCE_MS,
+        )
     }
 
     /** AC-8: selecting keeps playback; switching perek or leaving the reader stops it. */

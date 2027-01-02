@@ -2,6 +2,7 @@ package com.tanah.daily929.dev
 
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
+import android.view.TextureView
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
@@ -165,6 +166,50 @@ class ArticleParityUiAutomatorTest {
         assertEquals(1f, progress(activity), 0f)
     }
 
+    /** Inline media renders in document order and creates the platform player only after a tap. */
+    @Test
+    fun inlineMediaUsesDeferredNativePlayersInDocumentOrder() = withCache { cache ->
+        val activity = show {
+            ArticleDetailScreen(
+                ShellRoute.ArticleDetail(ARTICLE_ID, PEREK_ID),
+                ArticleDetailData(starterSnapshot(), ArticleRepository(cache) { inlineMediaArticle() }),
+                1f,
+                detailActions(),
+            )
+        }
+        assertTrue("video surface did not render", harness.waitForResource(VIDEO_SURFACE))
+        assertTrue("audio surface did not render", harness.waitForResource(AUDIO_SURFACE))
+        assertTrue("video play affordance did not render", harness.waitForResource(VIDEO_PLAY))
+        assertTrue("audio play affordance did not render", harness.waitForResource(AUDIO_PLAY))
+        lateinit var views: InlineMediaViews
+        instrumentation.runOnMainSync { views = inlineMediaViews(activity) }
+        assertTrue(views.beforeText.contains(BEFORE_VIDEO_MARKER))
+        assertTrue(views.headingText.contains(BETWEEN_MEDIA_MARKER))
+        assertTrue("video surface is not after the opening text", views.video.top >= views.beforeBottom)
+        assertTrue("middle heading is not after the video surface", views.headingTop >= views.video.bottom)
+        assertTrue("audio surface is not after the middle heading", views.audio.top >= views.headingBottom)
+        assertFalse("video player existed before its play affordance was tapped", views.video.hasPlaybackTexture())
+        assertFalse("audio player existed before its play affordance was tapped", views.audio.hasPlaybackTexture())
+
+        harness.clickResource(VIDEO_PLAY)
+
+        instrumentation.await("deferred article video player creation") {
+            inlineMediaViews(activity).video.hasPlaybackTexture()
+        }
+        instrumentation.runOnMainSync {
+            assertFalse(
+                "untapped audio player was created with the video player",
+                inlineMediaViews(activity).audio.hasPlaybackTexture(),
+            )
+        }
+
+        harness.clickResource(AUDIO_PLAY)
+
+        instrumentation.await("deferred article audio player creation") {
+            inlineMediaViews(activity).audio.hasPlaybackTexture()
+        }
+    }
+
     /** The open body uses the bundled face and repaints immediately when the article scale input changes. */
     @Test
     fun openArticleUsesBundledFaceAndRepaintsLiveArticleScale() = withCache { cache ->
@@ -294,6 +339,40 @@ private fun lineBottom(body: TextView, lastWords: String): Int {
     )
 }
 
+/** The ordered native pieces of the inline-media fixture body. */
+private data class InlineMediaViews(
+    val beforeText: CharSequence,
+    val beforeBottom: Int,
+    val headingText: CharSequence,
+    val headingTop: Int,
+    val headingBottom: Int,
+    val video: ViewGroup,
+    val audio: ViewGroup,
+)
+
+private fun inlineMediaViews(activity: ComponentActivity): InlineMediaViews {
+    val scroll = checkNotNull(activity.findViewById<ScrollView>(R.id.ArticleDetailContent))
+    val column = checkNotNull(scroll.getChildAt(0) as? LinearLayout) { "article detail column is missing" }
+    check(column.childCount == INLINE_MEDIA_CHILD_COUNT) {
+        "inline media fixture did not split into ordered body children"
+    }
+    val before = checkNotNull(column.getChildAt(1) as? TextView) { "opening inline-media text is missing" }
+    val video = checkNotNull(column.getChildAt(2) as? ViewGroup) { "inline video surface is missing" }
+    val heading = checkNotNull(column.getChildAt(3) as? TextView) { "middle inline-media text is missing" }
+    val audio = checkNotNull(column.getChildAt(4) as? ViewGroup) { "inline audio surface is missing" }
+    return InlineMediaViews(
+        beforeText = before.text,
+        beforeBottom = before.bottom,
+        headingText = heading.text,
+        headingTop = heading.top,
+        headingBottom = heading.bottom,
+        video = video,
+        audio = audio,
+    )
+}
+
+private fun ViewGroup.hasPlaybackTexture(): Boolean = (0 until childCount).any { getChildAt(it) is TextureView }
+
 private fun detailActions() = ArticleDetailActions(back = {}, openAuthor = {}, openLink = {})
 
 private fun starterSnapshot(): GetStarterOperation.StarterSnapshot {
@@ -324,6 +403,20 @@ private fun freshArticle(): ArticleDetail {
     )
 }
 
+private fun inlineMediaArticle() = ArticleDetail(
+    ARTICLE_ID,
+    PEREK_ID,
+    1,
+    null,
+    """<p>$BEFORE_VIDEO_MARKER</p><video controls><source src="$VIDEO_MEDIA_URL" type="video/mp4"></video>""" +
+        """<h2>$BETWEEN_MEDIA_MARKER</h2><audio controls src="$AUDIO_MEDIA_URL"></audio>""",
+    ARTICLE_TITLE,
+    0,
+    STARTER_REVISION + 1,
+    null,
+    emptyList(),
+)
+
 private const val ARTICLE_ID = 91_001
 private const val PEREK_ID = 11
 private const val STARTER_REVISION = 4
@@ -331,6 +424,15 @@ private const val ARTICLE_TITLE = "מאמר לבדיקת קריאה"
 private const val PHRASE = "שלום עולם"
 private const val FIRST_PROSE_END = "סוף הפסקה הראשונה"
 private const val PROSE_END = "סוף חלק הקריאה"
+private const val BEFORE_VIDEO_MARKER = "פתיח לפני הסרטון"
+private const val BETWEEN_MEDIA_MARKER = "כותרת בין הסרטון לשיעור"
+private const val VIDEO_MEDIA_URL = "appfixture://article-media/video"
+private const val AUDIO_MEDIA_URL = "appfixture://article-media/audio"
+private const val VIDEO_SURFACE = "ArticleVideoPlayer"
+private const val AUDIO_SURFACE = "ArticleAudioPlayer"
+private const val VIDEO_PLAY = "ArticleVideoPlay"
+private const val AUDIO_PLAY = "ArticleAudioPlay"
+private const val INLINE_MEDIA_CHILD_COUNT = 5
 // The progress fixture needs one prose block outside the viewport even on wide tablets.
 private const val PROGRESS_TEST_WIDTH_DP = 480
 private const val READING_BADGE = "זמן קריאה משוער: 2 דקות"

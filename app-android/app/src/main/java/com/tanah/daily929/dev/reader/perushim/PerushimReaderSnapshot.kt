@@ -8,7 +8,7 @@ data class PerushimReaderSnapshot(
     val notesAvailability: PerushimNotesAvailability = PerushimNotesAvailability.NOT_DETERMINED,
     /** Perushim having notes in the current chapter, in catalog priority order. */
     val perushim: List<Perush> = emptyList(),
-    /** Session checked ids, already reconciled to this chapter and cap. */
+    /** Session checked ids, cap-validated immediately and reconciled when chapter availability publishes. */
     val checkedPerushim: List<Int> = emptyList(),
     /** Compressed/lazily decoded current chapter, null whenever navigation or unavailability retires it. */
     val chapter: PerushNoteChapter? = null,

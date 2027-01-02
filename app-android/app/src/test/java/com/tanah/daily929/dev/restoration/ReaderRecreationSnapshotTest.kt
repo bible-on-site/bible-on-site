@@ -17,22 +17,10 @@ class ReaderRecreationSnapshotTest {
         )
 
         assertEquals(
-            "v5;transient,0,0,1;calendarReader,42,7,,,",
+            "v6;transient,0,0,1;calendarReader,42,7,,,",
             ShellStateSnapshot.serialize(listOf(ShellRoute.Home, reader), readerArticlesOpen = true),
         )
-        assertEquals("readerv2;1;125;7;3,1;7,2,11;רש\"י; רמב\"ן", interaction.serialize())
-    }
-
-    /** Schema v1 companion payloads remain readable and simply carry no logical text selection. */
-    @Test
-    fun `legacy reader interaction restores without selection`() {
-        val query = "רש\"י; רמב\"ן"
-        val legacy = "readerv1;1;125;7;3,1;$query"
-
-        assertEquals(
-            ReaderInteractionRestore(true, query, 125, 7, listOf(3, 1)),
-            ReaderInteractionRestore.deserialize(legacy),
-        )
+        assertEquals("readerv3;1;125;7;3,1;7,2,11;0;0;;רש\"י%3B רמב\"ן", interaction.serialize())
     }
 
     /** Schema v2 navigation payloads remain readable and restore with reader articles closed. */
@@ -73,7 +61,7 @@ class ReaderRecreationSnapshotTest {
         val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, reader))
         val restored = ShellStateSnapshot.deserialize(payload)
 
-        assertEquals("v5;transient,0,0,0;calendarReader,42,7,,517,", payload)
+        assertEquals("v6;transient,0,0,0;calendarReader,42,7,,517,", payload)
         assertEquals(reader, restored?.routes?.singleOrNull())
     }
 
@@ -101,7 +89,7 @@ class ReaderRecreationSnapshotTest {
 
         val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, reader))
 
-        assertEquals("v5;transient,0,0,0;calendarReader,42,7,,517,1", payload)
+        assertEquals("v6;transient,0,0,0;calendarReader,42,7,,517,1", payload)
         assertEquals(reader, ShellStateSnapshot.deserialize(payload)?.routes?.singleOrNull())
         assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,,517,-1"))
         assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,,517,broken"))

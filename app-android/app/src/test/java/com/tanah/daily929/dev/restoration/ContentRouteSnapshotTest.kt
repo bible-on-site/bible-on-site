@@ -20,6 +20,17 @@ class ContentRouteSnapshotTest {
         assertEquals(stack, ShellStateSnapshot.deserialize(payload)?.routes)
     }
 
+    /** A special-day tiqqun route round-trips through process death with its shared Hebrew slug. */
+    @Test
+    fun `special day tiqqun routes roundtrip through process death`() {
+        val route = ShellRoute.TiqqunOccasionReader("שבת-שקלים")
+        val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, route))
+
+        assertEquals("v6;transient,0,0,0;tiqqunOccasionReader,שבת-שקלים", payload)
+        assertEquals(listOf(route), ShellStateSnapshot.deserialize(payload)?.routes)
+        assertNull(ShellStateSnapshot.deserialize("v6;transient,0,0,0;tiqqunOccasionReader,bad slug"))
+    }
+
     /** A malformed parasha entry invalidates the entire stack, including valid article routes. */
     @Test
     fun `invalid parasha does not partially restore an article`() {
@@ -45,6 +56,23 @@ class ContentRouteSnapshotTest {
         val snapshot = ShellStateSnapshot.deserialize("v4;transient,0,0,0;parashaReader,2")
 
         assertEquals(listOf(ShellRoute.ParashaReader(unitId = 2)), snapshot?.routes)
+    }
+
+    /** Version-5 snapshots predate special-day routes but keep every existing route shape readable. */
+    @Test
+    fun `legacy version five routes restore without special day entries`() {
+        val snapshot = ShellStateSnapshot.deserialize(
+            "v5;transient,0,0,0;parashaReader,2,;parashaReader,,7;parashaReader,,",
+        )
+
+        assertEquals(
+            listOf(
+                ShellRoute.ParashaReader(unitId = 2),
+                ShellRoute.ParashaReader(perekId = 7),
+                ShellRoute.ParashaReader(),
+            ),
+            snapshot?.routes,
+        )
     }
 
     /** Impossible or out-of-range target combinations discard the whole snapshot atomically. */

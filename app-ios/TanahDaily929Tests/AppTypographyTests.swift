@@ -14,6 +14,20 @@ final class AppTypographyTests: XCTestCase {
     ]
 
     @MainActor
+    func testReaderUsesBundledPointChangesAndOrdinaryHebrew() throws {
+        XCTAssertNotNil(Bundle.main.url(forResource: "reading", withExtension: "json"))
+        func value(_ pasuk: Int, _ segment: Int, _ word: String) -> String {
+            TaamimVariants.displayValue(
+                perekID: 115, pasuk: pasuk, segmentIndex: segment, canonical: word, mode: .meshulav
+            )
+        }
+        XCTAssertEqual(value(2, 5, "וְאָמַרְתָּ֣"), "וְאָֽמַרְתָּ֣")
+        XCTAssertEqual(value(4, 2, "הַשְּׁבִיעִ֗ת"), "הַשְּׁבִיעִ֗ת")
+        XCTAssertEqual(value(10, 4, "הַחֲמִשִּׁים֙"), "הַֽחֲמִשִּׁים֙")
+        XCTAssertEqual(value(2, 5, "בְּרֵאשִׁית"), "בְּרֵאשִׁית")
+    }
+
+    @MainActor
     func testBundledFacesRegisterWithTheirExpectedFamilyName() throws {
         for (_, name) in faces {
             XCTAssertNotNil(Bundle.main.url(forResource: name, withExtension: "ttf"))

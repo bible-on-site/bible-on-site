@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.reader.data
 
+import android.content.res.AssetManager
 import com.tanah.daily929.dev.content.SqliteAccessException
 import com.tanah.daily929.dev.content.SqliteDatabase
 
@@ -19,7 +20,7 @@ object PesukimLoader {
      * reader's load lifecycle surfaces it through the retryable error panel.
      */
     @Throws(SqliteAccessException::class)
-    fun load(database: SqliteDatabase, perekId: Int): List<Pasuk> {
+    fun load(database: SqliteDatabase, perekId: Int, assets: AssetManager? = null): List<Pasuk> {
         val rows = database.query(
             "SELECT s.id AS segment_id, s.perek_id AS perek_id, s.pasuk_id AS pasuk_id, " +
                 "s.segment_type AS segment_type, " +
@@ -38,7 +39,7 @@ object PesukimLoader {
                 pairedOffset = row.long("qri_ktiv_offset")?.toInt(),
             )
         }
-        return buildPasukim(rows, perekId)
+        return buildPasukim(rows, perekId, assets?.let { NiqqudEdition.bundled(it) })
     }
 
     /** One raw segment row exactly as the join query materializes it. */
@@ -54,11 +55,16 @@ object PesukimLoader {
      * applies the shared text-join rules word by word. Pure and host-pinned
      * against golden database rows.
      */
-    internal fun buildPasukim(rows: List<SegmentRow>, perekId: Int): List<Pasuk> {
+    internal fun buildPasukim(
+        rows: List<SegmentRow>,
+        perekId: Int,
+        edition: NiqqudEdition? = null,
+    ): List<Pasuk> {
         val pasukim = mutableListOf<Pasuk>()
         var currentPasukId = -1
         val currentText = StringBuilder()
         val currentSegments = mutableListOf<PasukSegment>()
+        var tokens: List<String> = emptyList()
 
         fun flush() {
             if (currentPasukId == -1) {
@@ -78,10 +84,12 @@ object PesukimLoader {
             if (row.pasukId != currentPasukId) {
                 flush()
                 currentPasukId = row.pasukId
+                tokens = edition?.tokens(perekId, currentPasukId).orEmpty()
                 currentText.clear()
                 currentSegments.clear()
             }
-            currentSegments.add(PasukSegment(row.type, row.value, row.pairedOffset))
+            val token = tokens.getOrNull(currentSegments.size)
+            currentSegments.add(PasukSegment(row.type, row.value, row.pairedOffset, token))
             appendSegmentText(currentText, row.type, row.value)
         }
         flush()

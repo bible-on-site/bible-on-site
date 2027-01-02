@@ -50,21 +50,115 @@ extension TanahDaily929UITests {
 
     @MainActor
     func testTiqqunOpensFromTheParashaInBothCasings() {
-        let app = launchIsolatedApp()
-        openParasha("בראשית", in: app)
+        let app = launchIsolatedApp(reduceMotion: true)
+        openParasha("נח", in: app)
         app.buttons["ReadingUnitTiqqun"].firstMatch.tap()
 
+        let verticalScroll = app.scrollViews["TiqqunVerticalScroll"]
         let next = app.buttons["TiqqunNextColumn"]
+        XCTAssertTrue(verticalScroll.waitForExistence(timeout: 10))
         XCTAssertTrue(next.waitForExistence(timeout: 10))
+        app.buttons["ספר תורה"].firstMatch.tap()
+        app.buttons["עצי חיים"].firstMatch.tap()
+
+        let startRow = app.staticTexts["TiqqunRow-6-31"].firstMatch
+        XCTAssertTrue(startRow.waitForExistence(timeout: 5))
+        waitForTiqqunRowVisible(startRow)
+        let rowTop = startRow.frame.minY
+        let openingWritten = startRow.label
+        XCTAssertFalse(hasNiqqud(openingWritten))
         captureScreenshot(name: "tiqqun-rollers")
-        app.buttons["תיק"].firstMatch.tap()
-        captureScreenshot(name: "tiqqun-tik")
-        app.buttons["ניקוד וטעמים"].firstMatch.tap()
+
+        startRow.tap()
+        waitForTiqqunRowNiqqud(startRow, pointed: true)
+        waitForTiqqunRowTop(startRow, rowTop)
+        captureScreenshot(name: "tiqqun-row-peek")
+
+        verifyTiqqunPeekSurvivesCasing(startRow, rowTop: rowTop, in: app)
+
+        startRow.tap()
+        waitForTiqqunRowNiqqud(startRow, pointed: false)
+        waitForTiqqunRowTop(startRow, rowTop)
+        XCTAssertEqual(startRow.label, openingWritten)
+
         next.tap()
+        let secondRow = app.staticTexts["TiqqunRow-7-31"].firstMatch
+        XCTAssertTrue(secondRow.waitForExistence(timeout: 5))
+        waitForTiqqunRowTop(secondRow, rowTop)
+        let written = secondRow.label
+        XCTAssertFalse(hasNiqqud(written))
+
+        app.buttons["תיק"].firstMatch.tap()
+        waitForTiqqunRowTop(secondRow, rowTop)
+        captureScreenshot(name: "tiqqun-tik")
+
+        app.buttons["ניקוד וטעמים"].firstMatch.tap()
+        // Display rescaling shifts the scroll clamp; visibility is the exact contract.
+        waitForTiqqunRowVisible(secondRow)
+        XCTAssertTrue(hasNiqqud(secondRow.label))
         captureScreenshot(name: "tiqqun-pointed-second-column")
+
+        secondRow.tap()
+        waitForTiqqunRowNiqqud(secondRow, pointed: false)
+        waitForTiqqunRowVisible(secondRow)
+        XCTAssertEqual(secondRow.label, written)
+        captureScreenshot(name: "tiqqun-row-press-returned")
+
+        verifyTiqqunViewChangeClosesPeek(secondRow, rowTop: rowTop, written: written, in: app)
 
         app.buttons["TiqqunClose"].tap()
         XCTAssertTrue(app.staticTexts["ReadingUnitFirstPasuk"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    private func waitForTiqqunRowVisible(_ row: XCUIElement) {
+        let visible = NSPredicate { _, _ in row.exists && row.isHittable }
+        expectation(for: visible, evaluatedWith: row)
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
+    private func verifyTiqqunPeekSurvivesCasing(_ row: XCUIElement, rowTop: CGFloat, in app: XCUIApplication) {
+        app.buttons["תיק"].firstMatch.tap()
+        waitForTiqqunRowTop(row, rowTop)
+        XCTAssertTrue(hasNiqqud(row.label))
+        app.buttons["עצי חיים"].firstMatch.tap()
+        waitForTiqqunRowTop(row, rowTop)
+        XCTAssertTrue(hasNiqqud(row.label))
+    }
+
+    @MainActor
+    private func verifyTiqqunViewChangeClosesPeek(
+        _ row: XCUIElement, rowTop: CGFloat, written: String, in app: XCUIApplication
+    ) {
+        row.tap()
+        waitForTiqqunRowNiqqud(row, pointed: true)
+        app.buttons["ניקוד וטעמים"].firstMatch.tap()
+        waitForTiqqunRowVisible(row)
+        app.buttons["ספר תורה"].firstMatch.tap()
+        waitForTiqqunRowNiqqud(row, pointed: false)
+        waitForTiqqunRowVisible(row)
+        XCTAssertEqual(row.label, written)
+    }
+
+    @MainActor
+    private func waitForTiqqunRowTop(_ row: XCUIElement, _ top: CGFloat) {
+        // Scroll clamping and display rescaling rule out exact positions for late
+        // rows; continuity only has to hold within one row height of the capture.
+        let aligned = NSPredicate { _, _ in
+            row.exists && row.isHittable && abs(row.frame.minY - top) <= max(row.frame.height, 1.5)
+        }
+        expectation(for: aligned, evaluatedWith: row)
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
+    private func waitForTiqqunRowNiqqud(_ row: XCUIElement, pointed: Bool) {
+        let matches = NSPredicate { _, _ in
+            row.exists && hasNiqqud(row.label) == pointed
+        }
+        expectation(for: matches, evaluatedWith: row)
+        waitForExpectations(timeout: 5)
     }
 
     @MainActor
@@ -142,16 +236,23 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
-    private func tapRTLSwitch(_ toggle: XCUIElement) {
+    func tapRTLSwitch(_ toggle: XCUIElement) {
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: 40, dy: 0))
             .tap()
     }
 
     @MainActor
-    private func waitForSwitchValue(_ expected: String, on toggle: XCUIElement) -> Bool {
+    func waitForSwitchValue(_ expected: String, on toggle: XCUIElement) -> Bool {
         let predicate = NSPredicate(format: "value == %@", expected)
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: toggle)
+        return XCTWaiter().wait(for: [expectation], timeout: 5) == .completed
+    }
+
+    @MainActor
+    private func waitForPickerValue(_ expected: String, on picker: XCUIElement) -> Bool {
+        let predicate = NSPredicate(format: "value == %@", expected)
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: picker)
         return XCTWaiter().wait(for: [expectation], timeout: 5) == .completed
     }
 
@@ -207,9 +308,66 @@ extension TanahDaily929UITests {
         let heading = app.staticTexts["הפטרה - \(custom)"]
         let scripture = app.scrollViews["ReadingUnitPrimaryPane"]
         XCTAssertTrue(scripture.waitForExistence(timeout: 8))
-        for _ in 0..<18 where !heading.exists || !heading.isHittable { scripture.swipeUp(velocity: .fast) }
-        XCTAssertTrue(heading.isHittable)
+        for _ in 0..<18 where !heading.exists || !heading.isHittable { scrollScripture(scripture, toward: heading) }
+        XCTAssertTrue(
+            heading.isHittable,
+            "Expected the Haftarah heading inside \(scripture.frame); actual frame \(heading.frame)"
+        )
         XCTAssertFalse(app.staticTexts["הפטרה - \(otherCustom)"].exists)
+    }
+
+    @MainActor
+    private func scrollScripture(_ scripture: XCUIElement, toward target: XCUIElement) {
+        guard target.exists else {
+            scripture.swipeUp(velocity: .fast)
+            return
+        }
+
+        // Fast swipes can jump past a lazy row. Once XCTest materializes the row,
+        // use its frame to move back toward the viewport center in either direction.
+        let viewport = scripture.frame
+        let targetFrame = target.frame
+        let centerOffset = targetFrame.midY - viewport.midY
+        let dragDistance = min(
+            max(abs(centerOffset) + targetFrame.height / 2, viewport.height * 0.08),
+            viewport.height * 0.36
+        )
+        let start = scripture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: 0, dy: centerOffset >= 0 ? -dragDistance : dragDistance))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
+
+    @MainActor
+    func verifyPreferencesUpdateMasoraTile(app: XCUIApplication) {
+        let preferences = app.buttons["HomePreferences"]
+        let masora = app.buttons["HomeMasora"]
+        let back = app.buttons["TopBarBackButton"]
+        let toggle = app.switches["MasoraMenuEnabled"]
+        // XCTest reports the whole RTL Form row; the switch is inset from its left edge.
+        let switchControl = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 40, dy: 0))
+
+        tapWhenNavigationIdle(preferences, in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+        XCTAssertEqual(toggle.value as? String, "0")
+        switchControl.tap()
+        XCTAssertTrue(waitForSwitchValue("1", on: toggle))
+        captureScreenshot(name: "after-preferences-masora-enabled")
+        verifyScripturePreferences(app: app)
+        tapWhenNavigationIdle(back, in: app)
+        XCTAssertTrue(masora.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+
+        tapWhenNavigationIdle(preferences, in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+        switchControl.tap()
+        XCTAssertTrue(waitForSwitchValue("0", on: toggle))
+        tapWhenNavigationIdle(back, in: app)
+        XCTAssertTrue(preferences.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
+        XCTAssertFalse(masora.exists)
     }
 
     @MainActor
@@ -226,13 +384,17 @@ extension TanahDaily929UITests {
         picker.tap()
         XCTAssertTrue(app.buttons["תחתון"].waitForExistence(timeout: 5))
         app.buttons["תחתון"].tap()
-        XCTAssertEqual(picker.value as? String, "תחתון")
+        XCTAssertTrue(waitForPickerValue("תחתון", on: picker))
         switchControl.tap()
-        XCTAssertEqual(masking.value as? String, "0")
+        XCTAssertTrue(waitForSwitchValue("0", on: masking))
         captureScreenshot(name: "after-scripture-preferences-tachton-unmasked")
         picker.tap()
         XCTAssertTrue(app.buttons["עליון"].waitForExistence(timeout: 5))
         app.buttons["עליון"].tap()
-        XCTAssertEqual(picker.value as? String, "עליון")
+        XCTAssertTrue(waitForPickerValue("עליון", on: picker))
     }
+}
+
+private func hasNiqqud(_ text: String) -> Bool {
+    text.unicodeScalars.contains { scalar in (UInt32(0x0591)...UInt32(0x05C7)).contains(scalar.value) }
 }

@@ -26,30 +26,40 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.tanah.daily929.dev.reader.ui.TextMeasurementPrefetch
 
 @Composable
 internal fun MoadimPage(
     capsuleVisible: Boolean,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    density: MoadimListDensity = MoadimListDensity(),
     content: LazyListScope.() -> Unit,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Box(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = if (capsuleVisible) 56.dp else 20.dp)
-                .semantics { testTagsAsResourceId = true },
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            LazyColumn(
-                modifier.widthIn(max = 720.dp).fillMaxSize().padding(horizontal = 20.dp),
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                content = content,
-            )
+        TextMeasurementPrefetch {
+            Box(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = if (capsuleVisible) 80.dp else 20.dp)
+                    .semantics { testTagsAsResourceId = true },
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                LazyColumn(
+                    modifier.widthIn(max = 720.dp).fillMaxSize().padding(horizontal = density.horizontalPaddingDp.dp),
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(density.itemSpacingDp.dp),
+                    content = content,
+                )
+            }
         }
     }
 }
+
+/** The list lane metrics of one moadim page: horizontal margins and row spacing. */
+internal data class MoadimListDensity(
+    val horizontalPaddingDp: Int = 20,
+    val itemSpacingDp: Int = 12,
+)
 
 @Composable
 internal fun Heading(title: String, modifier: Modifier = Modifier) {

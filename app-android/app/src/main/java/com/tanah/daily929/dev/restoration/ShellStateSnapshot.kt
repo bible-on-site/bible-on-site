@@ -80,7 +80,7 @@ private object TransientVisibilityCodec {
  */
 object ShellStateSnapshot {
     /** Current snapshot schema version — bump when the shape changes; unsupported versions discard. */
-    const val SCHEMA_VERSION = 5
+    const val SCHEMA_VERSION = 6
 
     /** Deepest restorable stack — the reference never grows unbounded either. */
     const val MAX_DEPTH = 16
@@ -88,6 +88,7 @@ object ShellStateSnapshot {
     private const val LEGACY_SCHEMA_VERSION = 2
     private const val ARTICLE_STATE_SCHEMA_VERSION = 3
     private const val INTRA_PASUK_SCHEMA_VERSION = 4
+    private const val PARASHA_TARGET_SCHEMA_VERSION = 5
     private const val ENTRY_SEPARATOR = ";"
     private const val VERSION_PREFIX = "v$SCHEMA_VERSION$ENTRY_SEPARATOR"
 
@@ -102,42 +103,7 @@ object ShellStateSnapshot {
         exitPromptVisible: Boolean = false,
         readerArticlesOpen: Boolean = false,
     ): String {
-        val entries = stack.filter { it !is ShellRoute.Home }.map { route ->
-            when (route) {
-                is ShellRoute.Home -> error("home is filtered above")
-                is ShellRoute.HomeSearch -> route.routeName
-                is ShellRoute.Scaffold -> route.routeName
-                is ShellRoute.TanahpediaCategory -> listOf(route.routeName, route.entityType, route.sub.orEmpty())
-                    .joinToString(FIELD_SEPARATOR)
-                is ShellRoute.TanahpediaEntry -> listOf(
-                    route.routeName, URLEncoder.encode(route.uniqueName, TEXT_ENCODING),
-                ).joinToString(FIELD_SEPARATOR)
-                is ShellRoute.ParashaReader -> listOf(route.routeName, route.unitId, route.perekId)
-                    .joinToString(FIELD_SEPARATOR) { it?.toString().orEmpty() }
-                is ShellRoute.ArticleList -> listOf(route.routeName, route.perekId, route.authorId)
-                    .joinToString(FIELD_SEPARATOR) { it?.toString().orEmpty() }
-                is ShellRoute.ArticleDetail -> listOf(
-                    route.routeName,
-                    route.perekId.toString(),
-                    route.articleId.toString(),
-                    URLEncoder.encode(route.searchExcerpt.orEmpty(), TEXT_ENCODING),
-                    URLEncoder.encode(route.searchPhrase.orEmpty(), TEXT_ENCODING),
-                ).joinToString(FIELD_SEPARATOR)
-                is ShellRoute.MoedDetail -> listOf(route.routeName, route.slug).joinToString(FIELD_SEPARATOR)
-                is ShellRoute.PerekReader -> buildList {
-                    add(route.routeName)
-                    add(route.perekId?.toString().orEmpty())
-                    add(route.pasukNumber?.toString().orEmpty())
-                    add(route.articleId?.toString().orEmpty())
-                    add(route.pasukAnchorFractionMilli?.toString().orEmpty())
-                    add(route.pasukAnchorCopyIndex?.toString().orEmpty())
-                    if (route.segmentStart != null || route.segmentEnd != null) {
-                        add(route.segmentStart?.toString().orEmpty())
-                        add(route.segmentEnd?.toString().orEmpty())
-                    }
-                }.joinToString(FIELD_SEPARATOR)
-            }
-        }
+        val entries = stack.filter { it !is ShellRoute.Home }.map(::serializeRouteEntry)
         val transientEntry = TransientVisibilityCodec.serialize(
             indexPickerVisible,
             exitPromptVisible,
@@ -148,14 +114,53 @@ object ShellStateSnapshot {
             if (routePayload.isEmpty()) "" else ENTRY_SEPARATOR + routePayload
     }
 
+    private fun serializeRouteEntry(route: ShellRoute): String = when (route) {
+        is ShellRoute.Home -> error("home is filtered above")
+        is ShellRoute.HomeSearch -> route.routeName
+        is ShellRoute.Scaffold -> route.routeName
+        is ShellRoute.TanahpediaCategory -> listOf(route.routeName, route.entityType, route.sub.orEmpty())
+            .joinToString(FIELD_SEPARATOR)
+        is ShellRoute.TanahpediaEntry -> listOf(
+            route.routeName, URLEncoder.encode(route.uniqueName, TEXT_ENCODING),
+        ).joinToString(FIELD_SEPARATOR)
+        is ShellRoute.ParashaReader -> listOf(route.routeName, route.unitId, route.perekId)
+            .joinToString(FIELD_SEPARATOR) { it?.toString().orEmpty() }
+        is ShellRoute.TiqqunOccasionReader -> listOf(route.routeName, route.slug).joinToString(FIELD_SEPARATOR)
+        is ShellRoute.ArticleList -> listOf(route.routeName, route.perekId, route.authorId)
+            .joinToString(FIELD_SEPARATOR) { it?.toString().orEmpty() }
+        is ShellRoute.ArticleDetail -> listOf(
+            route.routeName,
+            route.perekId.toString(),
+            route.articleId.toString(),
+            URLEncoder.encode(route.searchExcerpt.orEmpty(), TEXT_ENCODING),
+            URLEncoder.encode(route.searchPhrase.orEmpty(), TEXT_ENCODING),
+        ).joinToString(FIELD_SEPARATOR)
+        is ShellRoute.MoedDetail -> listOf(route.routeName, route.slug).joinToString(FIELD_SEPARATOR)
+        is ShellRoute.PerekReader -> serializePerekReader(route)
+    }
+
+    private fun serializePerekReader(route: ShellRoute.PerekReader): String = buildList {
+        add(route.routeName)
+        add(route.perekId?.toString().orEmpty())
+        add(route.pasukNumber?.toString().orEmpty())
+        add(route.articleId?.toString().orEmpty())
+        add(route.pasukAnchorFractionMilli?.toString().orEmpty())
+        add(route.pasukAnchorCopyIndex?.toString().orEmpty())
+        if (route.segmentStart != null || route.segmentEnd != null) {
+            add(route.segmentStart?.toString().orEmpty())
+            add(route.segmentEnd?.toString().orEmpty())
+        }
+    }.joinToString(FIELD_SEPARATOR)
+
     /**
      * Validates and restores a snapshot. Returns null — discarding routes and
      * transient surfaces atomically — for an unsupported version, malformed flags,
      * mutually impossible visibility, article state without its owning reader,
      * over-deep stacks, unknown routes, or out-of-range/inconsistent reader
-     * parameters. Schemas v2 through v4 remain accepted: v2 restores with reader
-     * articles closed, v2/v3 restore without intra-pasuk progression, and v4
-     * uses the explicit-unit-only parasha route shape.
+     * parameters. Schemas v2 through v5 remain accepted: v2 restores with reader
+     * articles closed, v2/v3 restore without intra-pasuk progression, v4
+     * uses the explicit-unit-only parasha route shape, and v5 predates special-day
+     * tiqqun routes but otherwise uses the current route shapes.
      */
     fun deserialize(payload: String?): ShellNavigationSnapshot? {
         val separator = payload?.indexOf(ENTRY_SEPARATOR)?.takeIf { it >= 0 } ?: return null
@@ -164,6 +169,7 @@ object ShellStateSnapshot {
             "v$LEGACY_SCHEMA_VERSION" -> LEGACY_SCHEMA_VERSION
             "v$ARTICLE_STATE_SCHEMA_VERSION" -> ARTICLE_STATE_SCHEMA_VERSION
             "v$INTRA_PASUK_SCHEMA_VERSION" -> INTRA_PASUK_SCHEMA_VERSION
+            "v$PARASHA_TARGET_SCHEMA_VERSION" -> PARASHA_TARGET_SCHEMA_VERSION
             "v$SCHEMA_VERSION" -> SCHEMA_VERSION
             else -> null
         }
@@ -208,6 +214,9 @@ object ShellStateSnapshot {
             entry.substringBefore(FIELD_SEPARATOR) == ShellRoute.MoedDetail.ROUTE_NAME ->
                 entry.substringAfter(FIELD_SEPARATOR, "").takeIf { ShellRoute.MoedDetail.isValidSlug(it) }
                     ?.let { ShellRoute.MoedDetail(it) }
+            entry.substringBefore(FIELD_SEPARATOR) == ShellRoute.TiqqunOccasionReader.ROUTE_NAME ->
+                entry.substringAfter(FIELD_SEPARATOR, "").takeIf { ShellRoute.TiqqunOccasionReader.isValidSlug(it) }
+                    ?.let { ShellRoute.TiqqunOccasionReader(it) }
             else -> parsePediaEntry(entry) ?: parseArticleEntry(entry)
                 ?: ReaderEntrySnapshotCodec.parse(
                     entry,

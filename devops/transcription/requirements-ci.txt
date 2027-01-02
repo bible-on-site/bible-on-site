@@ -1,7 +1,7 @@
 coverage==7.18.1
-boto3==1.45.8
+boto3==1.45.11
 av==19.1.0
-numpy==2.5.5
+numpy==2.6.0
 rapidfuzz==4.0.1
 jiwer==4.0.0
 urllib3==2.8.1

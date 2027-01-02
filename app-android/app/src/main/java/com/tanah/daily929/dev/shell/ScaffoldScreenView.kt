@@ -347,4 +347,4 @@ private val DESTINATION_TITLES = mapOf(
 private const val READER_SCAFFOLD_TITLE = "שלד קורא הפרק"
 private const val COMPANION_TITLE = "פירושים"
 private const val COMPANION_EMPTY_COPY = "בחרו פירושים כדי ללמוד אותם לצד הפרק."
-private const val CAPSULE_CLEARANCE = 64
+private const val CAPSULE_CLEARANCE = 80

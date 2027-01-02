@@ -2,12 +2,14 @@
 
 from collections import defaultdict
 from collections.abc import Callable, Iterator
+from copy import copy
 from dataclasses import dataclass
 import hashlib
 import math
 from pathlib import Path
 import re
 
+from . import topics
 from .contextual import _raw_start, apply_edits
 from .proofread import Correction, Scorer, _NEGATIONS
 from .retrieval import Index, windows
@@ -90,6 +92,14 @@ def _displaced(heard: str, phrase: str, start: int, stop: int) -> bool:
             or (stop < len(heard) and words[-1] != printed[-1] and heard[stop:].split()[0] == printed[-1]))
 
 
+def _unanchored(heard: str, phrase: str, left: int, right: int) -> bool:
+    """Keep short embedded quotations from rewriting adjacent spoken explanations."""
+    if left == 0 and right == len(heard):
+        return False
+    spoken, printed = heard[left:right].split(), phrase.split()
+    return min(len(spoken), len(printed)) < 9 and (spoken[0] != printed[0] or spoken[-1] != printed[-1])
+
+
 class Library:
     """Index local reference passages once per batch, never the user's speech."""
 
@@ -105,6 +115,9 @@ class Library:
         self.digest = hashlib.sha256(data).hexdigest()
         self.provenance = {"quotation_search": "tantivy", "mishnah_sha256": self.digest}
         self.collections = []
+        folder = mishnah.parent / "topics"
+        self.topic_paths = {p.stem: p for p in folder.glob("*.tsv") if p.stem in topics.COLLECTIONS and p.is_file()}
+        self._indexes: dict[str, tuple[Index, str]] = {}
         if book:
             self.collections.append(Index(_documents(_readings(book, b""))))
         self.collections.append(Index(_documents(_readings(None, data))))
@@ -112,15 +125,52 @@ class Library:
         for path in (mishnah.with_name("tanakh.tsv"), mishnah.with_name("bavli.tsv"), *additional):
             if path.is_file():
                 name = path.stem if path.parent == mishnah.parent else f"extra:{path.stem}"
-                data = path.read_bytes()
-                self.provenance[f"{name}_sha256"] = hashlib.sha256(data).hexdigest()
-                self.collections.append(Index(_documents(_segments(data, name))))
+                self._include(path, name)
+
+    def _include(self, path: Path, name: str) -> None:
+        if name not in self._indexes:
+            data = path.read_bytes()
+            self._indexes[name] = Index(_documents(_segments(data, name))), hashlib.sha256(data).hexdigest()
+        index, digest = self._indexes[name]
+        self.collections.append(index)
+        self.provenance[f"{name}_sha256"] = digest
+
+    def for_lesson(self, labels: tuple[str, ...]) -> "Library":
+        """Share the batch cache, but keep active indexes and evidence per recording."""
+        requested = dict.fromkeys(name for label in labels for name in topics.SOURCES[label])
+        selected = copy(self)
+        selected.collections = self.collections.copy()
+        selected.provenance = {
+            **self.provenance, "lesson_topics": list(labels), "topic_prompt_sha256": topics.PROMPT_DIGEST,
+            "topic_sources": [name for name in requested if name in self.topic_paths],
+            "missing_topic_sources": [name for name in requested if name not in self.topic_paths],
+        }
+        for name in selected.provenance["topic_sources"]:
+            selected._include(self.topic_paths[name], f"topic:{name}")
+        return selected
 
     def candidates(self, heard: str) -> Iterator[tuple[str, str, int]]:
         """Retrieve independently so a large archive cannot hide the study book."""
+        words = heard.split()
         for collection in self.collections:
             for phrase, label in collection.search(heard):
                 yield phrase, label, int(not label.startswith("study:"))
+                if label.startswith("topic:") and len(words) >= 9:
+                    for excerpt in self._excerpts(heard, words, phrase):
+                        yield excerpt, label, 1
+
+    def _excerpts(self, heard: str, words: list[str], phrase: str) -> Iterator[str]:
+        """A short reading within a long note needs two intact words at each end."""
+        printed = phrase.split()
+        size = len(words)
+        if size >= len(printed):
+            return
+        for start in range(len(printed) - size + 1):
+            stop = start + size
+            if printed[start:start + 2] == words[:2] and printed[stop - 2:stop] == words[-2:]:
+                excerpt = " ".join(printed[start:stop])
+                if self.fuzz.ratio(heard, excerpt) >= 90:
+                    yield excerpt
 
     def match(self, heard: str) -> Match | None:
         """Require a complete reference aligned to whole words in the recording."""
@@ -140,7 +190,8 @@ class Library:
                 left = heard.rfind(" ", 0, aligned.dest_start) + 1
                 right = (heard + " ").index(" ", aligned.dest_end)
             similarity = self.fuzz.ratio(phrase, heard[left:right])
-            if similarity < 80 or _displaced(heard, phrase, left, right):
+            if (similarity < 80 or _displaced(heard, phrase, left, right)
+                    or (rows[i][2] and _unanchored(heard, phrase, left, right))):
                 continue
             if heard[left:right] == phrase:
                 return None

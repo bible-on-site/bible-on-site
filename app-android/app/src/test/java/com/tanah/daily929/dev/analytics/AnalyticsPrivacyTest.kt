@@ -14,6 +14,7 @@ class AnalyticsPrivacyTest {
         val screens = listOf(
             AnalyticsScreens.forPerek(PEREK_ID, PEREK_SOURCE),
             AnalyticsScreens.forParasha(PARASHA_ID, PARASHA_SOURCE, PARASHA_SLUG),
+            AnalyticsScreens.forTiqqunOccasion(TIQQUN_SLUG, TIQQUN_NAME),
             AnalyticsScreens.forMasora(MASORA_UNIT_ID, MASORA_UNIT_NAME),
             AnalyticsScreens.forMoed(MOED_ID, MOED_NAME, MOED_SLUG),
             AnalyticsScreens.forArticle(ARTICLE_ID, ARTICLE_TITLE, 1, PEREK_1_SOURCE),
@@ -44,6 +45,8 @@ class AnalyticsPrivacyTest {
             PEREK_SOURCE_KEY,
             PARASHA_ID_KEY,
             PARASHA_NAME_KEY,
+            OCCASION_SLUG_KEY,
+            OCCASION_NAME_KEY,
             MASORA_UNIT_ID_KEY,
             MASORA_UNIT_NAME_KEY,
             MOED_ID_KEY,
@@ -60,6 +63,8 @@ class AnalyticsPrivacyTest {
         const val PARASHA_ID = 3
         const val PARASHA_SOURCE = "פרשת וירא"
         const val PARASHA_SLUG = "וירא"
+        const val TIQQUN_SLUG = "שבת-שקלים"
+        const val TIQQUN_NAME = "שבת שקלים"
         const val MASORA_UNIT_ID = 12
         const val MASORA_UNIT_NAME = "בראשית פרשה ח"
         const val MOED_ID = 9
@@ -79,6 +84,8 @@ class AnalyticsPrivacyTest {
         const val PEREK_SOURCE_KEY = "perek_source"
         const val PARASHA_ID_KEY = "parasha_id"
         const val PARASHA_NAME_KEY = "parasha_name"
+        const val OCCASION_SLUG_KEY = "occasion_slug"
+        const val OCCASION_NAME_KEY = "occasion_name"
         const val MASORA_UNIT_ID_KEY = "masora_unit_id"
         const val MASORA_UNIT_NAME_KEY = "masora_unit_name"
         const val MOED_ID_KEY = "moed_id"

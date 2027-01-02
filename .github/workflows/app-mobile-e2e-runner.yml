@@ -97,6 +97,25 @@ jobs:
       # that obfuscated builds still launch (#2708, #2373).
       MAUI_WORKLOAD_SET_ANDROID: "11.0.100.1"
     steps:
+      # Spotlight on an ephemeral CI runner is pure waste: nothing here is
+      # ever searched, yet mds/mds_stores measured ~220-250 core-seconds of a
+      # zero-idle 3-core host per iOS suite. Disabling indexing alone leaves
+      # the image-shipped store available for maintenance, and / is only the
+      # system half of the firmlink pair. Erase both stores before disabling
+      # indexing; erase must run while indexing is still on because mdutil
+      # refuses -E on a disabled volume.
+      - name: Erase Spotlight stores and disable indexing
+        if: runner.os == 'macOS'
+        run: |
+          sudo -n mdutil -E /
+          sudo -n mdutil -i off /
+          if [ -d /System/Volumes/Data ]; then
+            sudo -n mdutil -E /System/Volumes/Data
+            sudo -n mdutil -i off /System/Volumes/Data
+            mdutil -s /System/Volumes/Data
+          fi
+          mdutil -s /
+
       - name: Checkout
         uses: actions/checkout@v7
 

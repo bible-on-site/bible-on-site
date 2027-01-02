@@ -7,9 +7,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * יהוה masking parity — ported case-for-case from the reference
- * `DivineNameMaskingTests`. The pointed canonical form input shared by
- * several cases.
+ * יהוה masking parity with the website's divine-name transform. The pointed
+ * canonical form input is shared by several cases.
  */
 class MaskingYhwhTest {
 
@@ -25,12 +24,12 @@ class MaskingYhwhTest {
     @Test
     fun `masks yhwh as heh`() {
         val cases = listOf(
-            POINTED_YHWH to "ה'",
+            POINTED_YHWH to "ה֑'",
             "יהוה" to "ה'",
-            "בַּֽיהוָ֔ה" to "בה'",
-            "וַֽיהוָ֖ה" to "וה'",
-            "לַ֭יהוָה" to "לה'",
-            "וּבַֽיהוָ֔ה" to "ובה'",
+            "בַּֽיהוָ֔ה" to "בַּֽה֔'",
+            "וַֽיהוָ֖ה" to "וַֽה֖'",
+            "לַ֭יהוָה" to "לַ֭ה'",
+            "וּבַֽיהוָ֔ה" to "וּבַֽה֔'",
         )
         for ((value, expected) in cases) {
             assertMasked(expected, value, enabled())
@@ -40,14 +39,14 @@ class MaskingYhwhTest {
     /** יהוה masks as ד' when chosen. */
     @Test
     fun `masks yhwh as dalet when chosen`() {
-        assertMasked("ד'", POINTED_YHWH, enabled(yhwh = NameReplacement(DivineNameMaskOption.DALET)))
+        assertMasked("ד֑'", POINTED_YHWH, enabled(yhwh = NameReplacement(DivineNameMaskOption.DALET)))
     }
 
     /** יהוה custom replacement keeps the clitic prefix. */
     @Test
     fun `masks yhwh with the custom text when chosen`() {
         assertMasked(
-            "והשם", "וַֽיהוָ֖ה",
+            "וַֽהשם֖", "וַֽיהוָ֖ה",
             enabled(yhwh = NameReplacement(DivineNameMaskOption.CUSTOM, "השם")),
         )
     }
@@ -65,7 +64,7 @@ class MaskingYhwhTest {
     @Test
     fun `reappends trailing paseq and maqaf`() {
         val options = enabled()
-        assertMasked("ה' ׀", "יְהוָ֣ה ׀", options)
+        assertMasked("ה֣' ׀", "יְהוָ֣ה ׀", options)
         assertMasked("ה'־", "יְהוָה־", options)
     }
 
@@ -77,21 +76,31 @@ class MaskingYhwhTest {
         }
     }
 
-    /** Masked output never carries orphaned combining marks. */
+    /** Kept letters carry their own combining marks; whole-stem replacements carry only taamim. */
     @Test
-    fun `never leaves orphaned combining marks`() {
+    fun `keeps combining marks attached to their letters`() {
         val options = enabled()
-        for (value in listOf("יְהוָ֣ה ׀", "מֵהָאֱלֹהִים֙", "וְהָאֵ֤ל", "לְשַׁדַּ֥י")) {
-            val masked = DivineNameMasking.maskValue(value, options)
-            val decomposed = java.text.Normalizer.normalize(masked, java.text.Normalizer.Form.NFD)
-            org.junit.Assert.assertFalse(
-                "masked form of '$value' carries marks: $masked",
-                decomposed.any {
-                    val type = Character.getType(it).toByte()
-                    type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
-                },
-            )
+        val cases = listOf(
+            "יְהוָ֣ה ׀" to "ה֣' ׀",
+            "מֵהָאֱלֹהִים֙" to "מֵהָאֱ-לֹהִים֙",
+            "וְהָאֵ֤ל" to "וְהָאֵ֤-ל",
+            "לְשַׁדַּ֥י" to "לְשַׁדַּ֥-י",
+        )
+        for ((value, expected) in cases) {
+            assertMasked(expected, value, options)
         }
+    }
+
+    /** Distinct taamim move once each onto replacements, while replacements without Hebrew letters stay as they are. */
+    @Test
+    fun `applies taam-only chanting to whole-stem replacements`() {
+        val options = enabled()
+        assertMasked("ה֨֙'", "יְהוָ֨ה֙", options)
+        assertMasked("ה֙'", "יְהוָ֙ה֙", options)
+        assertMasked(
+            "***", POINTED_YHWH,
+            enabled(yhwh = NameReplacement(DivineNameMaskOption.CUSTOM, "***")),
+        )
     }
 
     /** MaskText splits on spaces and maqaf, masking divine-name words inside compounds. */
@@ -99,8 +108,12 @@ class MaskingYhwhTest {
     fun `mask text handles multi-word strings and maqaf compounds`() {
         val options = enabled()
         assertEquals(
-            MaskingTestSupport.nfc("ה' בָּרָ֣א א-להים"),
+            MaskingTestSupport.nfc("ה֑' בָּרָ֣א אֱ-לֹהִ֑ים"),
             MaskingTestSupport.nfc(DivineNameMasking.maskText("$POINTED_YHWH בָּרָ֣א $POINTED_ELOHIM", options)),
+        )
+        assertEquals(
+            MaskingTestSupport.nfc("ה'־אֱ-לֹהֵינוּ֙"),
+            MaskingTestSupport.nfc(DivineNameMasking.maskText("יְהוָה־אֱלֹהֵינוּ֙", options)),
         )
         assertEquals(
             MaskingTestSupport.nfc("בְּרֵאשִׁ֖ית־בָּרָ֣א"),

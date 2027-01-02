@@ -6,6 +6,7 @@ import com.tanah.daily929.dev.articles.ui.ArticleSearchMatch
 import com.tanah.daily929.dev.articles.ui.articleReadingProgress
 import com.tanah.daily929.dev.articles.ui.articleReadingTimeLabel
 import com.tanah.daily929.dev.articles.ui.articleSearchMatch
+import com.tanah.daily929.dev.articles.ui.articleSegmentSearchMatch
 import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.network.ReaderReadingMetric
 import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
@@ -18,9 +19,9 @@ class ArticleReadingPresentationTest {
     /** A pointed display phrase retains its original glyphs at the excerpt's occurrence. */
     @Test
     fun `the excerpt targets a later occurrence and projects its highlighted raw range`() {
-        val rendered = "שלום עולם\nפסקה נבחרת שָׁלוֹם עוֹלָם!"
+        val rendered = "$GREETING_QUERY\nפסקה נבחרת שָׁלוֹם עוֹלָם!"
         val phrase = "שָׁלוֹם עוֹלָם"
-        val match = requireNotNull(articleSearchMatch(rendered, "פסקה נבחרת שלום עולם", "שלום עולם"))
+        val match = requireNotNull(articleSearchMatch(rendered, SELECTED_EXCERPT, GREETING_QUERY))
         assertEquals(rendered.indexOf(phrase), match.start)
         assertEquals(phrase, rendered.substring(match.start, match.endExclusive))
     }
@@ -28,11 +29,24 @@ class ArticleReadingPresentationTest {
     /** Semantic and stale excerpts exercise the anchor-only and fallback branches. */
     @Test
     fun `an excerpt without query words scrolls without highlighting and a stale excerpt falls back`() {
-        val rendered = "שלום עולם\nפסקה נבחרת"
+        val rendered = "$GREETING_QUERY\nפסקה נבחרת"
         assertEquals(ArticleSearchMatch(10, 10), articleSearchMatch(rendered, "פסקה נבחרת", "בראשית"))
-        assertEquals(ArticleSearchMatch(0, 9), articleSearchMatch(rendered, "קטע שהוסר", "שלום עולם"))
+        assertEquals(ArticleSearchMatch(0, 9), articleSearchMatch(rendered, "קטע שהוסר", GREETING_QUERY))
         assertNull(articleSearchMatch(rendered, "קטע שהוסר", "בראשית"))
         assertNull(articleSearchMatch("", null, null))
+    }
+
+    /** A media-split article still projects the excerpt hit onto its owning text segment. */
+    @Test
+    fun `segmented search targets the owning text segment and projects its raw range`() {
+        val first = GREETING_QUERY
+        val second = "פסקה נבחרת שָׁלוֹם עוֹלָם!"
+        val phrase = "שָׁלוֹם עוֹלָם"
+        val match = requireNotNull(
+            articleSegmentSearchMatch(listOf(first, second), SELECTED_EXCERPT, GREETING_QUERY),
+        )
+        assertEquals(1, match.segment)
+        assertEquals(phrase, second.substring(match.start, match.endExclusive))
     }
 
     /** Detail body positions restore by article instead of leaking one article's offset into another. */
@@ -74,3 +88,6 @@ class ArticleReadingPresentationTest {
         assertEquals(0f, articleReadingProgress(emptyList(), 100, emptyList(), 0, 200), 0f)
     }
 }
+
+private const val GREETING_QUERY = "שלום עולם"
+private const val SELECTED_EXCERPT = "פסקה נבחרת שלום עולם"

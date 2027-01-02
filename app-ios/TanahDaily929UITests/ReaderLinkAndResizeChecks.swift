@@ -64,7 +64,7 @@ extension TanahDaily929UITests {
         articleApp.buttons["TopBarBackButton"].tap()
         let restoredFirstPasuk = articleApp.staticTexts["ReaderFirstPasuk"]
         XCTAssertTrue(restoredFirstPasuk.waitForExistence(timeout: 8))
-        XCTAssertTrue(restoredFirstPasuk.isHittable)
+        assertHittable(restoredFirstPasuk, "the restored first pasuk")
     }
 
     @MainActor
@@ -75,11 +75,30 @@ extension TanahDaily929UITests {
         assertPasukAtReadingEdge(12, reader: reader)
         app.buttons["ReaderRecitationPlayPause"].tap()
         XCTAssertTrue(reader.staticTexts["ReaderFirstPasuk"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(reader.staticTexts["ReaderFirstPasuk"].firstMatch.isHittable)
+        assertHittable(reader.staticTexts["ReaderFirstPasuk"].firstMatch, "the first pasuk before recitation")
 
         app.open(url)
         assertPasukAtReadingEdge(12, reader: reader)
         XCTAssertFalse(reader.staticTexts["ReaderFirstPasuk"].firstMatch.isHittable)
+    }
+
+    @MainActor
+    func testRepeatedExternalPasukLinkReplaysAfterScrollingAway() throws {
+        let url = try XCTUnwrap(URL(string: "tanah929://929/1?pasuk=19"))
+        let app = launchIsolatedApp(initialURL: url)
+        let reader = app.descendants(matching: .any).matching(identifier: "ReaderPrimaryPane").firstMatch
+        assertPasukAtReadingEdge(19, reader: reader)
+
+        let firstPasuk = reader.staticTexts["ReaderFirstPasuk"].firstMatch
+        for _ in 0..<8 where !firstPasuk.isHittable {
+            app.swipeDown(velocity: .fast)
+        }
+        let scrolledToTop = NSPredicate { _, _ in firstPasuk.isHittable }
+        expectation(for: scrolledToTop, evaluatedWith: firstPasuk)
+        waitForExpectations(timeout: 5)
+
+        app.open(url)
+        assertPasukAtReadingEdge(19, reader: reader)
     }
 
     @MainActor
@@ -107,7 +126,7 @@ extension TanahDaily929UITests {
         let reader = app.descendants(matching: .any).matching(identifier: "ReaderPrimaryPane").firstMatch
         let firstPasuk = reader.staticTexts["ReaderFirstPasuk"]
         XCTAssertTrue(firstPasuk.waitForExistence(timeout: 15))
-        XCTAssertTrue(firstPasuk.isHittable)
+        assertHittable(firstPasuk, "the first pasuk before live resize")
         let start = reader.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
         let end = reader.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24))
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
@@ -198,7 +217,7 @@ extension TanahDaily929UITests {
         app.buttons["HomeIndex"].tap()
         let sefer = app.descendants(matching: .any).matching(identifier: "AccessiblePickerSefer").firstMatch
         XCTAssertTrue(sefer.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(sefer.isHittable)
+        assertHittable(sefer, "the accessibility-sized sefer picker row")
         captureScreenshot(name: "accessibility-text-size-index")
         app.buttons["PerekPickerCancel"].tap()
 
@@ -206,7 +225,7 @@ extension TanahDaily929UITests {
         let source = app.staticTexts["ReaderPerekSource"]
         XCTAssertTrue(source.waitForExistence(timeout: 8))
         let next = app.buttons["ReaderNextPerek"]
-        XCTAssertTrue(next.isHittable)
+        assertHittable(next, "the next-perek control at accessibility text size")
         XCTAssertEqual(next.label, "הפרק הבא")
         XCTAssertGreaterThanOrEqual(next.frame.height, 44)
         captureScreenshot(name: "accessibility-text-size-reader")
@@ -226,6 +245,56 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
+    func testReducedMotionHebrewScrollDirectionRoundTrip() {
+        let app = launchIsolatedApp(homePerekID: 2, reduceMotion: true)
+        let dailyPerek = app.buttons["HomeDailyPerek"]
+        XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
+        dailyPerek.tap()
+
+        let reader = app.descendants(matching: .any).matching(identifier: "ReaderFlipBookScroll")
+            .firstMatch
+        XCTAssertTrue(reader.waitForExistence(timeout: 8))
+        let curlBook = app.descendants(matching: .any).matching(identifier: "ReaderFlipBook")
+            .firstMatch
+        XCTAssertFalse(curlBook.exists)
+        let source = reader.staticTexts["ReaderPerekSource"].firstMatch
+        assertReaderSource(source, equals: "בראשית ב")
+        verifySpreadPairing(app: app, flipBook: reader, source: source)
+
+        dragHebrewTurn(on: reader, advancing: true)
+        assertReaderSource(source, equals: "בראשית ג")
+        verifySpreadPairing(app: app, flipBook: reader, source: source)
+
+        dragHebrewTurn(on: reader, advancing: false)
+        assertReaderSource(source, equals: "בראשית ב")
+        verifySpreadPairing(app: app, flipBook: reader, source: source)
+
+        dragHebrewTurn(on: reader, advancing: false)
+        assertReaderSource(source, equals: "בראשית א")
+
+        dragHebrewTurn(on: reader, advancing: false)
+        assertReaderSourceRemains(source, equals: "בראשית א")
+    }
+
+    @MainActor
+    private func assertReaderSourceRemains(
+        _ source: XCUIElement,
+        equals expected: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let changed = NSPredicate(format: "label != %@", expected)
+        let expectation = XCTNSPredicateExpectation(predicate: changed, object: source)
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [expectation], timeout: 1.5),
+            .timedOut,
+            "Expected reader source to remain \(expected), saw \(source.label)",
+            file: file,
+            line: line
+        )
+    }
+
+    @MainActor
     func testCalendarReaderAtAX5WithReduceMotion() {
         let app = launchIsolatedApp(
             homePerekID: 1, accessibilityTextSize: true, recitationFixture: true, reduceMotion: true)
@@ -236,9 +305,9 @@ extension TanahDaily929UITests {
         XCTAssertFalse(app.descendants(matching: .any)["ReaderFlipBook"].firstMatch.exists)
         let source = reader.staticTexts["ReaderPerekSource"].firstMatch
         let pasuk = reader.staticTexts["ReaderFirstPasuk"].firstMatch
-        XCTAssertTrue(source.isHittable)
+        assertHittable(source, "the AX5 reader source")
         XCTAssertEqual(source.label, "בראשית א")
-        XCTAssertTrue(pasuk.isHittable)
+        assertHittable(pasuk, "the AX5 first pasuk")
         XCTAssertEqual(pasuk.elementType, .staticText)
         XCTAssertTrue(pasuk.label.hasPrefix("א "))
         XCTAssertGreaterThan(pasuk.frame.height, 40)
@@ -267,13 +336,34 @@ extension TanahDaily929UITests {
         assertReaderControl(stop, label: "עצירה", in: app)
         stop.tap()
         performProgrammaticTurn(source: source, nextButton: next)
+        assertReaderSource(source, equals: "בראשית ב")
         assertReaderControl(previous, label: "הפרק הקודם", in: app)
         performProgrammaticTurn(source: source, nextButton: previous)
         XCTAssertEqual(source.label, "בראשית א")
     }
 
+    @MainActor
+    private func assertHittable(
+        _ element: XCUIElement,
+        _ description: String,
+        timeout: TimeInterval = 5,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let hittable = NSPredicate { _, _ in element.isHittable }
+        let expectation = XCTNSPredicateExpectation(predicate: hittable, object: element)
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [expectation], timeout: timeout),
+            .completed,
+            "Expected \(description) to become hittable",
+            file: file,
+            line: line
+        )
+    }
+
+    @MainActor
     private func assertReaderControl(_ button: XCUIElement, label: String, in app: XCUIApplication) {
-        XCTAssertTrue(button.isHittable, label)
+        assertHittable(button, label)
         XCTAssertEqual(button.elementType, .button, label)
         XCTAssertEqual(button.label, label)
         XCTAssertGreaterThanOrEqual(button.frame.width, 44, label)

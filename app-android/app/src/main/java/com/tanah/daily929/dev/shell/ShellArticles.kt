@@ -136,6 +136,7 @@ internal class ShellArticles(
                             state.starterSnapshot?.content,
                             articles,
                             perekSource = { state.catalog?.perekSource(it) },
+                            lessonsVolume = state.preferences?.lessonsVolume?.toFloat() ?: 1f,
                         ),
                         scale,
                         ArticleDetailActions(

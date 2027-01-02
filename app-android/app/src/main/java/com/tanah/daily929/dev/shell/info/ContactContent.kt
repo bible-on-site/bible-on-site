@@ -42,7 +42,6 @@ internal fun ContactContent(openLink: (InfoLink) -> Unit, onExportSupportLogs: (
     val outgoingBubble = if (dark) OUTGOING_BUBBLE_DARK else OUTGOING_BUBBLE
     val telegramBubble = if (dark) INCOMING_TELEGRAM_BUBBLE_DARK else INCOMING_TELEGRAM_BUBBLE
     val neutralBubble = MaterialTheme.colorScheme.surfaceContainerHigh
-    PageTitle("יצירת קשר")
     ChannelCard(R.drawable.ic_channel_whatsapp, WHATSAPP_BRAND, whatsappBody) {
         Bubble("דברו איתנו בווטסאפ", outgoingBubble, Alignment.End)
         Bubble("מה המספר?", neutralBubble, Alignment.Start)

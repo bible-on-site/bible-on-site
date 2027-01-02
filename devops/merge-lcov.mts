@@ -43,7 +43,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 interface FileRecord {
@@ -144,6 +144,11 @@ export function mergeLcovTexts(
 					p = p.slice(prefixIdx);
 				} else if (prefix && p.startsWith("src/")) {
 					p = `${prefix}${p}`;
+				} else if (prefix && p.startsWith("../")) {
+					// Coverage glob includes may reach shared source outside the
+					// module root. Those records are still relative to that root,
+					// so canonicalize web/<module>/../shared/... onto the repo path.
+					p = posix.normalize(`${prefix}${p}`);
 				}
 				// An untrusted file is foreign code: the whole block drops,
 				// hits included — reporting them without their unhit siblings

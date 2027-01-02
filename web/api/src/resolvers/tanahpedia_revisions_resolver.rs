@@ -1,6 +1,7 @@
 use async_graphql::{Context, ErrorExtensions, Object, Result};
 
 use crate::common::auth::ApiAuth;
+use crate::common::website_revalidate::WebsiteRevalidator;
 use crate::dtos::tanahpedia_entry_revision::{EntryRevision, SubmitEntryRevisionInput};
 use crate::providers::Database;
 use crate::services::tanahpedia_revisions_service;
@@ -82,16 +83,26 @@ impl TanahpediaRevisionsMutation {
     /// entry is created and linked back to the revision. When the revision
     /// declares `baseRevisionId`, applying while the entry's APPLIED head has
     /// moved elsewhere is rejected as a stale base.
+    ///
+    /// A content-overwriting apply recomputes that entry's reading metric and
+    /// ordered progress blocks in the same transaction; a metadata-only apply
+    /// leaves the untouched body's metric alone. After commit the public entry
+    /// route (plus the pre-rename route on a unique-name change) is invalidated
+    /// and `revalidation` reports that best-effort delivery outcome.
     async fn apply_entry_revision(&self, ctx: &Context<'_>, id: String) -> Result<EntryRevision> {
         ctx.data::<ApiAuth>()?
             .authorize_revision_manager()
             .map_err(|e| e.extend())?;
 
-        Ok(
-            tanahpedia_revisions_service::apply_revision(ctx.data::<Database>()?, id)
-                .await
-                .map_err(|e| e.extend())?
-                .into(),
+        let outcome = tanahpedia_revisions_service::apply_revision(
+            ctx.data::<Database>()?,
+            &WebsiteRevalidator::from_env(),
+            id,
         )
+        .await
+        .map_err(|e| e.extend())?;
+        let mut dto = EntryRevision::from(outcome.revision);
+        dto.revalidation = Some(outcome.revalidation.as_str().to_string());
+        Ok(dto)
     }
 }

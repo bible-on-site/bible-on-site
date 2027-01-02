@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.reader.ui
 
 import android.content.Context
 import android.graphics.Color
+import android.os.Process
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
@@ -12,14 +13,17 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.view.doOnPreDraw
+import androidx.core.view.isNotEmpty
 import androidx.core.view.isVisible
 import com.tanah.daily929.dev.R
-import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationGalleryView
 import com.tanah.daily929.dev.recitation.RecitationWord
+import com.tanah.daily929.dev.reader.model.PasukDisplayItem
 import com.tanah.daily929.dev.reader.model.PasukDisplayItems
 import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
+import com.tanah.daily929.dev.reader.perushim.Perush
+import com.tanah.daily929.dev.reader.perushim.PerushNoteChapter
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushMatchIdentity
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimBindInputs
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimBlockView
@@ -27,13 +31,15 @@ import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimMeasurement
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimRenderContext
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import io.github.doradsoft.flipbook.FlipBook
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.atomic.AtomicReferenceArray
 
 /**
  * The grouped render inputs of the pasuk rows — display transforms, resolved
  * font factor, letter spacing, and the live selection set. Grouped so row
  * construction stays readable exactly like the reference converter inputs.
  */
-class PasukRowRenderParams(
+data class PasukRowRenderParams(
     /** The display-transform inputs — masking and taamim variants. */
     val inputs: com.tanah.daily929.dev.reader.text.PasukDisplayInputs,
 
@@ -50,6 +56,44 @@ class PasukRowRenderParams(
     val reciting: RecitationWord? = null,
     val segmentLanding: Pair<Int, IntRange>? = null,
 )
+
+/** Immutable identity of the rendered scrolling header. */
+private data class HeaderRenderSignature(
+    val source: String,
+    val hebrewDate: String,
+    val estimatedSeconds: Int?,
+    val dark: Boolean,
+)
+
+/** Immutable inline-commentary identity consumed by one row render. */
+private class InlineRowRenderSignature(
+    private val chapter: PerushNoteChapter?,
+    private val checkedPerushim: List<Int>,
+    private val perushim: List<Perush>,
+    private val fontFactor: Double?,
+) {
+    fun matches(other: InlineRowRenderSignature): Boolean =
+        chapter === other.chapter &&
+            checkedPerushim == other.checkedPerushim &&
+            perushim == other.perushim &&
+            fontFactor == other.fontFactor
+}
+
+/** Stable inputs that require a row rebuild; transient row emphasis is patched in place instead. */
+private class RowRenderSignature(
+    private val payloadPesukim: List<Pasuk>,
+    private val shnayim: Boolean,
+    private val params: PasukRowRenderParams,
+    private val dark: Boolean,
+    private val inline: InlineRowRenderSignature,
+) {
+    fun matches(other: RowRenderSignature): Boolean =
+        payloadPesukim === other.payloadPesukim &&
+            shnayim == other.shnayim &&
+            params == other.params &&
+            dark == other.dark &&
+            inline.matches(other.inline)
+}
 
 /** Finds the first or last rendered row carrying [pasukNum] without duplicating scan direction logic. */
 private fun findPasukRow(rowsColumn: ViewGroup, pasukNum: Int, lastCopy: Boolean): View? {
@@ -83,6 +127,11 @@ private fun flashLandedRow(row: View, pasukNum: Int, highlightColor: Int, highli
     }, highlightMillis)
 }
 
+/** Reports a recoverable row-text preparation failure before the main-lane fallback recomputes the row. */
+private fun reportPasukRowPreparationFailure(perekId: Int, error: RuntimeException) {
+    System.err.println("Pasuk row text preparation failed for perek $perekId: ${error.message}")
+}
+
 /** Finds one realized inline block by exact pasuk/perush identity inside [root]. */
 private fun findInlineBlock(root: View, pasukNum: Int, perushId: Int): InlinePerushimBlockView? = when {
     root is InlinePerushimBlockView -> root.takeIf { it.pasukNum == pasukNum && it.perushId == perushId }
@@ -113,6 +162,7 @@ private fun contentTopInScroll(view: View, boundary: View): Int {
  */
 class PerekPageContentView(
     context: Context,
+    private val rowTextBackground: ExecutorService,
 ) : FrameLayout(context) {
 
     /** Callbacks the reader surface wires once; the page is passive logic-wise. */
@@ -160,6 +210,7 @@ class PerekPageContentView(
         private set
 
     internal val scrollView = ReaderScrollView(context)
+
     internal var onWheelOverflow: ((Int) -> Boolean)?
         get() = scrollView.onWheelOverflow
         set(value) {
@@ -188,12 +239,22 @@ class PerekPageContentView(
     private var tikkunView: TikkunFlowView? = null
     private val gallery = PerekIllustrationGalleryView(context)
 
-    /** The payload pesukim currently rendered — empty while loading or in continuous-flow mode. */
+    /** The payload pesukim whose complete row render has been published; empty while loading or in flow mode. */
     private var pesukim: List<Pasuk> = emptyList()
-    internal val hasPasukRows: Boolean get() = pesukim.isNotEmpty()
+    private var rowPayloadPesukim: List<Pasuk> = emptyList()
+    private var renderedPasukRowCount = 0
+    private var rowRenderSerial = 0
+    private var rowRenderSession: PasukRowRenderSession? = null
+    private var rowRenderSignature: RowRenderSignature? = null
+    private var currentRowParams: PasukRowRenderParams? = null
 
-    /** Whether scripture is rendered in either row mode or the continuous tikkun flow. */
-    internal val hasReadingContent: Boolean get() = hasPasukRows || tikkunView?.isVisible == true
+    /** Whether the complete row payload has been published; partial batches are visible but not yet measurable. */
+    internal val readingRenderComplete: Boolean get() = pesukim.isNotEmpty() || tikkunView?.isVisible == true
+
+    /** Whether scripture is visible in either row mode or the continuous tikkun flow. */
+    internal val hasReadingContent: Boolean get() =
+        renderedPasukRowCount > 0 || pesukim.isNotEmpty() || tikkunView?.isVisible == true
+
     private var inlineRenderSerial = 0
     private var inlineBlocksPending = 0
     private var inlineMatchTarget: ReaderLandingTarget.Perush? = null
@@ -267,7 +328,8 @@ class PerekPageContentView(
         }
         this.perekId = perekId
         gallery.bind(perekId)
-        pesukim = emptyList()
+        cancelRowRender()
+        headerRenderer.invalidate()
         inlineMatchTarget = null
         pasukLanding.cancel()
         rowsColumn.removeAllViews()
@@ -286,6 +348,10 @@ class PerekPageContentView(
     inner class LoadStateRenderer {
         /** Renders the loading state. */
         fun renderLoading() {
+            if (loadingOverlay.isVisible && loadingOverlay.isNotEmpty()) {
+                errorPanel.visibility = View.GONE
+                return
+            }
             loadingOverlay.visibility = View.VISIBLE
             errorPanel.visibility = View.GONE
             loadingOverlay.removeAllViews()
@@ -353,15 +419,23 @@ class PerekPageContentView(
 
     /** Scrolling-header construction grouped away from the page's render/runtime behavior. */
     inner class HeaderRenderer {
-        /** Renders the source line, Hebrew date, and reading-time badge. */
+        private var renderedSignature: HeaderRenderSignature? = null
+
+        /** Renders the source line, Hebrew date, and reading-time badge unless already current. */
         fun render(source: String, hebrewDate: String, estimatedSeconds: Int?) {
+            val dark = ReaderTheme.isDark(context)
+            val signature = HeaderRenderSignature(source, hebrewDate, estimatedSeconds, dark)
+            if (renderedSignature == signature) {
+                return
+            }
+            renderedSignature = signature
             headerBlock.removeAllViews()
             val sourceLabel = alHeperekTextView(context).apply {
                 id = R.id.PerekHeader
                 ProductionAutomation.apply(this, "PerekHeader")
                 text = source
                 textSize = 22f
-                setTextColor(ReaderTheme.bodyInk(ReaderTheme.isDark(context)))
+                setTextColor(ReaderTheme.bodyInk(dark))
                 textDirection = View.TEXT_DIRECTION_RTL
                 val pad = dp(16f)
                 setPadding(pad, dp(8f), pad, 0)
@@ -371,7 +445,7 @@ class PerekPageContentView(
                 val dateLabel = alHeperekTextView(context).apply {
                     text = hebrewDate
                     textSize = 14f
-                    setTextColor(ReaderTheme.secondaryInk(ReaderTheme.isDark(context)))
+                    setTextColor(ReaderTheme.secondaryInk(dark))
                     textDirection = View.TEXT_DIRECTION_RTL
                     setPadding(dp(16f), 0, dp(16f), 0)
                 }
@@ -385,12 +459,18 @@ class PerekPageContentView(
                     ProductionAutomation.apply(this, "PerekReadingTimeBadge")
                     text = "זמן קריאה משוער: $minutes דקות"
                     textSize = 13f
-                    setTextColor(ReaderTheme.secondaryInk(ReaderTheme.isDark(context)))
+                    setTextColor(ReaderTheme.secondaryInk(dark))
                     textDirection = View.TEXT_DIRECTION_RTL
                     setPadding(dp(16f), 0, dp(16f), dp(4f))
                 }
                 headerBlock.addView(badge)
             }
+        }
+
+        /** Retires a recycled page's header instead of displaying the previous perek while loading. */
+        fun invalidate() {
+            renderedSignature = null
+            headerBlock.removeAllViews()
         }
     }
 
@@ -398,8 +478,9 @@ class PerekPageContentView(
     internal val headerRenderer = HeaderRenderer()
 
     /**
-     * Renders the pasuk rows of the loaded payload. [shnayim] doubles rows;
-     * [inputs] carries the display transforms; [selection] the row states.
+     * Renders the pasuk rows of the loaded payload in frame-sized batches. [shnayim]
+     * doubles rows; [params] carries the display transforms and row states. Scripture
+     * becomes visible in the first batch while measurement/progress wait for completion.
      */
     fun renderPesukim(
         payloadPesukim: List<Pasuk>,
@@ -407,11 +488,37 @@ class PerekPageContentView(
         params: PasukRowRenderParams,
         inlinePerushim: InlinePerushimRenderContext? = null,
     ) {
-        loadingOverlay.visibility = View.GONE
+        val contentSnapshot = inlinePerushim?.contentSnapshot
+        val checkedPerushim = contentSnapshot?.checkedPerushim.orEmpty()
+        val inlineChapter = contentSnapshot?.chapter?.takeIf { checkedPerushim.isNotEmpty() }
+        val inlineCheckedPerushim = if (inlineChapter == null) emptyList() else checkedPerushim
+        val inlineCatalog = if (inlineChapter == null) emptyList() else contentSnapshot.perushim
+        val signature = RowRenderSignature(
+            payloadPesukim = payloadPesukim,
+            shnayim = shnayim,
+            // Transient row state updates in place; it must not restart a long incremental render.
+            params = params.copy(selection = emptySet(), reciting = null, segmentLanding = null),
+            dark = ReaderTheme.isDark(context),
+            inline = InlineRowRenderSignature(
+                chapter = inlineChapter,
+                checkedPerushim = inlineCheckedPerushim,
+                perushim = inlineCatalog,
+                fontFactor = inlinePerushim?.bindInputs?.fontFactor,
+            ),
+        )
+        if (rowRenderSignature?.matches(signature) == true) {
+            inlineChapterLoadSettled = inlinePerushim?.chapterLoadSettled != false
+            rowFactory.patchTransientRowState(params)
+            return
+        }
+        cancelRowRender()
+        rowRenderSignature = signature
+        rowPayloadPesukim = payloadPesukim
+        currentRowParams = params
+        val rowGeneration = rowRenderSerial
         errorPanel.visibility = View.GONE
         scrollView.id = R.id.PasukimCollection
         ProductionAutomation.apply(scrollView, "PasukimCollection")
-        pesukim = payloadPesukim
         rowsColumn.removeAllViews()
         rowsColumn.visibility = View.VISIBLE
         tikkunView?.visibility = View.GONE
@@ -421,84 +528,240 @@ class PerekPageContentView(
         inlineContentSettled = false
         inlineChapterLoadSettled = inlinePerushim?.chapterLoadSettled != false
 
-        val items = PasukDisplayItems.create(payloadPesukim, shnayim)
-        for (item in items) {
+        PasukRowRenderSession(payloadPesukim, shnayim, params, inlinePerushim, rowGeneration, renderSerial)
+            .also { rowRenderSession = it }
+            .start()
+    }
+
+    /** Retires in-flight row preparation and publication before recycling or surface teardown. */
+    internal fun cancelRowRender() {
+        rowRenderSerial++
+        inlineRenderSerial++
+        rowRenderSession?.cancel()
+        pesukim = emptyList()
+        rowPayloadPesukim = emptyList()
+        renderedPasukRowCount = 0
+        rowRenderSession = null
+        rowRenderSignature = null
+        currentRowParams = null
+        inlineBlocksPending = 0
+        inlineContentSettled = true
+        inlineChapterLoadSettled = true
+    }
+
+    private inner class PasukRowRenderSession(
+        private val payloadPesukim: List<Pasuk>,
+        shnayim: Boolean,
+        private val params: PasukRowRenderParams,
+        private val inlinePerushim: InlinePerushimRenderContext?,
+        private val rowGeneration: Int,
+        private val renderSerial: Int,
+    ) {
+        private val items = PasukDisplayItems.create(payloadPesukim, shnayim)
+        private val preparedTexts = AtomicReferenceArray<CharSequence?>(items.size)
+        private val dark = ReaderTheme.isDark(context)
+        @Volatile private var cancelled = false
+        @Volatile private var preparationFailed = false
+        @Volatile private var nextIndex = 0
+        private var publicationScheduled = false
+
+        fun start() {
+            if (items.isEmpty()) {
+                complete()
+            } else {
+                prepareTexts()
+                schedulePublication()
+            }
+        }
+
+        fun cancel() {
+            cancelled = true
+        }
+
+        /** Builds row spannables on one low-priority worker; the main thread only owns views. */
+        private fun prepareTexts() {
+            rowTextBackground.execute {
+                try {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                    for (index in items.indices) {
+                        if (cancelled) {
+                            return@execute
+                        }
+                        if (index < nextIndex) {
+                            continue
+                        }
+                        val item = items[index]
+                        preparedTexts[index] = rowFactory.rowText(item.pasuk, item.isRepeatedCopy, params, dark)
+                    }
+                } catch (ex: IllegalArgumentException) {
+                    preparationFailed = true
+                    reportPasukRowPreparationFailure(perekId, ex)
+                } catch (ex: IllegalStateException) {
+                    preparationFailed = true
+                    reportPasukRowPreparationFailure(perekId, ex)
+                }
+            }
+        }
+
+        private fun publishBatch() {
+            if (rowGeneration != rowRenderSerial) {
+                return
+            }
+            if (nextIndex < items.size && preparedTexts[nextIndex] == null && !preparationFailed) {
+                schedulePublication()
+                return
+            }
+            val batchBudget = ROW_RENDER_BATCH_BUDGET_NANOS
+            val started = System.nanoTime()
+            while (nextIndex < items.size &&
+                (preparationFailed || preparedTexts[nextIndex] != null)
+            ) {
+                val cell = buildPasukCell(items[nextIndex], nextIndex)
+                rowsColumn.addView(cell)
+                renderedPasukRowCount++
+                nextIndex++
+                if (System.nanoTime() - started >= batchBudget) break
+            }
+            loadingOverlay.visibility = View.GONE
+            if (nextIndex < items.size) {
+                schedulePublication()
+            } else {
+                complete()
+            }
+        }
+
+        private fun schedulePublication() {
+            if (publicationScheduled) {
+                return
+            }
+            publicationScheduled = true
+            // Row construction is lower priority than input and chrome. Use the
+            // animation queue, then rest one frame before the next batch so an
+            // incoming gesture always has an unpainted input frame available.
+            rowsColumn.postOnAnimation {
+                rowsColumn.postOnAnimation {
+                    publicationScheduled = false
+                    publishBatch()
+                }
+            }
+        }
+
+        private fun preparedTextFor(
+            item: PasukDisplayItem,
+            itemIndex: Int,
+            rowParams: PasukRowRenderParams,
+        ): CharSequence? {
+            val prepared = preparedTexts[itemIndex] ?: return null
+            val pasukNum = item.pasuk.pasukNum
+            val selectionMatches = params.selection.contains(pasukNum) == rowParams.selection.contains(pasukNum)
+            val preparedReciting = params.reciting?.takeIf { it.pasuk == pasukNum }?.segment
+            val currentReciting = rowParams.reciting?.takeIf { it.pasuk == pasukNum }?.segment
+            val preparedLanding = params.segmentLanding?.takeIf { it.first == pasukNum }?.second
+            val currentLanding = rowParams.segmentLanding?.takeIf { it.first == pasukNum }?.second
+            val transientStateMatches = selectionMatches && preparedReciting == currentReciting &&
+                preparedLanding == currentLanding
+            return prepared.takeIf { transientStateMatches }
+        }
+
+        private fun buildPasukCell(item: PasukDisplayItem, itemIndex: Int): LinearLayout {
+            val rowParams = currentRowParams ?: params
+            val preparedText = preparedTextFor(item, itemIndex, rowParams)
             val cell = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
                 tag = item.pasuk.pasukNum
-                if (params.selection.contains(item.pasuk.pasukNum)) {
+                if (rowParams.selection.contains(item.pasuk.pasukNum)) {
                     setBackgroundColor(SELECTED_ROW_COLOR)
                 }
             }
-            val row = rowFactory.buildPasukRow(item.pasuk, item.isRepeatedCopy, params)
+            val row = rowFactory.buildPasukRow(
+                item.pasuk,
+                item.isRepeatedCopy,
+                rowParams,
+                preparedText,
+            )
             rowFactory.attachPasukGestures(cell, item.pasuk)
             cell.addView(row)
-            rowsColumn.addView(cell)
             if (item.isLastCopy) {
                 addInlinePerushim(item.pasuk.pasukNum, inlinePerushim, cell, renderSerial)
             }
+            return cell
         }
-        if (inlineBlocksPending == 0) {
-            inlineContentSettled = true
-        }
-        // The blank footer keeps the final reading row clear of the floating
-        // bottom bar; it never counts as read or unread text.
-        val footer = View(context)
-        rowsColumn.addView(footer, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(FOOTER_CLEARANCE_DP)))
-        rowsColumn.post { scrollProbe.publishScrollAnchor() }
-    }
 
-    /** Appends every checked commentary block of one pasuk, once per pasuk on its final copy. */
-    private fun addInlinePerushim(
-        pasukNum: Int,
-        inlinePerushim: InlinePerushimRenderContext?,
-        cell: LinearLayout,
-        renderSerial: Int,
-    ) {
-        val displays = inlinePerushim?.displaysForPasuk?.invoke(pasukNum).orEmpty()
-        if (displays.isEmpty() || inlinePerushim == null) {
-            return
+        /** Publishes inline settlement once both the row payload and its asynchronous blocks are ready. */
+        private fun publishInlineContentSettledIfReady() {
+            if (!inlineContentSettled && rowRenderSession == null && inlineBlocksPending == 0) {
+                inlineContentSettled = true
+                callbacks?.onInlineContentSettled(perekId)
+            }
         }
-        val blockColumn = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(16f), dp(2f), dp(16f), dp(4f))
-        }
-        val baseInputs = inlinePerushim.bindInputs
-        for (display in displays) {
-            val block = InlinePerushimBlockView(context)
-            block.pasukNum = pasukNum
-            inlineMatchTarget
-                ?.takeIf { it.pasukNumber == pasukNum && it.perushId == display.perushId }
-                ?.let { target ->
-                    block.setSearchMatchIdentity(
-                        InlinePerushMatchIdentity(target.noteText, target.searchPhrase, target.noteIdx),
-                    )
+
+        private fun complete() {
+            if (rowGeneration != rowRenderSerial) {
+                return
+            }
+            rowRenderSession = null
+            pesukim = payloadPesukim
+            publishInlineContentSettledIfReady()
+            // The blank footer keeps the final reading row clear of the floating
+            // bottom bar; it never counts as read or unread text.
+            val footer = View(context)
+            rowsColumn.addView(footer, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(FOOTER_CLEARANCE_DP)))
+            rowsColumn.post {
+                if (rowGeneration == rowRenderSerial) {
+                    scrollProbe.publishScrollAnchor()
                 }
-            inlineBlocksPending++
-            block.bind(
-                display,
-                InlinePerushimBindInputs(
-                    fontFactor = baseInputs.fontFactor,
-                    background = baseInputs.background,
-                    handler = baseInputs.handler,
-                    onLink = baseInputs.onLink,
-                    onContentReady = {
-                        baseInputs.onContentReady()
-                        if (renderSerial == inlineRenderSerial) {
-                            inlineBlocksPending--
-                            if (inlineBlocksPending == 0) {
-                                inlineContentSettled = true
-                                callbacks?.onInlineContentSettled(perekId)
-                            }
-                        }
-                    },
-                ),
-            )
-            blockColumn.addView(block)
+            }
         }
-        cell.addView(blockColumn)
+
+        /** Appends every checked commentary block of one pasuk, once per pasuk on its final copy. */
+        private fun addInlinePerushim(
+            pasukNum: Int,
+            inlinePerushim: InlinePerushimRenderContext?,
+            cell: LinearLayout,
+            renderSerial: Int,
+        ) {
+            val displays = inlinePerushim?.displaysForPasuk?.invoke(pasukNum).orEmpty()
+            if (displays.isEmpty() || inlinePerushim == null) {
+                return
+            }
+            val blockColumn = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(16f), dp(2f), dp(16f), dp(4f))
+            }
+            val baseInputs = inlinePerushim.bindInputs
+            for (display in displays) {
+                val block = InlinePerushimBlockView(context)
+                block.pasukNum = pasukNum
+                inlineMatchTarget
+                    ?.takeIf { it.pasukNumber == pasukNum && it.perushId == display.perushId }
+                    ?.let { target ->
+                        block.setSearchMatchIdentity(
+                            InlinePerushMatchIdentity(target.noteText, target.searchPhrase, target.noteIdx),
+                        )
+                    }
+                inlineBlocksPending++
+                block.bind(
+                    display,
+                    InlinePerushimBindInputs(
+                        fontFactor = baseInputs.fontFactor,
+                        background = baseInputs.background,
+                        handler = baseInputs.handler,
+                        onLink = baseInputs.onLink,
+                        onContentReady = {
+                            baseInputs.onContentReady()
+                            if (renderSerial == inlineRenderSerial) {
+                                inlineBlocksPending--
+                                publishInlineContentSettledIfReady()
+                            }
+                        },
+                    ),
+                )
+                blockColumn.addView(block)
+            }
+            cell.addView(blockColumn)
+        }
     }
 
     /** Whether a finger is on the page — recitation never scrolls under it. */
@@ -512,10 +775,12 @@ class PerekPageContentView(
 
     /** Re-renders selection states in place — toggle feedback without a full rebuild. */
     fun applySelection(selection: Set<Int>) {
+        val snapshot = selection.toSet()
+        currentRowParams = currentRowParams?.copy(selection = snapshot)
         for (i in 0 until rowsColumn.childCount) {
             val row = rowsColumn.getChildAt(i)
             val pasukNum = row.tag as? Int ?: continue
-            row.setBackgroundColor(if (selection.contains(pasukNum)) SELECTED_ROW_COLOR else Color.TRANSPARENT)
+            row.setBackgroundColor(if (snapshot.contains(pasukNum)) SELECTED_ROW_COLOR else Color.TRANSPARENT)
         }
     }
 
@@ -529,7 +794,7 @@ class PerekPageContentView(
         errorPanel.visibility = View.GONE
         scrollView.id = R.id.TikkunScrollView
         ProductionAutomation.apply(scrollView, "TikkunScrollView")
-        pesukim = emptyList()
+        cancelRowRender()
         rowsColumn.visibility = View.GONE
         gallery.readerContentShown = false
         inlineRenderSerial++
@@ -570,20 +835,40 @@ class PerekPageContentView(
 
     /** Pasuk row construction — typography application without gesture ownership. */
     inner class RowFactory {
+        /** Patches selection, playback and search emphasis when stable rows legitimately skip a rebuild. */
+        fun patchTransientRowState(params: PasukRowRenderParams) {
+            val previous = currentRowParams
+            if (previous == params) {
+                return
+            }
+            val changed = ((previous?.selection.orEmpty() union params.selection).toMutableSet()).apply {
+                previous?.reciting?.pasuk?.let(::add)
+                params.reciting?.pasuk?.let(::add)
+                previous?.segmentLanding?.first?.let(::add)
+                params.segmentLanding?.first?.let(::add)
+            }
+            refreshRows(params, changed)
+            applySelection(params.selection)
+        }
+
         /** Moves the reciting highlight in place; only the rows it left or entered re-render. */
         fun showReciting(params: PasukRowRenderParams, previous: Int?) {
             refreshRows(params, setOfNotNull(previous, params.reciting?.pasuk))
         }
 
         internal fun refreshRows(params: PasukRowRenderParams, changed: Set<Int>) {
+            currentRowParams = params
             val seen = mutableSetOf<Int>()
             for (i in 0 until rowsColumn.childCount) {
                 val cell = rowsColumn.getChildAt(i) as? LinearLayout
                 val pasukNum = cell?.tag as? Int
                 // Every cell is counted, so the second שניים מקרא copy stays unnumbered.
                 val repeated = pasukNum != null && !seen.add(pasukNum)
-                val pasuk = pesukim.firstOrNull { it.pasukNum == pasukNum && pasukNum in changed }
-                if (cell != null && pasuk != null) {
+                if (cell == null || pasukNum == null || pasukNum !in changed) {
+                    continue
+                }
+                val pasuk = rowPayloadPesukim.firstOrNull { it.pasukNum == pasukNum }
+                if (pasuk != null) {
                     (cell.getChildAt(0) as? TextView)?.let { scripture ->
                         scripture.text = rowText(pasuk, repeated, params)
                         PasukAnchorTextMetadata.attach(scripture, pasuk, params.inputs, showMarker = !repeated)
@@ -593,10 +878,11 @@ class PerekPageContentView(
         }
 
         /** Builds one pasuk row — typography, spans, padding, and selection ink. */
-        fun buildPasukRow(
+        internal fun buildPasukRow(
             pasuk: Pasuk,
             repeatedCopy: Boolean,
             params: PasukRowRenderParams,
+            preparedText: CharSequence? = null,
         ): View {
             val fontSizeSp = PasukDisplayItems.PASUK_FONT_SIZE_BASE * params.fontFactor.toFloat()
             val markerSizeSp = PasukDisplayItems.PASUK_MARKER_FONT_SIZE_BASE * params.fontFactor.toFloat()
@@ -607,7 +893,7 @@ class PerekPageContentView(
             val dark = ReaderTheme.isDark(context)
             val bodyInk = ReaderTheme.bodyInk(dark)
             PasukTextRenderer.applyScriptureTypography(row, fontSizeSp, params.letterSpacing, bodyInk)
-            row.text = rowText(pasuk, repeatedCopy, params)
+            row.text = preparedText ?: rowText(pasuk, repeatedCopy, params)
             PasukAnchorTextMetadata.attach(row, pasuk, params.inputs, showMarker = !repeatedCopy)
             val pad = dp(16f)
             row.setPadding(pad, dp(2f), pad, dp(2f))
@@ -615,10 +901,14 @@ class PerekPageContentView(
         }
 
         /** The styled text of one pasuk row. */
-        fun rowText(pasuk: Pasuk, repeatedCopy: Boolean, params: PasukRowRenderParams): CharSequence {
+        fun rowText(
+            pasuk: Pasuk,
+            repeatedCopy: Boolean,
+            params: PasukRowRenderParams,
+            dark: Boolean = ReaderTheme.isDark(context),
+        ): CharSequence {
             val fontSizeSp = PasukDisplayItems.PASUK_FONT_SIZE_BASE * params.fontFactor.toFloat()
             val markerSizeSp = PasukDisplayItems.PASUK_MARKER_FONT_SIZE_BASE * params.fontFactor.toFloat()
-            val dark = ReaderTheme.isDark(context)
             return PasukTextRenderer.render(
                 context = context,
                 pasuk = pasuk,
@@ -819,7 +1109,13 @@ class PerekPageContentView(
 
         /** The reader menu's direct smooth jump, or recitation follow when [onlyIfHidden] is true. */
         fun scrollDirect(pasukNum: Int, onlyIfHidden: Boolean = false) {
-            val row = findPasukRow(rowsColumn, pasukNum, lastCopy = false) ?: return
+            val row = findPasukRow(rowsColumn, pasukNum, lastCopy = false)
+            if (row == null) {
+                if (!onlyIfHidden) {
+                    scrollAfterLayout(ReaderLandingTarget.Pasuk(pasukNum))
+                }
+                return
+            }
             row.post {
                 val topInset = callbacks?.topChromeObstructionPx() ?: dp(LANDING_TOP_INSET_DP)
                 if (onlyIfHidden) {
@@ -916,7 +1212,9 @@ class PerekPageContentView(
             val targetVisible = resolved.contentTop < scrollView.scrollY + scrollView.height &&
                 resolved.contentTop + resolved.contentHeight > scrollView.scrollY
             val endClampVisible = delta > 0 && targetVisible && !scrollView.canScrollVertically(1)
-            val anchored = kotlin.math.abs(delta) <= LANDING_ALIGNMENT_TOLERANCE_PX || endClampVisible
+            val clampStillGrowing = resolved.maxScrollClamped && !readingRenderComplete
+            val anchored = !clampStillGrowing &&
+                (kotlin.math.abs(delta) <= LANDING_ALIGNMENT_TOLERANCE_PX || endClampVisible)
             val nextStablePasses = if (anchored) frame.stablePasses + 1 else 0
             if (nextStablePasses >= LANDING_STABLE_PASSES) {
                 if (frame.topInsetPx == null) {
@@ -932,8 +1230,9 @@ class PerekPageContentView(
                     // to invalidate before the final landing measurement.
                     scrollView.scrollProgrammaticallyTo(0, scrollView.scrollY + delta)
                 }
+                val nextAttempt = if (clampStillGrowing) frame.attempt else frame.attempt + 1
                 scheduleVerification {
-                    alignPasuk(target, frame.generation, frame.attempt + 1, nextStablePasses, frame.topInsetPx)
+                    alignPasuk(target, frame.generation, nextAttempt, nextStablePasses, frame.topInsetPx)
                 }
             }
         }
@@ -1137,6 +1436,9 @@ class PerekPageContentView(
 
         /** Spacing between the error message and retry action. */
         private const val ERROR_RETRY_TOP_MARGIN_DP = 16f
+
+        /** Maximum main-thread time one incremental row-construction batch may consume. */
+        private const val ROW_RENDER_BATCH_BUDGET_NANOS = 4_000_000L
 
         /** Blank clearance keeping the final reading row above the floating bottom bar. */
         private const val FOOTER_CLEARANCE_DP = 96f

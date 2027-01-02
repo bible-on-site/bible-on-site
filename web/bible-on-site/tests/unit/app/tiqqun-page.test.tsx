@@ -337,13 +337,54 @@ describe("תיקון קוראים parasha page", () => {
 		expect(screen.getByRole("button", { name: /^שביעי/ })).toBeDisabled();
 	});
 
-	it("shows the haftarah of every custom below the scroll", async () => {
+	it("writes the haftarah of one custom at a time on a scroll", async () => {
 		await renderUnit("בראשית");
-		expect(
-			screen
-				.getAllByRole("heading", { level: 3, name: /^הפטרה/ })
-				.map((heading) => heading.textContent),
-		).toEqual(["הפטרה - ספרדים", "הפטרה - אשכנזים", "הפטרה - תימנים"]);
+		const haftarah = within(screen.getByRole("region", { name: "הפטרה" }));
+		const shown = () =>
+			haftarah
+				.getAllByRole("region", { name: /^עמודי ההפטרה/ })
+				.map((region) => region.getAttribute("aria-label"));
+		const customs = haftarah.getAllByRole("button", { pressed: false });
+		expect(customs).toHaveLength(2);
+		expect(shown()).toEqual(["עמודי ההפטרה - ספרדים"]);
+		expect(screen.getByRole("link", { name: "הפטרה" })).toHaveAttribute(
+			"href",
+			"#haftarah",
+		);
+		act(() =>
+			setStoredReaderSettings({
+				...DEFAULT_READER_SETTINGS,
+				haftaraCustom: "ashkenazi",
+			}),
+		);
+		expect(shown()).toEqual(["עמודי ההפטרה - אשכנזים"]);
+		fireEvent.click(haftarah.getByRole("button", { name: /^תימנים/ }));
+		expect(shown()).toEqual(["עמודי ההפטרה - תימנים"]);
+		act(() => setStoredReaderSettings(DEFAULT_READER_SETTINGS));
+
+		const parchment = haftarah.getByRole("region", { name: /^עמודי/ });
+		const row = parchment.querySelector('[data-side="written"] [data-row]');
+		expect(row).toHaveTextContent(/^הן עבדי/);
+		if (row) fireEvent.click(row);
+		expect(parchment.querySelector("[data-peek]")).toHaveTextContent(/^מב א/);
+	});
+
+	it("rests the rollers of a scroll that is wholly in view", async () => {
+		let measure = () => {};
+		window.ResizeObserver = class {
+			constructor(callback: () => void) {
+				measure = callback;
+			}
+			observe() {}
+			unobserve() {}
+			disconnect() {}
+		} as unknown as typeof ResizeObserver;
+		await renderUnit("שבת-הגדול");
+		const next = screen.getByRole("button", { name: "גלילה לעמוד הבא" });
+		expect(next).toBeEnabled();
+		act(() => measure());
+		expect(next).toBeDisabled();
+		Reflect.deleteProperty(window, "ResizeObserver");
 	});
 
 	it("rolls one column per press and stops at the ends", async () => {
@@ -357,8 +398,10 @@ describe("תיקון קוראים parasha page", () => {
 		parchment.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
 		const scrollBy = jest.fn();
 		parchment.scrollBy = scrollBy;
-		const next = screen.getByRole("button", { name: "גלילה לעמוד הבא" });
-		const previous = screen.getByRole("button", { name: "גלילה לעמוד הקודם" });
+		const [next] = screen.getAllByRole("button", { name: "גלילה לעמוד הבא" });
+		const [previous] = screen.getAllByRole("button", {
+			name: "גלילה לעמוד הקודם",
+		});
 		fireEvent.click(next);
 		expect(scrollBy).toHaveBeenLastCalledWith({ left: -100 });
 		fireEvent.click(previous);
@@ -373,6 +416,7 @@ describe("תיקון קוראים parasha page", () => {
 		const wound = () =>
 			screen
 				.getAllByRole("button", { name: /^גלילה לעמוד/ })
+				.slice(0, 2)
 				.map((roller) => Number(roller.style.getPropertyValue("--wound")));
 		const { unmount } = await renderUnit("בראשית");
 		expect(wound()).toEqual([0, expect.closeTo(0.988, 2)]);
@@ -466,29 +510,38 @@ describe("תיקון קוראים parasha page", () => {
 		});
 
 		it("stays at a linked row, and where it is below the last one", async () => {
-			const scrollIntoView = jest.fn();
-			Element.prototype.scrollIntoView = scrollIntoView;
-			Element.prototype.checkVisibility = () => true;
-			window.location.hash = "#written-parasha-start";
-			const measure = jest
-				.spyOn(Element.prototype, "getBoundingClientRect")
-				.mockImplementation(rect(5000));
-			await renderUnit("נח");
-			await new Promise(requestAnimationFrame);
-			expect(scrollIntoView).not.toHaveBeenCalled();
-			window.location.hash = "";
-			Reflect.deleteProperty(Element.prototype, "checkVisibility");
+			const hash = window.location.hash;
+			try {
+				window.location.hash = "#written-parasha-start";
+				// A short parasha still renders complete scroll columns.
+				await renderUnit("וילך");
+				const start = document.getElementById("written-parasha-start");
+				if (!start) throw new Error("Missing linked row");
+				start.scrollIntoView = jest.fn();
+				start.checkVisibility = jest.fn(() => true);
+				start.getBoundingClientRect = rect(5000);
+				await new Promise(requestAnimationFrame);
+				expect(start.checkVisibility).toHaveBeenCalled();
+				expect(start.scrollIntoView).not.toHaveBeenCalled();
+			} finally {
+				window.location.hash = hash;
+			}
 
-			// Every row is above the lower edge of the toolbar.
+			// Every row is above the toolbar. Scope the measurements to this scroll.
+			for (const row of document.querySelectorAll<HTMLElement>("[data-row]")) {
+				row.getBoundingClientRect = rect(-90);
+			}
+			const view = within(screen.getByRole("group", { name: "תצוגה" }));
 			const scrollBy = jest.spyOn(window, "scrollBy").mockReturnValue();
-			measure.mockImplementation(function (this: Element) {
-				return this.hasAttribute("data-row") ? rect(-90)() : rect(0)();
-			});
-			fireEvent.click(screen.getByRole("radio", { name: "ספר תורה" }));
-			fireEvent.click(screen.getByRole("radio", { name: "זה מול זה" }));
-			expect(scrollBy).not.toHaveBeenCalled();
-			scrollBy.mockRestore();
-			measure.mockRestore();
+			try {
+				fireEvent.click(view.getByRole("radio", { name: "ספר תורה" }));
+				const both = view.getByRole("radio", { name: "זה מול זה" });
+				fireEvent.click(both);
+				expect(both).toBeChecked();
+				expect(scrollBy).not.toHaveBeenCalled();
+			} finally {
+				scrollBy.mockRestore();
+			}
 		});
 
 		it("holds the top row where it was when the view changes", async () => {
@@ -618,6 +671,7 @@ describe("תיקון קוראים special days", () => {
 		await renderUnit("שבת-הגדול");
 		expect(screen.queryByRole("region", { name: "עליות" })).toBeNull();
 		expect(screen.getByRole("heading", { name: "הפטרה" })).toBeVisible();
+		expect(screen.queryByRole("link", { name: "לתחילת הקריאה" })).toBeNull();
 		const metadata = await generateMetadata({ params: params("שבת-הגדול") });
 		expect(metadata.description).not.toContain("קריאת התורה");
 	});

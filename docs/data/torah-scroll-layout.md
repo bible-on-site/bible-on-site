@@ -33,6 +33,31 @@ A coordinate is `perekId:pasuk:segmentIndex`, with the global perek id, a
 An empty `spelling` value means that the word is written together with the
 previous one.
 
+## SQLite export
+
+The bundled `tanah_view` SQLite carries the same boundary layer for offline
+readers. It stores coordinates into the canonical corpus; unmodified scripture
+letters remain in the corpus tables rather than being copied.
+
+- `tanah_scroll_row` has one row for each of the 245 × 42 physical rows,
+  including blank rows, with 1-based `column_number` and `row_number` and
+  whether an open section ends the row.
+- `tanah_scroll_block` has the row's word groups in 1-based `block_index`
+  order. `first_*` and `last_*` are inclusive canonical word coordinates.
+  `separator` describes the space after that block: `stuma`, `song`, or NULL
+  after the row's final block. Blank rows have no block rows.
+- `tanah_scroll_word` has word-level exceptions only, keyed by the first
+  coordinate of the canonical word. `written` is NULL when the corpus spelling
+  is written, the scroll spelling where it differs, or an empty string when
+  the word is written together with the previous one. `special_letter_index`
+  is a 0-based index into the written scroll word and pairs with
+  `special_letter_form`.
+- `tanah_scroll_source` is the single-row (`id = 1`) provenance and format
+  version of the imported layout.
+
+The SQLite exporter repeats the verification below before writing these
+tables.
+
 ## Source
 
 - **Name**: tikkun.io, `src/data/pages/torah`

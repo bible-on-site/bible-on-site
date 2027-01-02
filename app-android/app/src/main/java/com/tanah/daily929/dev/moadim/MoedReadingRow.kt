@@ -1,6 +1,8 @@
 package com.tanah.daily929.dev.moadim
 
 import android.content.Context
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
 import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
@@ -13,6 +15,7 @@ import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.PasukDisplaySpans
 import com.tanah.daily929.dev.reader.text.TaamimMode
+import com.tanah.daily929.dev.reader.ui.appendScriptureSpans
 import java.io.IOException
 
 /** Display rows plus the complete canonical perakim needed for bounds-checked playback. */
@@ -25,10 +28,10 @@ internal sealed interface MoedReadingRow {
     data class Section(val sectionId: Int, val label: String, val references: String) : MoedReadingRow
     data class Perek(val source: String) : MoedReadingRow
     data class Verse(val pasuk: Pasuk) : MoedReadingRow {
-        fun displayText(masking: DivineNameMaskingOptions): String {
+        fun displayText(masking: DivineNameMaskingOptions): AnnotatedString = buildAnnotatedString {
             val inputs = PasukDisplayInputs(masking, null, TaamimMode.MESHULAV)
-            val text = PasukDisplaySpans.build(pasuk, inputs).joinToString("") { it.text }
-            return "${Gematria.toLetters(pasuk.pasukNum)}  $text"
+            append("${Gematria.toLetters(pasuk.pasukNum)}  ")
+            appendScriptureSpans(PasukDisplaySpans.build(pasuk, inputs)) { null }
         }
     }
 }
@@ -95,7 +98,7 @@ internal fun Moed.loadScripture(context: Context, source: (Int) -> String?): Moe
     return when (val opened = database.open()) {
         is ContentDatabaseOpenResult.Unavailable -> throw IOException("Bundled scripture is unavailable")
         is ContentDatabaseOpenResult.Ready -> opened.database.use { db ->
-            readingScripture(source) { PesukimLoader.load(db, it) }
+            readingScripture(source) { PesukimLoader.load(db, it, context.assets) }
         }
     }
 }

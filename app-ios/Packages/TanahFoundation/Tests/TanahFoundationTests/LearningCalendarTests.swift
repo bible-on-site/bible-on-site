@@ -2,6 +2,10 @@ import Foundation
 import TanahFeatureState
 import XCTest
 
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
 final class LearningCalendarTests: XCTestCase {
     private let today = 5_784_0102  // Sunday
 
@@ -214,5 +218,111 @@ final class LearningCalendarTests: XCTestCase {
             catalog: PerekCatalog(entries: perakim, schedule: PerekSchedule(entries: entries), displayCycle: 1),
             today: viewingDate ?? today
         )
+    }
+}
+
+extension LearningCalendarTests {
+    func testPDFRequestUsesSelectedMonthYearAndCycle() throws {
+        var state = try makeCalendar()
+        XCTAssertEqual(state.pdfRequest?.artifactKey, "month:578401")
+        let adar = try XCTUnwrap(state.months.first { $0.month == 14 })
+        state.selectMonth(adar)
+        XCTAssertEqual(state.pdfRequest?.artifactKey, "month:578414")
+        state.setMode(.year)
+        XCTAssertEqual(state.pdfRequest?.artifactKey, "year:5784")
+        state.setMode(.cycle)
+        let request = try XCTUnwrap(state.pdfRequest)
+        XCTAssertEqual(request.artifactKey, "cycle:1")
+        XCTAssertEqual(
+            request.fallbackURL(website: "https://example.com/")?.absoluteString,
+            "https://example.com/api/calendar-pdf?month=578414&view=cycle&cycle=1"
+        )
+    }
+
+    func testPDFEligibilityStartsOneHebrewYearBeforeNextCycle() throws {
+        var state = try makeCalendar()
+        state.setMode(.cycle)
+        state.selectCycle(2)
+        XCTAssertNil(state.pdfRequest)
+
+        let start = HebrewDateCalendar.parts(for: state.cycle.startDate)
+        let opens = HebrewDateParts(year: start.year - 1, legacyMonth: start.legacyMonth, day: start.day).number
+        try state.refreshToday(HebrewDateCalendar.addingDays(-1, to: opens))
+        XCTAssertNil(state.pdfRequest)
+        try state.refreshToday(opens)
+        XCTAssertEqual(state.pdfRequest?.artifactKey, "cycle:2")
+
+        try state.refreshToday(state.cycle.startDate)
+        state.selectCycle(1)
+        XCTAssertNil(state.pdfRequest)
+    }
+
+    func testOpenCalendarKeepsSelectedCycleAndUnlocksPDFAtJerusalemNightfall() throws {
+        var state = try makeCalendar()
+        state.setMode(.cycle)
+        state.selectCycle(2)
+        let start = HebrewDateCalendar.parts(for: state.cycle.startDate)
+        let openingDate = HebrewDateParts(year: start.year - 1, legacyMonth: start.legacyMonth, day: start.day).number
+        let previousDate = try HebrewDateCalendar.addingDays(-1, to: openingDate)
+        let clock = JerusalemHebrewClock()
+        let nightfall = clock.nextTzeit(after: try HebrewDateCalendar.gregorianDate(for: previousDate))
+        try state.refreshToday(clock.tzeitAwareHebrewParts(at: nightfall).number)
+        XCTAssertEqual(state.today, previousDate)
+        XCTAssertNil(state.pdfRequest)
+
+        try state.refreshToday(clock.tzeitAwareHebrewParts(at: nightfall.addingTimeInterval(1)).number)
+        XCTAssertEqual(state.today, openingDate)
+        XCTAssertEqual(state.mode, .cycle)
+        XCTAssertEqual(state.cycleNumber, 2)
+        XCTAssertEqual(state.pdfRequest?.artifactKey, "cycle:2")
+    }
+
+    func testPDFResolvesPublishedObjectUnderConfiguredAssetsPath() async throws {
+        let request = try XCTUnwrap(makeCalendar().pdfRequest)
+        let result = await request.resolve(assetsBase: "https://example.com/bucket") { manifest in
+            XCTAssertEqual(
+                manifest.url?.absoluteString, "https://example.com/bucket/generated/calendar-pdf/manifest.json")
+            XCTAssertEqual(manifest.value(forHTTPHeaderField: "Cache-Control"), "no-cache, no-store")
+            XCTAssertEqual(manifest.timeoutInterval, 5)
+            return try pdfResponse(
+                manifest,
+                json: #"{"version":1,"artifacts":{"month:578401":{"object":"generated/calendar-pdf/month.pdf"}}}"#
+            )
+        }
+        XCTAssertEqual(
+            result,
+            .published(try XCTUnwrap(URL(string: "https://example.com/bucket/generated/calendar-pdf/month.pdf")))
+        )
+    }
+
+    func testPDFDistinguishesMissingObjectFromManifestAndNetworkFailures() async throws {
+        let request = try XCTUnwrap(makeCalendar().pdfRequest)
+        let fixtures: [(String, LearningCalendarPDFRequest.Resolution)] = [
+            (#"{"version":1,"artifacts":{}}"#, .unavailable),
+            (#"{"version":1,"artifacts":{"month:578401":null}}"#, .unavailable),
+            (#"{"version":1,"artifacts":{"month:578401":{"object":"%2e%2e/elsewhere.pdf"}}}"#, .loadFailed),
+            (#"{"version":2}"#, .loadFailed),
+            ("not json", .loadFailed)
+        ]
+        for (json, expected) in fixtures {
+            let result = await request.resolve(assetsBase: "https://example.com") {
+                try pdfResponse($0, json: json)
+            }
+            XCTAssertEqual(result, expected, json)
+        }
+        let unavailable = await request.resolve(assetsBase: "https://example.com") {
+            try pdfResponse($0, json: #"{"version":1}"#, status: 503)
+        }
+        XCTAssertEqual(unavailable, .loadFailed)
+        let offline = await request.resolve(assetsBase: "https://example.com") { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+        XCTAssertEqual(offline, .loadFailed)
+    }
+
+    private func pdfResponse(_ request: URLRequest, json: String, status: Int = 200) throws -> (Data, URLResponse) {
+        let url = try XCTUnwrap(request.url)
+        let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+        return (Data(json.utf8), response)
     }
 }

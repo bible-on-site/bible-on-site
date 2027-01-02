@@ -6,7 +6,8 @@ import json
 import sys
 from pathlib import Path
 
-from . import contextual, local_llm, passages as citations, polarity, proofread, quotations, relisten, speakers, study
+from . import contextual, local_llm, passages as citations, polarity, proofread, quotations
+from . import relisten, speakers, study, topics
 from .audio import SAMPLE_RATE, decode_media
 from .model import Segment, Transcript
 from .pipeline import (
@@ -48,7 +49,7 @@ def _read_export(path: Path, digest: str) -> tuple[Transcript, ExportOptions, st
 
 def analyze(transcript: Transcript, turns: list[speakers.Turn],
             scorer: proofread.Scorer, run_id: str, *, references: Path | None = None,
-            book: study.StudyText | None = None,
+            book: study.StudyText | None = None, title: str = "",
             context_models: Path | None = None, reviewer: citations.Reviewer | None = None,
             recheck: Callable[[Segment, int], str] | None = None) -> Lesson:
     """Retain speaker turns, edit reasons and source references for review."""
@@ -83,11 +84,14 @@ def analyze(transcript: Transcript, turns: list[speakers.Turn],
     revised, changes = proofread.proofread(
         texts, scorer, quotations=matches, confirm=confirm if recheck is not None else None,
     )
+    labels: tuple[str, ...] = ()
     if context_models is not None:
         with local_llm.serve(context_models) as complete:
             grade = scorer.grade if isinstance(scorer, proofread.ContextScorer) else None
             variants = scorer.alternatives if isinstance(scorer, proofread.ContextScorer) else None
             revised, changes = contextual.review(texts, revised, changes, complete, book, grade, variants)
+            if reviewer is not None and reviewer.library.topic_paths:
+                labels = topics.classify(texts, title, complete)
         provenance.update(paragraph_model=local_llm.MODEL, paragraph_revision=local_llm.REVISION,
                           paragraph_sha256=local_llm.SHA256, prompt_sha256=contextual.PROMPT_DIGEST)
     if recheck is not None:
@@ -97,7 +101,8 @@ def analyze(transcript: Transcript, turns: list[speakers.Turn],
                                          for index, padding in sorted(readings)])
     if reviewer is not None:
         spelling = scorer.spelling if isinstance(scorer, proofread.ContextScorer) else None
-        revised, changes, evidence = review_readings(transcript, turns, texts, revised, changes, reviewer, spelling)
+        revised, changes, evidence = review_readings(transcript, turns, texts, revised, changes, reviewer,
+                                                   spelling, labels)
         provenance.update(evidence)
     passages = []
     for index, segment in enumerate(transcript.segments):
@@ -112,7 +117,8 @@ def analyze(transcript: Transcript, turns: list[speakers.Turn],
 
 def review_readings(transcript: Transcript, turns: list[speakers.Turn], source: list[str],
                     revised: list[str], changes: list[proofread.Correction], reviewer: citations.Reviewer,
-                    spelling: proofread.Scorer | None) -> tuple[list[str], list[proofread.Correction], dict]:
+                    spelling: proofread.Scorer | None,
+                    labels: tuple[str, ...] = ()) -> tuple[list[str], list[proofread.Correction], dict]:
     """Keep quotation recovery out of audience interventions and long pauses."""
     main = speakers.lecturer(turns)
     draft = revised.copy()
@@ -122,6 +128,8 @@ def review_readings(transcript: Transcript, turns: list[speakers.Turn], source: 
             boundaries.add(i)
         if any(t.speaker != main and t.start < segment.end and t.end > segment.start for t in turns):
             draft[i] = ""
+    if labels:
+        reviewer = citations.Reviewer(reviewer.library.for_lesson(labels), reviewer.rank)
     return reviewer.review(source, draft, changes, boundaries, spelling)
 
 
@@ -166,7 +174,7 @@ class LessonProcessor:
                 return self.verifier(samples[start:end])
 
             lesson = analyze(transcript, turns, self.scorer, run_id, references=self.references, book=self.book,
-                             context_models=self.context_models, reviewer=self.reviewer,
+                             context_models=self.context_models, reviewer=self.reviewer, title=options.title or "",
                              recheck=recheck if self.verifier is not None else None)
             return export_transcript(source, transcript, output, options, lesson=lesson)
 

@@ -41,9 +41,12 @@ import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
+import com.tanah.daily929.dev.shell.home.FeaturedCardUiState
 import com.tanah.daily929.dev.shell.home.HomeScreen
+import com.tanah.daily929.dev.shell.home.HomeScreenSnapshot
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
 import com.tanah.daily929.dev.shell.info.INFO_DESTINATIONS
+import com.tanah.daily929.dev.shell.parasha.ParashaDestinationInput
 import com.tanah.daily929.dev.shell.preferences.PreferencesHost
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
 import com.tanah.daily929.dev.tanahpedia.TanahpediaDestination
@@ -110,7 +113,7 @@ private fun ProductShellContent(
             if (!state.startupComplete && !state.suppressStartupLoading) {
                 OrdinaryHingePane(windowMetrics) { LoadingScreen() }
             } else {
-                val capsuleVisible = isBackCapsuleVisible(state)
+                val capsuleVisible = true
                 val navigationVersion = state.navigationVersion
                 ShellNavigationContent(state, navigator, capsuleVisible, navigationVersion, windowMetrics)
                 ShellCapsuleOverlay(
@@ -126,6 +129,10 @@ private fun ProductShellContent(
             state.catalog?.let { catalog ->
                 IndexPickerDialog(
                     catalog = catalog,
+                    currentPerekId = pickerTargetPerekId(
+                        readerPerekId = state.readerSurface?.displayedPerekId,
+                        featuredPerekId = (state.featuredCard as? FeaturedCardUiState.Resolved)?.model?.perekId,
+                    ),
                     onDismiss = navigator::closeIndexPicker,
                     onPerekChosen = { perekId ->
                         navigator.closeIndexPicker()
@@ -227,10 +234,12 @@ internal fun ShellDestination(
     val windowMetrics = environment.windowMetrics
     when (route) {
         is ShellRoute.Home -> HomeScreen(
-            featuredState = state.featuredCard,
-            masoraVisible = state.preferences?.masoraMenuEnabled == true,
-            capsuleVisible = capsuleVisible,
-            preferenceVersion = state.preferenceVersion,
+            snapshot = HomeScreenSnapshot(
+                featuredState = state.featuredCard,
+                masoraVisible = state.preferences?.masoraMenuEnabled == true,
+                capsuleVisible = capsuleVisible,
+                preferenceVersion = state.preferenceVersion,
+            ),
             windowMetrics = windowMetrics,
             callbacks = homeCallbacks(navigator),
         )
@@ -308,15 +317,10 @@ private fun ScaffoldDestinationContent(
         LearningCalendarDestinationContent(state, capsuleVisible, windowMetrics, navigator)
     } else if (
         scaffoldDestination == ShellRoute.ScaffoldDestination.PARASHA_LIST ||
-        route is ShellRoute.ParashaReader
+        route is ShellRoute.ParashaReader ||
+        route is ShellRoute.TiqqunOccasionReader
     ) {
-        ParashaDestinationContent(
-            parashaRoute = route as? ShellRoute.ParashaReader,
-            state = state,
-            capsuleVisible = capsuleVisible,
-            windowMetrics = windowMetrics,
-            navigator = navigator,
-        )
+        ParashaDestination(route, state, capsuleVisible, windowMetrics, navigator)
     } else {
         ScaffoldScreen(
             route = route,
@@ -329,6 +333,27 @@ private fun ScaffoldDestinationContent(
             ),
         )
     }
+}
+
+/** The parasha list, weekly reader, or special-day occasion reader destination. */
+@Composable
+private fun ParashaDestination(
+    route: ShellRoute,
+    state: ShellState,
+    capsuleVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
+    navigator: ShellNavigator,
+) {
+    ParashaDestinationContent(
+        ParashaDestinationInput(
+            parashaRoute = route as? ShellRoute.ParashaReader,
+            occasionRoute = route as? ShellRoute.TiqqunOccasionReader,
+            state = state,
+            capsuleVisible = capsuleVisible,
+            windowMetrics = windowMetrics,
+            navigator = navigator,
+        ),
+    )
 }
 
 /** Creates the route-binding callbacks exactly like the imperative home binder did. */

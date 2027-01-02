@@ -1,6 +1,6 @@
 # Plan: תיקון קוראים in scroll layout
 
-**Status:** the website view is implemented; the native steps below are not.
+**Status:** the website view and first native iOS and Android readers are implemented, and the offline content pack exports the scroll layout. Android also renders the special-day readings and their Torah-scroll divisions from the bundled content database. The native readers still use the shared JSON asset for the scroll layout; moving them to the pack and deeper parity with the website remain planned.
 
 The scroll layout ([torah-scroll-layout.md](../data/torah-scroll-layout.md))
 is one shared source. Every client renders the same 245 columns of 42 rows and
@@ -46,8 +46,12 @@ computed as in the MAUI app and pinned to the same published schedule.
 Special days have pages of the same kind, with one scroll for each Sefer Torah
 taken out. The reader picks the division of the aliyot (Shabbat, weekday,
 custom or joined parasha), starting from the custom saved in the reader
-settings. The haftarah follows the scroll as vocalized text, since the row data
-covers the Torah only.
+settings.
+
+The haftarah lies below on a scroll of its own, in the same casing and views.
+No tradition says where its columns and rows begin, so `haftarah-scroll.ts`
+breaks them for even rows and keeps the open and closed sections. It shows one
+custom at a time, starting from the saved one.
 
 Possible later additions: the second festival days of the diaspora, joined
 parashot on one page, and recitation that follows the rows.
@@ -56,7 +60,7 @@ parashot on one page, and recitation that follows the rows.
 
 ### 1. Offline content pack
 
-Export the layout into the bundled scripture SQLite, next to the aliyah tables:
+The bundled scripture SQLite carries the layout next to the aliyah tables:
 
 - `tanah_scroll_row`: column, row, whether an open section ends it.
 - `tanah_scroll_block`: column, row, block, separator, and the first and last
@@ -65,30 +69,42 @@ Export the layout into the bundled scripture SQLite, next to the aliyah tables:
   corpus, special letter index and form.
 - `tanah_scroll_source`: provenance and license.
 
-The schema goes in `data/sqlite/tanah_structure.sql` and the writer in
+The schema lives in `data/sqlite/tanah_structure.sql` and the writer in
 `data/sefaria/pipelines/tanah-view/src/reading_units.rs`, called from
-`commands/sqlite.rs`. Add the layout JSON to the `perushim_pipeline` inputs in
-`devops/github/ci/determine-changes.ts`, then regenerate the pack and extend
-the bundled database contracts of both apps. Rust tests repeat the word
-coverage and letter-count checks.
+`commands/sqlite.rs`. The layout JSON is a `perushim_pipeline` input in
+`devops/github/ci/determine-changes.ts`; the regenerated pack is committed and
+verified against the canonical corpus. Rust tests repeat the word coverage and
+letter-count checks. Pinning the tables in the bundled database contracts of
+both apps and moving the native readers from the shared JSON asset to these
+tables are the remaining parts of this step.
 
 ### 2. Android
 
-`TikkunFlowView` wraps words greedily to the screen width, so its rows are not
-the rows of a scroll. In the Parasha reader, feed it the exported rows instead:
-one line per scroll row, scaled so the longest row fits, and the section and
-song spaces from the blocks. Draw the same two scroll exteriors. The greedy flow stays for books outside the Torah
-and for the chapter reader.
+The Parasha reader opens a unit as scroll columns: one line per scroll row,
+scaled so the longest row fits, with the section and song spaces from the
+blocks. It opens on the parasha's first row, keeps the open column and row when
+the view changes, and lets a scroll row peek at its vocalized text in place.
+A phone in portrait shows one side at a time, and tapping a vocalized row
+returns to the scroll spelling in the same place. Tablets and landscape can
+show both sides. The reader remembers whether the scroll sits on bare rollers
+or in a תיק. Its Haftarah lies below on a computed scroll of its own, one
+custom at a time starting from the saved custom. `TikkunFlowView` keeps its
+greedy flow for books outside the Torah and for the chapter reader.
 
-A phone in portrait shows one side at a time, and the existing tap that toggles
-the marks switches between the scroll spelling and the vocalized text without
-moving a row. Tablets and landscape show both sides.
+The Android catalog also lists the website's Eretz-Yisrael special days. Each
+occasion opens in the tiqqun reader with one surface per Sefer Torah taken
+out, the documented division of its aliyot, the editorial notes, and its
+Haftarah variants. Days without a Torah reading open directly on the Haftarah.
+
+Still to bring forward from the website: the Blender-rendered casing, pointer
+and cloth; and the remaining aliyah division choices of the weekly parashot.
 
 ### 3. iOS
 
-iOS has no tikkun mode. Add one to the Parasha unit pages
-(`ReadingUnitFlipBookPageView`), one scroll column per page, with the same
-toggle and scaling as Android.
+The Parasha unit pages have a first tikkun mode: one scroll column per page,
+with the same texts, scaling, casing choice, toggle and opening-row scroll as
+the website. It still needs the exported content pack instead of the JSON
+asset; richer casing imagery and special-day coverage can follow in both apps.
 
 ### 4. Existing MAUI app
 
@@ -96,6 +112,6 @@ It receives the regenerated pack only. Its tikkun mode stays as it is.
 
 ### Order
 
-Ship the content pack first, since both apps need it. Then Android, which
-already has a tikkun surface and settings, and iOS last. Each is its own pull
-request.
+Move both native readers from the shared JSON asset to the content pack next.
+Then deepen native parity with the website in separate Android and iOS pull
+requests.

@@ -9,6 +9,7 @@ import {
 	compareCoordinates,
 	rangeContainsCoordinate,
 } from "@/lib/reading/ranges";
+import { pointedSegment, segmentFlags } from "@/lib/tanach/niqqud";
 import layoutData from "./torah-scroll-layout.json";
 
 /**
@@ -45,6 +46,7 @@ export interface ScrollWord {
 	segmentIndex: number;
 	/** Vocalized qri, as displayed facing the scroll. */
 	pointed: string;
+	flags?: string;
 	/** Letters as written in the scroll; empty when written with the
 	 * previous word (צורישדי). Keeps the dots the scribe adds. */
 	written: string;
@@ -66,7 +68,7 @@ export interface ScrollRow {
 }
 
 export interface ScrollColumn {
-	/** 1-based column number, 1–245. */
+	/** 1-based column number; 1-245 in a Sefer Torah. */
 	number: number;
 	rows: ScrollRow[];
 	/** Width of the longest row in ems. */
@@ -107,7 +109,7 @@ const LETTER_WIDTHS: Record<string, number> = {
 };
 const WORD_SPACE = 0.3;
 /** Room the common column gives its rows; songs may need a wider one. */
-const COLUMN_WIDTH = 19.5;
+export const COLUMN_WIDTH = 19.5;
 
 export const INVERTED_NUN = "׆";
 
@@ -120,23 +122,46 @@ function blocksOf(row: string): string[] {
 	return row.replace(/\.$/, "").split(/[|/]/).filter(Boolean);
 }
 
-function pointedValue(segments: Segment[], index: number): string {
+function pointedValue(
+	segments: Segment[],
+	index: number,
+): Pick<ScrollWord, "pointed" | "flags"> {
 	const segment = segments[index] as Extract<Segment, { value: string }>;
-	if (segment.type === "qri") return segment.value;
-	return segments
-		.flatMap((candidate, candidateIndex) =>
-			candidate.type === "qri" &&
-			candidate.ktivOffset !== undefined &&
-			candidateIndex + candidate.ktivOffset === index
-				? [candidate.value]
-				: [],
-		)
-		.join(" ");
+	if (segment.type === "qri")
+		return { pointed: pointedSegment(segment), flags: segmentFlags(segment) };
+	const readings = segments.flatMap((candidate, candidateIndex) =>
+		candidate.type === "qri" &&
+		candidate.ktivOffset !== undefined &&
+		candidateIndex + candidate.ktivOffset === index
+			? [candidate]
+			: [],
+	);
+	return {
+		pointed: readings.map(pointedSegment).join(" "),
+		flags: readings
+			.map((part) =>
+				segmentFlags(part).padEnd(
+					part.value.replace(/[^א-ת]/gu, "").length,
+					"0",
+				),
+			)
+			.join(""),
+	};
 }
 
-function blockWords(block: string, ranges: ScriptureRange[]): ScrollWord[] {
-	const [start, end] = block.split("-").map(parseCoordinate);
-	const words: ScrollWord[] = [];
+/** A blank space the scribe leaves between two portions of the text. */
+export interface SectionBreak {
+	section: "ptuha" | "stuma";
+	inUnit: boolean;
+}
+
+/** The words and section breaks from one coordinate through another. */
+export function scanText(
+	start: Required<ScriptureCoordinate>,
+	end: Required<ScriptureCoordinate>,
+	ranges: ScriptureRange[],
+): (ScrollWord | SectionBreak)[] {
+	const found: (ScrollWord | SectionBreak)[] = [];
 	for (let perekId = start.perekId; perekId <= end.perekId; perekId++) {
 		const { pesukim } = getPerekByPerekId(perekId);
 		pesukim.forEach(({ segments }, pasukIndex) => {
@@ -145,17 +170,25 @@ function blockWords(block: string, ranges: ScriptureRange[]): ScrollWord[] {
 				if (
 					compareCoordinates(coordinate, start, "start") < 0 ||
 					compareCoordinates(coordinate, end, "start") > 0 ||
-					(segment.type !== "ktiv" && segment.type !== "qri") ||
 					// Read from the ktiv word that already represents it.
 					(segment.type === "qri" && segment.ktivOffset !== undefined)
 				) {
 					return;
 				}
+				const inUnit = ranges.some((range) =>
+					rangeContainsCoordinate(range, coordinate),
+				);
+				if (segment.type === "ptuha" || segment.type === "stuma") {
+					found.push({ section: segment.type, inUnit });
+					return;
+				}
 				const key = `${perekId}:${pasukIndex + 1}:${segmentIndex}`;
 				const isNun = segment.value.includes(INVERTED_NUN);
-				words.push({
+				found.push({
 					...coordinate,
-					pointed: isNun ? INVERTED_NUN : pointedValue(segments, segmentIndex),
+					...(isNun
+						? { pointed: INVERTED_NUN }
+						: pointedValue(segments, segmentIndex)),
 					written: isNun
 						? INVERTED_NUN
 						: (source.spelling[key] ??
@@ -163,14 +196,33 @@ function blockWords(block: string, ranges: ScriptureRange[]): ScrollWord[] {
 					...(source.specialLetters[key]
 						? { special: source.specialLetters[key] }
 						: {}),
-					inUnit: ranges.some((range) =>
-						rangeContainsCoordinate(range, coordinate),
-					),
+					inUnit,
 				});
 			});
 		});
 	}
-	return words;
+	return found;
+}
+
+export const isWord = (item: ScrollWord | SectionBreak): item is ScrollWord =>
+	"written" in item;
+
+function blockWords(block: string, ranges: ScriptureRange[]): ScrollWord[] {
+	const [start, end] = block.split("-").map(parseCoordinate);
+	return scanText(start, end, ranges).filter(isWord);
+}
+
+/** One row of the given word groups. */
+export function toRow(blocks: ScrollWord[][], isOpen: boolean): ScrollRow {
+	return {
+		blocks,
+		isOpen,
+		pesukim: blocks
+			.flat()
+			.filter((word) => word.segmentIndex === 0)
+			.map(({ perekId, pasuk }) => ({ perekId, pasuk })),
+		width: writtenWidth(blocks),
+	};
 }
 
 function writtenWidth(blocks: ScrollWord[][]): number {
@@ -202,20 +254,12 @@ export function getScrollColumns(ranges: ScriptureRange[]): ScrollColumn[] {
 		word.segmentIndex === 0;
 	return source.columns.flatMap((sourceRows, index) => {
 		if (!columnOverlaps(sourceRows, ranges)) return [];
-		const rows = sourceRows.map((sourceRow): ScrollRow => {
-			const blocks = blocksOf(sourceRow).map((block) =>
-				blockWords(block, ranges),
-			);
-			return {
-				blocks,
-				isOpen: sourceRow.endsWith("."),
-				pesukim: blocks
-					.flat()
-					.filter((word) => word.segmentIndex === 0)
-					.map(({ perekId, pasuk }) => ({ perekId, pasuk })),
-				width: writtenWidth(blocks),
-			};
-		});
+		const rows = sourceRows.map((sourceRow) =>
+			toRow(
+				blocksOf(sourceRow).map((block) => blockWords(block, ranges)),
+				sourceRow.endsWith("."),
+			),
+		);
 		const unitStartRow = rows.findIndex((row) =>
 			row.blocks.flat().some(isStart),
 		);

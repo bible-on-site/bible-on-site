@@ -146,7 +146,10 @@ internal class ShellNavigator(
                     SearchResultNavigator.Resolution.OpenPerekPicker -> openIndexPicker()
                 }
             }
-            state.readerSurface?.release()
+            state.readerSurface?.let { previous ->
+                state.readerInteractionRestore = previous.interactionSnapshot()
+                previous.release()
+            }
             val surface = installer.createSurface(route)
             surface?.onOpenPreferences = {
                 pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
@@ -172,6 +175,7 @@ internal class ShellNavigator(
         if (route !is ShellRoute.PerekReader) {
             state.readerSurface?.release()
             state.readerSurface = null
+            state.readerInteractionRestore = null
             state.pendingSearchReaderPerushLanding = null
         } else if (!readerSurfaceAvailable) {
             // A one-shot landing belongs transactionally to its accepted push:

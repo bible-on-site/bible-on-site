@@ -4,6 +4,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import com.tanah.daily929.dev.calendar.learning.jerusalemLearningDate
 import com.tanah.daily929.dev.parasha.ParashaCatalog
@@ -43,6 +44,7 @@ internal fun ParashaReaderHost(
     val navigation = input.chrome.navigation
     val adjacent = catalog.adjacentUnits(unit.unitId)
     val playback = rememberParashaPlayback(unit, uiState, state)
+    TiqqunLoadEffect(unit, uiState, scroll.readingModes.scrollEnabled)
     ParashaReaderContent(
         unit = unit,
         listState = remember(scroll, unit.unitId) { scroll.readerFor(unit.unitId) },
@@ -54,7 +56,7 @@ internal fun ParashaReaderHost(
             haftaraCustom = uiState.haftaraCustom,
             playback = playback.data,
         ),
-        display = parashaReaderDisplay(state, uiState.taamimTable, input.chrome.layout, scroll),
+        display = parashaReaderDisplay(state, uiState.taamimTable, input.chrome.layout, scroll, uiState.tiqqun),
         callbacks = ParashaReaderCallbacks(
             onShowPicker = onShowPicker,
             onOpenPerek = { scroll.openPerek(it, navigation.onOpenPerek) },
@@ -79,6 +81,14 @@ internal fun ParashaReaderHost(
     )
     playback.controller?.failure?.let { failure ->
         DivisionRecitationFailureDialog(failure) { playback.controller.clearFailure() }
+    }
+}
+
+/** The scroll columns load only once the reader opens the scroll. */
+@Composable
+private fun TiqqunLoadEffect(unit: ParashaUnit, uiState: ParashaUiState, scrollEnabled: Boolean) {
+    LaunchedEffect(unit, uiState, uiState.selectedUnitId, scrollEnabled) {
+        if (scrollEnabled && uiState.selectedUnitId == unit.unitId) uiState.loadTiqqun(weeklyTiqqunSource(unit))
     }
 }
 

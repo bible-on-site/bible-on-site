@@ -1,8 +1,24 @@
 # Niqqud
 
-This internal Rust library and CLI produce review candidates. They leave the
-Bible, recitation hashes and database unchanged. The first target is a known
-verse. Analysis of other Hebrew requires existing vowel points.
+The Rust library and CLI analyze pointed Hebrew. The default reader uses
+the local qri, grammatical rules and independent meteg evidence. Every
+decision addresses a Hebrew letter in a raw spoken segment. This leaves
+the database text, ketiv offsets and recitation hashes intact.
+
+## Local reader
+
+From `data/`, run `cargo run --release -p niqqud -- local PATH_TO_TANAH_VIEW`
+for verse-aware rules alone. Add `--geayot niqqud/print-geayot.json` for
+the default edition. See [regeneration and position format](../../docs/data/niqqud.md).
+The command emits one record per verse with raw segment numbers, originals,
+pointed words and rule findings. A final record supplies totals, source
+metadata and the ordered qri hash. No network access is needed.
+
+The site, apps and compiler do not consult MAM or a modern transcription
+of Letteris. The optional comparison commands below use separate formats
+and attribution. Keep their output outside the production build.
+
+## Comparison and analysis
 
 From `data/`, run the following commands. Only `fetch` and `fetch-letteris`
 need the network and `curl`. Give each a new path under an existing parent.
@@ -68,7 +84,24 @@ a word. Maqaf separates words for indexing.
   missing. Alignment and change counts measure agreement between editions.
   Accuracy against Simanim or a reviewed כסא רחמים corpus remains unmeasured.
 
-## Reader geayot
+## Print geayot
+
+The local reader accepts ordered locations checked against the qri digest,
+raw segment, letter index and expected consonant. It adds U+05BD only
+after stress, sheva and dagesh analysis. Existing strokes, accented letters,
+the name itself, short qamats, reduced vowels and adjacent alternatives
+are protected. A full holam or shuruq may put the stroke on the preceding
+consonant. A candidate in the last word must precede the existing silluq.
+The finding rule is `letteris_print_1866`.
+
+The scans were deskewed and split into columns and lines. A consonant
+recognizer aligned the lines with the local qri. Vertical shapes in the
+pointing band were checked for letter placement, competing marks and a
+matching stroke in the second copy. The position list also includes
+individually inspected Behar marks. A missing position supplies no
+evidence for removing a local mark.
+
+## Optional transcription comparison
 
 `read` streams all 23,204 MAM readings as JSON lines in OSIS key order,
 followed by a summary and attribution. Use the id to select a passage.
@@ -119,11 +152,24 @@ records hataf patah on the mem. [Answer 13919](https://ykr.org.il/question/13919
 applies the short-vowel rule and reads silent sheva. The same analysis of
 הַֽמְנַשֶּׁה and וְהַֽמְאַסֵּף is an inference from that pattern.
 
-In [בראשית כז לא](https://he.wikisource.org/wiki/בראשית_כז/הערות_נוסח#לא)
-and [נחמיה ט ה](https://he.wikisource.org/wiki/נחמיה_ט/הערות_נוסח#ה)
-MAM explicitly marks mobile sheva on resh. If verse alignment fails,
-the local hataf patah in תְּבָרֲכַנִּי or בָּרֲכוּ still supports this
-reading at those coordinates. No other points transfer from the reference.
+In בראשית כז לא and נחמיה ט ה the local hataf patah after qamats in
+תְּבָרֲכַנִּי and בָּרֲכוּ supports mobile sheva. Handle these from the
+source vowel before discarding the hataf shape.
+
+The local classifier follows כסא רחמים on an [audible coda](https://ykr.org.il/question/18748/),
+[closed syllables](https://ykr.org.il/question/5135/) and
+[unaccented כל](https://ykr.org.il/question/18066/). It distinguishes
+מָלְכוּ from the suffixed [infinitive](https://biblehub.com/hebrew/4427.htm)
+בְּמׇלְכוֹ and the [noun for food](https://biblehub.com/strongs/hebrew/402.htm)
+לְאׇכְלָה from אָכְלָה. Other lexical readings include
+[ירבעם](https://biblehub.com/strongs/hebrew/3379.htm),
+[חפני](https://biblehub.com/strongs/hebrew/2652.htm),
+[נכרי](https://biblehub.com/strongs/hebrew/5237.htm) and
+[חפשי](https://biblehub.com/strongs/hebrew/2670.htm).
+A possible sheva after an ordinary qamats is insufficient evidence by itself.
+The display copy follows [Nazir 23a](https://www.sefaria.org/Nazir.23a)
+for the extraordinary dot in בראשית יט לג and the first account in
+Minhat Shai on תהלים כז יג for the dots above and below לולא.
 
 When readings conflict, prefer a verified ruling of הרב מאיר מאזוז.
 Keep exceptions in `rules.rs` with their narrowest applicable scope and a test.
@@ -163,7 +209,7 @@ or apply these per-letter features. A standalone qadma stays a qadma.
 The second pashta of a pair marks the end of the word. Compare
 אַתָּ֨ה (שמות לד י), אַתָּה֙ (בראשית ג יד) and אַ֙תָּה֙ (בראשית לב יח).
 
-## Reference data
+## Optional reference data
 
 [Miqra according to the Masorah](https://bdenckla.github.io/MAM-basics/MAM-simple/reading-mam-simple.html)
 is a modern edition informed by the Aleppo Codex. The reference loader pins

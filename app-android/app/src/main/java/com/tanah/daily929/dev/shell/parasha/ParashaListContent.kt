@@ -1,251 +1,208 @@
 package com.tanah.daily929.dev.shell.parasha
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.parasha.ParashaCatalog
-import com.tanah.daily929.dev.parasha.ParashaDisplayBuilder
-import com.tanah.daily929.dev.parasha.ParashaSeferGroup
 import com.tanah.daily929.dev.parasha.ParashaUnit
+import com.tanah.daily929.dev.parasha.SpecialDayGroup
+import com.tanah.daily929.dev.parasha.SpecialDayReading
+import com.tanah.daily929.dev.shell.FluentGlyph
+import com.tanah.daily929.dev.shell.FluentIcons
 import com.tanah.daily929.dev.shell.automationResourceId
-import kotlinx.coroutines.launch
+import com.tanah.daily929.dev.shell.theme.MauiAccentOnDark
+import com.tanah.daily929.dev.shell.theme.MauiGray100
+import com.tanah.daily929.dev.shell.theme.MauiGray400
+import com.tanah.daily929.dev.shell.theme.MauiGray900
+import com.tanah.daily929.dev.shell.theme.MauiPrimary
+import com.tanah.daily929.dev.shell.theme.MauiSurfaceDark
 
 /**
- * Lists all 54 weekly Torah parashiyot grouped by their 5 Torah sefarim with
- * quick sefer-jump chips and canonical Torah range labels.
+ * Lists all 54 weekly Torah parashiyot grouped by their 5 Torah sefarim,
+ * mirroring the reference page's plain grouped collection.
  */
 @Composable
 internal fun ParashaListContent(
     catalog: ParashaCatalog,
     listState: LazyListState,
-    perekCatalog: PerekCatalog?,
     layout: ParashaLayout,
-    onSelectParasha: (Int) -> Unit,
+    perekCatalog: PerekCatalog?,
+    navigation: ParashaNavigation,
 ) {
     val seferGroups = remember(catalog) { catalog.seferGroups() }
-    val coroutineScope = rememberCoroutineScope()
-    var activeSeferId by remember(seferGroups) { mutableStateOf(seferGroups.firstOrNull()?.seferId) }
+    val specialDayGroups = remember(catalog) { catalog.specialDayGroups() }
     val maxWidthDp = layout.maxWidthDp
-    val topPadding = if (layout.capsuleVisible) CAPSULE_CLEARANCE_DP.dp else STANDARD_PADDING_DP.dp
-    val sectionStartIndexBySefer = remember(seferGroups) { seferStartIndices(seferGroups) }
+    val topPadding = if (layout.capsuleVisible) CAPSULE_CLEARANCE_DP.dp else PAGE_MARGIN_DP.dp
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .padding(top = topPadding)
             .automationResourceId("ParashaListScreen", COPY_PARASHA_TITLE),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ParashaListHeader(
-            seferGroups = seferGroups,
-            activeSeferId = activeSeferId,
-            maxWidthDp = maxWidthDp,
-            topPaddingDp = topPadding.value,
-            onSelectSefer = { seferId ->
-                activeSeferId = seferId
-                sectionStartIndexBySefer[seferId]?.let { targetIndex ->
-                    coroutineScope.launch { listState.animateScrollToItem(targetIndex) }
-                }
-            },
-        )
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .widthIn(max = maxWidthDp.dp)
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .automationResourceId("ParashaList"),
             contentPadding = PaddingValues(
-                start = STANDARD_PADDING_DP.dp,
-                end = STANDARD_PADDING_DP.dp,
-                bottom = LIST_BOTTOM_PADDING_DP.dp,
+                start = PAGE_MARGIN_DP.dp,
+                end = PAGE_MARGIN_DP.dp,
+                bottom = PAGE_MARGIN_DP.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(ROW_GAP_DP.dp),
         ) {
             for (group in seferGroups) {
                 item(key = "sefer-${group.seferId}") {
-                    SeferSectionHeader(group)
+                    SectionHeader(group.seferName)
                 }
                 items(items = group.units, key = { unit -> "parasha-${unit.unitId}" }) { unit ->
-                    ParashaListRow(
-                        unit = unit,
-                        rangeSummary = remember(unit, perekCatalog) {
-                            ParashaDisplayBuilder.rangeLabel(unit.torahRange, perekCatalog)
-                        },
-                        onClick = { onSelectParasha(unit.unitId) },
-                    )
+                    ParashaListRow(unit = unit, onClick = { navigation.onSelectParasha(unit.unitId) })
+                }
+            }
+            if (specialDayGroups.isNotEmpty()) {
+                item(key = "special-days-title") {
+                    SectionHeader(COPY_SPECIAL_DAYS_TITLE)
+                }
+                for (group in specialDayGroups) {
+                    item(key = "special-group-${group.name}") {
+                        SpecialDayGroupHeader(group)
+                    }
+                    items(items = group.readings, key = { reading -> "special-${reading.occasion.slug}" }) { reading ->
+                        SpecialDayListRow(
+                            reading = reading,
+                            subtitle = specialDayListSubtitle(reading, perekCatalog),
+                            onClick = { navigation.onSelectOccasion(reading.occasion.slug) },
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-private fun seferStartIndices(seferGroups: List<ParashaSeferGroup>): Map<Int, Int> = buildMap {
-    var index = 0
-    for (group in seferGroups) {
-        put(group.seferId, index)
-        index += 1 + group.units.size
-    }
-}
-
 @Composable
-private fun ParashaListHeader(
-    seferGroups: List<ParashaSeferGroup>,
-    activeSeferId: Int?,
-    maxWidthDp: Float,
-    topPaddingDp: Float,
-    onSelectSefer: (Int) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .widthIn(max = maxWidthDp.dp)
-            .fillMaxWidth()
-            .padding(horizontal = STANDARD_PADDING_DP.dp)
-            .padding(top = topPaddingDp.dp),
-    ) {
-        Text(
-            text = COPY_PARASHA_TITLE,
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.semantics { heading() },
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = COPY_PARASHA_SUBTITLE,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        SeferJumpRow(
-            groups = seferGroups,
-            activeSeferId = activeSeferId,
-            onSelectSefer = onSelectSefer,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun SeferJumpRow(
-    groups: List<ParashaSeferGroup>,
-    activeSeferId: Int?,
-    onSelectSefer: (Int) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        for (group in groups) {
-            FilterChip(
-                selected = group.seferId == activeSeferId,
-                onClick = { onSelectSefer(group.seferId) },
-                label = { Text(group.seferName) },
-                modifier = Modifier.heightIn(min = MIN_TOUCH_TARGET_DP.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SeferSectionHeader(group: ParashaSeferGroup) {
+private fun SectionHeader(title: String) {
     Text(
-        text = "${COPY_SEFER_PREFIX}${group.seferName} (${group.units.size})",
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
+        text = title,
+        fontSize = 17.sp,
+        fontWeight = FontWeight.Bold,
+        color = if (isSystemInDarkTheme()) MauiAccentOnDark else MauiPrimary,
         modifier = Modifier
-            .padding(top = 8.dp, bottom = 2.dp)
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)
             .semantics { heading() },
     )
 }
 
 @Composable
-private fun ParashaListRow(
-    unit: ParashaUnit,
-    rangeSummary: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        tonalElevation = 1.dp,
+private fun SpecialDayGroupHeader(group: SpecialDayGroup) {
+    Text(
+        text = group.name,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold,
+        color = MauiGray400,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = MIN_ROW_HEIGHT_DP.dp)
-            .automationResourceId("ParashaListItem", "${COPY_PARASHA_PREFIX}${unit.heading}"),
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 2.dp)
+            .semantics { heading() },
+    )
+}
+
+@Composable
+private fun ParashaListRow(unit: ParashaUnit, onClick: () -> Unit) {
+    CollectionListRow(
+        title = unit.heading,
+        subtitle = null,
+        automationId = "ParashaRow",
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun SpecialDayListRow(reading: SpecialDayReading, subtitle: String, onClick: () -> Unit) {
+    CollectionListRow(
+        title = reading.occasion.name,
+        subtitle = subtitle,
+        automationId = "SpecialDayRow-${reading.occasion.slug}",
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun CollectionListRow(title: String, subtitle: String?, automationId: String, onClick: () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (dark) MauiSurfaceDark else Color.White,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = MIN_TOUCH_TARGET_DP.dp)
+            .automationResourceId(automationId, title),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = unit.heading,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = title,
+                    fontSize = 16.sp,
+                    color = if (dark) MauiGray100 else MauiGray900,
+                    modifier = Modifier.automationResourceId("ParashaName"),
                 )
-                if (rangeSummary.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                subtitle?.let {
                     Text(
-                        text = rangeSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = it,
+                        fontSize = 13.sp,
+                        color = MauiGray400,
+                        modifier = Modifier.automationResourceId("SpecialDayReference"),
                     )
                 }
             }
-            if (unit.haftarot.size > 1) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                ) {
-                    Text(
-                        text = "${unit.haftarot.size} $COPY_HAFTARA_CUSTOMS_LABEL",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-            }
+            FluentGlyph(
+                glyph = FluentIcons.CHEVRON_CIRCLE_LEFT_SMALL,
+                color = MauiGray400,
+                size = 18.sp,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
         }
     }
 }
 
 private const val COPY_PARASHA_TITLE = "פרשה על הפרק"
-private const val COPY_PARASHA_SUBTITLE = "54 פרשות השבוע עם חלוקת עליות והפטרות לפי מנהג"
-private const val COPY_SEFER_PREFIX = "ספר "
-private const val COPY_HAFTARA_CUSTOMS_LABEL = "מנהגי הפטרה"
-private const val CAPSULE_CLEARANCE_DP = 68
-private const val STANDARD_PADDING_DP = 20
-private const val LIST_BOTTOM_PADDING_DP = 24
-private const val MIN_ROW_HEIGHT_DP = 56
+private const val COPY_SPECIAL_DAYS_TITLE = "ימים מיוחדים"
+private const val CAPSULE_CLEARANCE_DP = 80
+private const val PAGE_MARGIN_DP = 8
+private const val ROW_GAP_DP = 6

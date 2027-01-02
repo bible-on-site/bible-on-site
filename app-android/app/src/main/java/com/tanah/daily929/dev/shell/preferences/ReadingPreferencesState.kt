@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.tanah.daily929.dev.parasha.MinhagPreferences
+import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.preferences.AppPreferences
 import kotlin.math.roundToInt
 
@@ -18,12 +20,14 @@ internal enum class MaskChoice(val stored: String, val idSuffix: String, val lab
     CUSTOM("custom", "CustomRadio", "אחר:"),
 }
 
+/** The durable storage keys of one masked divine name. */
+internal data class MaskStorageKeys(val key: String, val customKey: String?)
+
 /** One divine name's row: its storage keys, contractual default and allowed replacements. */
 internal enum class MaskedName(
     val title: String,
     val idPrefix: String,
-    val key: String,
-    val customKey: String?,
+    val keys: MaskStorageKeys,
     val default: MaskChoice,
     val hyphenated: String,
     val choices: List<MaskChoice>,
@@ -31,8 +35,7 @@ internal enum class MaskedName(
     ELOHIM(
         "אלהים",
         "MaskElohim",
-        AppPreferences.KEY_MASK_ELOHIM,
-        AppPreferences.KEY_MASK_ELOHIM_CUSTOM,
+        MaskStorageKeys(AppPreferences.KEY_MASK_ELOHIM, AppPreferences.KEY_MASK_ELOHIM_CUSTOM),
         MaskChoice.HYPHEN,
         "א-להים",
         listOf(MaskChoice.AS_IS, MaskChoice.ELOKIM, MaskChoice.HYPHEN, MaskChoice.CUSTOM),
@@ -40,8 +43,7 @@ internal enum class MaskedName(
     YHWH(
         "יהוה",
         "MaskYhwh",
-        AppPreferences.KEY_MASK_YHWH,
-        AppPreferences.KEY_MASK_YHWH_CUSTOM,
+        MaskStorageKeys(AppPreferences.KEY_MASK_YHWH, AppPreferences.KEY_MASK_YHWH_CUSTOM),
         MaskChoice.HEH,
         "",
         listOf(MaskChoice.HEH, MaskChoice.DALET, MaskChoice.CUSTOM),
@@ -49,8 +51,7 @@ internal enum class MaskedName(
     EL(
         "אל",
         "MaskEl",
-        AppPreferences.KEY_MASK_EL,
-        null,
+        MaskStorageKeys(AppPreferences.KEY_MASK_EL, null),
         MaskChoice.HYPHEN,
         "א-ל",
         listOf(MaskChoice.AS_IS, MaskChoice.HYPHEN),
@@ -58,8 +59,7 @@ internal enum class MaskedName(
     SHADDAI(
         "שדי",
         "MaskShaddai",
-        AppPreferences.KEY_MASK_SHADDAI,
-        AppPreferences.KEY_MASK_SHADDAI_CUSTOM,
+        MaskStorageKeys(AppPreferences.KEY_MASK_SHADDAI, AppPreferences.KEY_MASK_SHADDAI_CUSTOM),
         MaskChoice.AS_IS,
         "שד-י",
         listOf(MaskChoice.AS_IS, MaskChoice.HYPHEN, MaskChoice.CUSTOM),
@@ -74,7 +74,10 @@ internal enum class MaskedName(
  * clamps to the contractual range before writing, because the percent and
  * spacing stores normalize out-of-range values back to their defaults.
  */
-internal class ReadingPreferencesState(private val preferences: AppPreferences) {
+internal class ReadingPreferencesState(
+    private val preferences: AppPreferences,
+    private val customPreferences: ParashaCustomPreferences? = null,
+) {
     private var masterState by mutableIntStateOf(masterPercentOf(preferences.fontFactor))
     private var pasukState by mutableIntStateOf(preferences.pasukFontPercent.roundToInt())
     private var perushState by mutableIntStateOf(preferences.perushFontPercent.roundToInt())
@@ -87,6 +90,13 @@ internal class ReadingPreferencesState(private val preferences: AppPreferences) 
     private var backButtonState by mutableIntStateOf(preferences.inAppBackButton)
     private var perekToLoadState by mutableIntStateOf(preferences.perekToLoad)
     private var masoraState by mutableStateOf(preferences.masoraMenuEnabled)
+    private var qriynotState by mutableStateOf(preferences.qriynotEnabled)
+    private var inlineLimitState by mutableIntStateOf(preferences.inlineCommentaryLimit)
+    private var aliyahCustomState by mutableStateOf(customPreferences?.aliyahCustom ?: MinhagPreferences.ALL_CUSTOMS)
+    private var haftaraCustomState by mutableStateOf(customPreferences?.haftaraCustom ?: MinhagPreferences.ALL_CUSTOMS)
+
+    /** Whether the מנהגי קריאה card can edit the shared parasha custom store. */
+    val minhagEditable: Boolean get() = customPreferences != null
 
     var masterPercent: Int
         get() = masterState
@@ -153,13 +163,13 @@ internal class ReadingPreferencesState(private val preferences: AppPreferences) 
 
     fun select(name: MaskedName, choice: MaskChoice) {
         choiceState = choiceState + (name to choice)
-        preferences.putDivineNameMaskOption(name.key, choice.stored)
+        preferences.putDivineNameMaskOption(name.keys.key, choice.stored)
     }
 
     fun custom(name: MaskedName): String = customState.getValue(name)
 
     fun updateCustom(name: MaskedName, text: String) {
-        val key = name.customKey ?: return
+        val key = name.keys.customKey ?: return
         val capped = text.take(AppPreferences.MAX_MASK_CUSTOM_LENGTH)
         customState = customState + (name to capped)
         preferences.putDivineNameMaskOption(key, capped)
@@ -186,14 +196,53 @@ internal class ReadingPreferencesState(private val preferences: AppPreferences) 
             preferences.masoraMenuEnabled = value
         }
 
+    var qriynotEnabled: Boolean
+        get() = qriynotState
+        set(value) {
+            qriynotState = value
+            preferences.qriynotEnabled = value
+        }
+
+    var inlineCommentaryLimit: Int
+        get() = inlineLimitState
+        set(value) {
+            inlineLimitState = value.coerceIn(
+                AppPreferences.INLINE_COMMENTARY_LIMIT_MIN,
+                AppPreferences.INLINE_COMMENTARY_LIMIT_MAX,
+            )
+            preferences.inlineCommentaryLimit = inlineLimitState
+        }
+
+    /** Persisted aliyah custom shared with the parasha reader and cloud sync. */
+    var aliyahCustom: String
+        get() = aliyahCustomState
+        set(value) {
+            val normalized = MinhagPreferences.normalizeAliyahCustom(value)
+            if (normalized == aliyahCustomState) return
+            aliyahCustomState = normalized
+            customPreferences?.aliyahCustom = normalized
+            preferences.notifyExternalWrite()
+        }
+
+    /** Persisted Haftarah custom shared with the parasha reader and cloud sync. */
+    var haftaraCustom: String
+        get() = haftaraCustomState
+        set(value) {
+            val normalized = MinhagPreferences.normalizeHaftaraCustom(value)
+            if (normalized == haftaraCustomState) return
+            haftaraCustomState = normalized
+            customPreferences?.haftaraCustom = normalized
+            preferences.notifyExternalWrite()
+        }
+
     private fun storedChoice(name: MaskedName): MaskChoice {
-        val stored = preferences.divineNameMaskOption(name.key, name.default.stored)
+        val stored = preferences.divineNameMaskOption(name.keys.key, name.default.stored)
         // Unknown stored values render as-is in the reader, so the picker must say so too.
         return MaskChoice.entries.firstOrNull { it.stored == stored } ?: MaskChoice.AS_IS
     }
 
     private fun storedCustom(name: MaskedName): String =
-        name.customKey?.let(preferences::divineNameMaskCustom).orEmpty()
+        name.keys.customKey?.let(preferences::divineNameMaskCustom).orEmpty()
 
     private fun clampPercent(value: Int): Int = value.coerceIn(MIN_PERCENT, MAX_PERCENT)
 

@@ -35,6 +35,22 @@ public class TikkunKorimTextBuilderTests
         {
             TikkunKorimTextBuilder.StripMarks("כָּל־הָאָרֶץ׃")
                 .Should().Be("כל־הארץ׃");
+            TikkunKorimTextBuilder.StripMarks("עֲבָדִ֑\u034fֽים׃").Should().Be("עבדים׃");
+        }
+
+        [Fact]
+        public void hiding_marks_preserves_the_inverted_nun_after_bamidbar_10_34()
+        {
+            TikkunKorimTextBuilder.StripMarks("בְּנָסְעָ֖ם מִן־הַֽמַּחֲנֶֽה׃ (׆)")
+                .Should().Be("בנסעם מן־המחנה׃ (׆)");
+        }
+
+        [Theory]
+        [InlineData("אֲ\u200cֽשֶׁר־")]
+        [InlineData("אֲ\u200dֽשֶׁר־")]
+        public void hiding_meteg_also_removes_its_positioning_control(string marked)
+        {
+            TikkunKorimTextBuilder.StripMarks(marked).Should().Be("אשר־");
         }
 
         [Fact]

@@ -12,17 +12,19 @@ import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
 import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
+import com.tanah.daily929.dev.parasha.AuxiliaryReading
 import com.tanah.daily929.dev.parasha.MinhagPreferences
 import com.tanah.daily929.dev.parasha.ParashaCatalog
-import com.tanah.daily929.dev.parasha.ParashaCatalogLoader
 import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.parasha.ParashaDisplayBuilder
 import com.tanah.daily929.dev.parasha.ParashaDisplayRow
 import com.tanah.daily929.dev.parasha.ParashaUnit
+import com.tanah.daily929.dev.parasha.SpecialDayReading
+import com.tanah.daily929.dev.parasha.loadParashaCatalog
+import com.tanah.daily929.dev.parasha.tiqqunScrollTitle
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reader.data.Pasuk
-import com.tanah.daily929.dev.reader.data.PesukimLoader
 import com.tanah.daily929.dev.reader.text.DivineNameMaskOption
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.NameReplacement
@@ -37,6 +39,7 @@ import java.util.concurrent.Executors
 internal class ParashaNavigation(
     val onSelectParasha: (Int) -> Unit,
     val onOpenPerek: (Int) -> Unit,
+    val onSelectOccasion: (String) -> Unit,
 )
 
 internal fun parashaReaderActions(
@@ -102,11 +105,11 @@ internal class ParashaUiState(
     preferenceStore: PreferenceKeyValueStore,
 ) {
     private val appContext = context.applicationContext
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainThread = MainThreadPoster()
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private val customPreferences = ParashaCustomPreferences(preferenceStore)
+    private val payloadBuilder = ParashaPayloadBuilder(appContext, perekCatalog)
     private var loadGeneration = 0
-    private var disposed = false
 
     /** Whether the initial parasha catalog load is still running. */
     var catalogLoading by mutableStateOf(true)
@@ -116,8 +119,12 @@ internal class ParashaUiState(
     var catalog by mutableStateOf<ParashaCatalog?>(null)
         private set
 
-    /** Currently open parasha unit id, or null while showing the 54-unit list. */
+    /** Currently open parasha unit id, or null while showing the list or a special day. */
     var selectedUnitId by mutableStateOf<Int?>(null)
+        private set
+
+    /** Currently open special-day slug, or null while showing the list or a weekly parasha. */
+    var selectedSpecialSlug by mutableStateOf<String?>(null)
         private set
 
     /** Whether the active parasha's scripture rows are loading. */
@@ -140,6 +147,9 @@ internal class ParashaUiState(
     var haftaraCustom by mutableStateOf(customPreferences.haftaraCustom)
         private set
 
+    /** Scroll columns and scroll choices of the open parasha. */
+    val tiqqun = TiqqunState(preferenceStore)
+
     /** Bundled עשרת הדברות cantillation variants table for Tachton/Elyon modes. */
     var taamimTable by mutableStateOf<TaamimVariantsTable?>(null)
         private set
@@ -148,11 +158,11 @@ internal class ParashaUiState(
     fun loadCatalog() {
         catalogLoading = true
         executor.execute {
-            val loaded = openTanahDatabase { database -> ParashaCatalogLoader.load(database) }
+            val loaded = openTanahDatabase(appContext) { database -> loadParashaCatalog(database) }
             val loadedTaamim = runCatching {
                 appContext.assets.open(TaamimVariantsTable.ASSET_NAME).use { TaamimVariantsTable.load(it) }
             }.getOrNull()
-            postIfAlive {
+            mainThread.post {
                 catalog = loaded
                 taamimTable = loadedTaamim
                 catalogLoading = false
@@ -163,13 +173,25 @@ internal class ParashaUiState(
     /** Opens [unitId] in the parasha reader and loads its scripture rows. */
     fun openParasha(unitId: Int) {
         selectedUnitId = unitId
+        selectedSpecialSlug = null
         reloadSelectedUnitRows()
     }
 
-    /** Returns from the parasha reader to the 54-unit list. */
+    /** Opens special day [slug]; its tiqqun content loads directly rather than as scripture rows. */
+    fun openSpecialDay(slug: String) {
+        loadGeneration += 1
+        selectedUnitId = null
+        selectedSpecialSlug = slug
+        rows = emptyList()
+        playbackPasukim = emptyMap()
+        rowsLoading = false
+    }
+
+    /** Returns from any parasha or special-day reader to the unified list. */
     fun closeParasha() {
         loadGeneration += 1
         selectedUnitId = null
+        selectedSpecialSlug = null
         rows = emptyList()
         playbackPasukim = emptyMap()
         rowsLoading = false
@@ -201,10 +223,43 @@ internal class ParashaUiState(
         }
     }
 
+    /** Pulls edits made in the preferences screen from the shared store into this live reader. */
+    fun refreshCustomsFromStore() {
+        val storedAliyah = customPreferences.aliyahCustom
+        val storedHaftara = customPreferences.haftaraCustom
+        if (storedAliyah == aliyahCustom && storedHaftara == haftaraCustom) {
+            return
+        }
+        aliyahCustom = storedAliyah
+        haftaraCustom = storedHaftara
+        if (selectedUnitId != null) {
+            reloadSelectedUnitRows()
+        }
+    }
+
     /** Releases the background loader thread. */
     fun dispose() {
-        disposed = true
+        mainThread.dispose()
         executor.shutdown()
+    }
+
+    /** Loads the Torah and Haftarah scrolls of [source] into [tiqqun], unless they are already there. */
+    fun loadTiqqun(source: TiqqunLoadSource) {
+        if (tiqqun.isLoaded(source.key)) return
+        executor.execute {
+            val payload = payloadBuilder.buildTiqqunPayload(source.requests, source.haftarot, playbackPasukim)
+            mainThread.post {
+                val selectedKey =
+                    selectedUnitId?.let(::parashaReadingKey) ?: selectedSpecialSlug?.let(::specialReadingKey)
+                if (selectedKey == source.key) {
+                    tiqqun.show(
+                        source.key,
+                        payload?.torahScrolls.orEmpty(),
+                        payload?.haftarahScrolls.orEmpty(),
+                    )
+                }
+            }
+        }
     }
 
     private fun reloadSelectedUnitRows() {
@@ -214,8 +269,8 @@ internal class ParashaUiState(
         val activeHaftara = haftaraCustom
         rowsLoading = true
         executor.execute {
-            val built = buildUnitRows(unit, activeAliyah, activeHaftara)
-            postIfAlive {
+            val built = payloadBuilder.buildUnitRows(unit, activeAliyah, activeHaftara)
+            mainThread.post {
                 if (generation == loadGeneration) {
                     rows = built.rows
                     playbackPasukim = built.pasukim
@@ -225,46 +280,75 @@ internal class ParashaUiState(
         }
     }
 
-    private fun buildUnitRows(
-        unit: ParashaUnit,
-        activeAliyah: String,
-        activeHaftara: String,
-    ): ParashaUnitPayload = openTanahDatabase { database ->
-        val cache = mutableMapOf<Int, List<Pasuk>>()
-        val rows = ParashaDisplayBuilder.buildRows(
-            unit = unit,
-            catalog = perekCatalog,
-            aliyahCustom = activeAliyah,
-            haftaraCustom = activeHaftara,
-            loadPasukim = { perekId -> cache.getOrPut(perekId) { PesukimLoader.load(database, perekId) } },
-        )
-        ParashaUnitPayload(rows, cache.toMap())
-    } ?: ParashaUnitPayload(emptyList(), emptyMap())
+}
 
-    private data class ParashaUnitPayload(
-        val rows: List<ParashaDisplayRow>,
-        val pasukim: Map<Int, List<Pasuk>>,
-    )
+/** Posts loader results on the main thread until its owner is disposed. */
+private class MainThreadPoster {
+    private val handler = Handler(Looper.getMainLooper())
+    private var disposed = false
 
-    private fun <T> openTanahDatabase(block: (com.tanah.daily929.dev.content.SqliteDatabase) -> T): T? {
-        val sourceVersion = "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"
-        val bundled = AndroidContentDatabaseFactory.create(
-            appContext,
-            BundledContentDatabaseContracts.TANAH_VIEW,
-            sourceVersion,
-        )
-        return when (val opened = bundled.open()) {
-            is ContentDatabaseOpenResult.Unavailable -> null
-            is ContentDatabaseOpenResult.Ready -> opened.database.use(block)
-        }
-    }
-
-    private fun postIfAlive(action: () -> Unit) {
-        mainHandler.post {
+    fun post(action: () -> Unit) {
+        handler.post {
             if (!disposed) {
                 action()
             }
         }
+    }
+
+    fun dispose() {
+        disposed = true
+    }
+}
+
+/** Opens the bundled Tanah content database, or null when this build cannot serve it. */
+/** Identity, Torah surfaces, and Haftarah variants of one tiqqun reading to load. */
+internal class TiqqunLoadSource(
+    val key: String,
+    val requests: List<TiqqunTorahScrollRequest>,
+    val haftarot: List<AuxiliaryReading>,
+)
+
+/** The single-scroll tiqqun load source of weekly parasha [unit]. */
+internal fun weeklyTiqqunSource(unit: ParashaUnit) = TiqqunLoadSource(
+    key = parashaReadingKey(unit.unitId),
+    requests = listOf(
+        TiqqunTorahScrollRequest(
+            surfaceId = TIQQUN_SURFACE_TORAH,
+            ranges = listOf(unit.torahRange),
+            title = null,
+            scrollIndex = 0,
+        ),
+    ),
+    haftarot = unit.haftarot,
+)
+
+/** The multi-scroll tiqqun load source of special-day [reading]. */
+internal fun specialTiqqunSource(reading: SpecialDayReading) = TiqqunLoadSource(
+    key = specialReadingKey(reading.occasion.slug),
+    requests = reading.scrolls.mapIndexed { index, ranges ->
+        TiqqunTorahScrollRequest(
+            surfaceId = "torah-$index",
+            ranges = ranges,
+            title = tiqqunScrollTitle(index),
+            scrollIndex = index,
+        )
+    },
+    haftarot = reading.occasion.haftarot,
+)
+
+internal fun <T> openTanahDatabase(
+    context: Context,
+    block: (com.tanah.daily929.dev.content.SqliteDatabase) -> T,
+): T? {
+    val sourceVersion = "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"
+    val bundled = AndroidContentDatabaseFactory.create(
+        context,
+        BundledContentDatabaseContracts.TANAH_VIEW,
+        sourceVersion,
+    )
+    return when (val opened = bundled.open()) {
+        is ContentDatabaseOpenResult.Unavailable -> null
+        is ContentDatabaseOpenResult.Ready -> opened.database.use(block)
     }
 }
 

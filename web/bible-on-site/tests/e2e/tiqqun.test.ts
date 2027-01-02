@@ -100,7 +100,9 @@ test.describe("תיקון קוראים", () => {
 		// A press before hydration is lost, so press until it takes.
 		await expect(async () => {
 			await page.locator("label", { has: tik }).click();
-			await expect(page.locator('[data-casing="tik"]')).toBeVisible({
+			await expect(
+				page.locator('[data-scroll="0"] [data-casing="tik"]'),
+			).toBeVisible({
 				timeout: 1000,
 			});
 		}).toPass();
@@ -117,8 +119,10 @@ test.describe("תיקון קוראים", () => {
 				JSON.stringify({ view: "scroll", casing }),
 			);
 			await page.goto(unitPath("יתרו"));
-			await expect(page.locator(`[data-casing="${casing}"]`)).toBeVisible();
-			const arrows = page.locator("[data-step]");
+			await expect(
+				page.locator(`[data-scroll="0"] [data-casing="${casing}"]`),
+			).toBeVisible();
+			const arrows = page.locator('[data-scroll="0"] [data-step]');
 			await expect(arrows).toHaveCount(2);
 			for (const top of [0, 1200]) {
 				await page.evaluate(
@@ -151,6 +155,30 @@ test.describe("תיקון קוראים", () => {
 		).toBeAttached();
 	});
 
+	test("goes to the haftarah and opens the scroll of another custom", async ({
+		page,
+	}) => {
+		await page.goto(unitPath("בראשית"));
+		await page.getByRole("link", { name: "הפטרה", exact: true }).click();
+		const haftarah = page.locator("#haftarah");
+		await expect(page.locator("#haftarah-heading")).toBeInViewport();
+		const temani = haftarah.getByRole("region", { name: /תימנים$/ });
+		// A press before hydration is lost, so press until it takes.
+		await expect(async () => {
+			await haftarah.getByRole("button", { name: /^תימנים/ }).click();
+			await expect(temani).toBeVisible({ timeout: 1000 });
+		}).toPass();
+		// No row outgrows its column, on either side.
+		await page.getByText("זה מול זה").click();
+		const overflow = await temani.evaluate(
+			(parchment) =>
+				Array.from(parchment.querySelectorAll("[data-row]")).filter(
+					(row) => row.scrollWidth > row.clientWidth + 1,
+				).length,
+		);
+		expect(overflow).toBe(0);
+	});
+
 	test("rolls to the next column with the roller", async ({ page }) => {
 		await page.goto(unitPath("נח"));
 		const parchment = page.getByRole("region", { name: "עמודי ספר התורה" });
@@ -162,14 +190,20 @@ test.describe("תיקון קוראים", () => {
 			),
 		);
 		await expect(async () => {
-			await page.getByRole("button", { name: "גלילה לעמוד הבא" }).click();
+			await page
+				.locator('[data-scroll="0"]')
+				.getByRole("button", { name: "גלילה לעמוד הבא" })
+				.click();
 			await expect
 				.poll(position, { timeout: 1000 })
 				.toBeLessThanOrEqual(nextColumn + 1);
 		}).toPass();
 		// A press repeated around hydration may have rolled two columns.
 		await expect(async () => {
-			await page.getByRole("button", { name: "גלילה לעמוד הקודם" }).click();
+			await page
+				.locator('[data-scroll="0"]')
+				.getByRole("button", { name: "גלילה לעמוד הקודם" })
+				.click();
 			await expect.poll(position, { timeout: 1000 }).toBeGreaterThan(-100);
 		}).toPass();
 	});

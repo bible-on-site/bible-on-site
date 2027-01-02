@@ -29,7 +29,7 @@ final class TanahDaily929UITests: XCTestCase {
 
         let termsButton = app.buttons["HomeTerms"]
         XCTAssertTrue(termsButton.waitForExistence(timeout: 5))
-        termsButton.tap()
+        tapWhenNavigationIdle(termsButton, in: app)
 
         XCTAssertTrue(app.navigationBars["תנאי שימוש ופרטיות"].waitForExistence(timeout: 5))
         captureScreenshot(name: "after-destination-native-navigation")
@@ -38,18 +38,20 @@ final class TanahDaily929UITests: XCTestCase {
         let homeButton = app.buttons["TopBarHomeButton"]
         XCTAssertTrue(homeButton.exists)
 
-        homeButton.tap()
+        tapWhenNavigationIdle(homeButton, in: app)
         XCTAssertTrue(app.buttons["HomeGlobalSearch"].waitForExistence(timeout: 5))
 
         let searchButton = app.buttons["HomeGlobalSearch"]
-        searchButton.tap()
+        tapWhenNavigationIdle(searchButton, in: app)
         XCTAssertTrue(app.navigationBars["חיפוש"].waitForExistence(timeout: 5))
         XCTAssertTrue(backButton.waitForExistence(timeout: 5))
-        backButton.tap()
+        tapWhenNavigationIdle(backButton, in: app)
         XCTAssertTrue(app.buttons["HomeDailyPerek"].waitForExistence(timeout: 5))
 
-        searchButton.tap()
+        tapWhenNavigationIdle(searchButton, in: app)
         XCTAssertTrue(app.navigationBars["חיפוש"].waitForExistence(timeout: 5))
+        // UIKit's interactive-pop recognizer vetoes the swipe until the push settles.
+        waitForInteractivePopReadiness(in: app)
         let window = app.windows.firstMatch
         let trailingEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: 0.5))
         // UIKit correctly cancels a shallow interactive pop. Drive past its
@@ -124,6 +126,7 @@ final class TanahDaily929UITests: XCTestCase {
         XCTAssertTrue(source.exists)
         let nextButton = app.buttons["ReaderNextPerek"]
         performProgrammaticTurn(source: source, nextButton: nextButton)
+        assertReaderSource(source, equals: "בראשית ב")
         captureScreenshot(name: "after-reader-flip-book-programmatic-turn")
 
         let primary = app.descendants(matching: .any).matching(identifier: "ReaderPrimaryPane").firstMatch
@@ -143,19 +146,30 @@ final class TanahDaily929UITests: XCTestCase {
     }
 
     @MainActor
-    func performProgrammaticTurn(source: XCUIElement, nextButton: XCUIElement) {
-        let initialSource = source.label
-        XCTAssertTrue(nextButton.waitForExistence(timeout: 5))
-        nextButton.tap()
-        let changedPredicate = NSPredicate(format: "label != %@", initialSource)
-        expectation(for: changedPredicate, evaluatedWith: source)
-        waitForExpectations(timeout: 5)
-    }
+    func testReaderInteractiveHebrewCurlDirectionRoundTrip() {
+        let app = launchIsolatedApp(homePerekID: 2)
 
-    // The reader uses the detail width left after the sidebar. Narrow iPads use the sheet too.
-    @MainActor
-    private func expectsSpread(in flipBook: XCUIElement) -> Bool {
-        UIDevice.current.userInterfaceIdiom == .pad && flipBook.frame.width >= 800
+        let dailyPerek = app.buttons["HomeDailyPerek"]
+        XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
+        dailyPerek.tap()
+
+        let flipBook = app.descendants(matching: .any).matching(identifier: "ReaderFlipBook").firstMatch
+        XCTAssertTrue(flipBook.waitForExistence(timeout: 8))
+        let scrollBook = app.descendants(matching: .any).matching(identifier: "ReaderFlipBookScroll")
+            .firstMatch
+        XCTAssertFalse(scrollBook.exists)
+        let source = app.descendants(matching: .any).matching(identifier: "ReaderPerekSource").firstMatch
+        assertReaderSource(source, equals: "בראשית ב")
+        verifySpreadPairing(app: app, flipBook: flipBook, source: source)
+
+        dragHebrewTurn(on: flipBook, advancing: true)
+        assertReaderSource(source, equals: "בראשית ג")
+        verifySpreadPairing(app: app, flipBook: flipBook, source: source)
+        captureScreenshot(name: "after-reader-hebrew-curl-rightward-advance")
+
+        dragHebrewTurn(on: flipBook, advancing: false)
+        assertReaderSource(source, equals: "בראשית ב")
+        verifySpreadPairing(app: app, flipBook: flipBook, source: source)
     }
 
     @MainActor
@@ -270,74 +284,47 @@ final class TanahDaily929UITests: XCTestCase {
         let end = surface.coordinate(withNormalizedOffset: CGVector(dx: toX, dy: 0.48))
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: hold)
     }
-
-    func captureScreenshot(name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
 }
 
 extension TanahDaily929UITests {
     @MainActor
-    private func verifyPreferencesUpdateMasoraTile(app: XCUIApplication) {
-        let preferences = app.buttons["HomePreferences"]
-        let masora = app.buttons["HomeMasora"]
-        let back = app.buttons["TopBarBackButton"]
-        let toggle = app.switches["MasoraMenuEnabled"]
-        // XCTest reports the whole RTL Form row; the switch is inset from its left edge.
-        let switchControl = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .withOffset(CGVector(dx: 40, dy: 0))
-
-        preferences.tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertEqual(toggle.value as? String, "0")
-        switchControl.tap()
-        XCTAssertEqual(toggle.value as? String, "1")
-        captureScreenshot(name: "after-preferences-masora-enabled")
-        verifyScripturePreferences(app: app)
-        back.tap()
-        XCTAssertTrue(masora.waitForExistence(timeout: 5))
-
-        preferences.tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        switchControl.tap()
-        XCTAssertEqual(toggle.value as? String, "0")
-        back.tap()
-        XCTAssertTrue(preferences.waitForExistence(timeout: 5))
-        XCTAssertFalse(masora.exists)
+    private func waitForInteractivePopReadiness(in app: XCUIApplication) {
+        let probe = app.descendants(matching: .any).matching(identifier: "ShellNavigationInteractionProbe").firstMatch
+        let readiness = NSPredicate(format: "value == %@", "interactive-pop-ready")
+        expectation(for: readiness, evaluatedWith: probe)
+        waitForExpectations(timeout: 5)
     }
 
     @MainActor
     private func verifySearchResultNavigation(app: XCUIApplication) {
-        app.buttons["HomeGlobalSearch"].tap()
+        tapWhenNavigationIdle(app.buttons["HomeGlobalSearch"], in: app)
         let input = app.textFields["HomeSearchInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
+        waitForNavigationIdle(in: app)
         let termsResult = app.buttons["SearchResult-terms"]
         XCTAssertFalse(termsResult.exists)
         input.tap()
         input.typeText("terms\n")
         XCTAssertTrue(termsResult.waitForExistence(timeout: 5))
         captureScreenshot(name: "after-search-query-results")
-        termsResult.tap()
+        tapWhenNavigationIdle(termsResult, in: app)
         XCTAssertTrue(app.navigationBars["תנאי שימוש ופרטיות"].waitForExistence(timeout: 5))
-        app.buttons["TopBarHomeButton"].tap()
+        tapWhenNavigationIdle(app.buttons["TopBarHomeButton"], in: app)
     }
 
     @MainActor
     private func verifyNativeCatalogLists(app: XCUIApplication) {
         let moadim = app.buttons["HomeMoadim"]
         XCTAssertTrue(moadim.waitForExistence(timeout: 5))
-        moadim.tap()
+        tapWhenNavigationIdle(moadim, in: app)
         XCTAssertTrue(app.scrollViews["MoadimList"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["MoadimListRetry"].exists, app.buttons.debugDescription)
         captureScreenshot(name: "after-native-moadim-list-offline")
-        app.buttons["TopBarBackButton"].tap()
+        tapWhenNavigationIdle(app.buttons["TopBarBackButton"], in: app)
 
         let authors = app.buttons["HomeAuthors"]
         XCTAssertTrue(authors.waitForExistence(timeout: 5))
-        authors.tap()
+        tapWhenNavigationIdle(authors, in: app)
         XCTAssertTrue(app.textFields["AuthorsSearchInput"].waitForExistence(timeout: 5))
         captureScreenshot(name: "after-native-authors-list")
     }

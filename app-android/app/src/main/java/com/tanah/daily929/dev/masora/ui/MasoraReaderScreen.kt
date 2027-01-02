@@ -133,7 +133,7 @@ internal fun MasoraReaderScreen(
             modifier = Modifier.fillMaxSize()
                 .automationResourceId("MasoraReaderSurface")
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = if (capsuleVisible) 64.dp else 16.dp),
+                .padding(top = if (capsuleVisible) 72.dp else 16.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
             val loaded = catalog
@@ -229,9 +229,10 @@ private fun MasoraUnitReading(
     val preferences = dependencies.preferences
     val recitationEnvironment = dependencies.recitationEnvironment
     val preferenceVersion = dependencies.preferenceVersion
+    val assets = LocalContext.current.assets
     val reading by produceState<MasoraUnitPayload?>(null, database, unit) {
         value = database.read { db ->
-            MasoraUnitText.buildPayload(unit) { PesukimLoader.load(db, it) }
+            MasoraUnitText.buildPayload(unit) { PesukimLoader.load(db, it, assets) }
         } ?: MasoraUnitPayload(emptyList(), emptyMap())
     }
     val playbackKey = MasoraRecitation.playbackKey(unit)
@@ -289,7 +290,7 @@ private fun MasoraRows(
 ) {
     var focusedRow by remember(rows) { mutableIntStateOf(-1) }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().automationResourceId("MasoraRowsList"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(rows) { index, row ->

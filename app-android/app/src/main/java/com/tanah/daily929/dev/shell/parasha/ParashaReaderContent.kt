@@ -43,6 +43,7 @@ import com.tanah.daily929.dev.parasha.ParashaUnit
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.TaamimMode
+import com.tanah.daily929.dev.reader.ui.TextMeasurementPrefetch
 import com.tanah.daily929.dev.shell.DivisionReaderActions
 import com.tanah.daily929.dev.shell.DivisionReaderControl
 import com.tanah.daily929.dev.shell.DivisionReaderControls
@@ -66,14 +67,22 @@ internal class ParashaLayout(val capsuleVisible: Boolean, windowMetrics: ShellWi
     val maxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics)
 }
 
+internal class ParashaReaderInteraction(
+    val modes: ParashaReadingModes,
+    val selection: ParashaSelection,
+    val tiqqun: TiqqunState,
+)
+
 internal class ParashaDisplay(
     val perekCatalog: PerekCatalog?,
     val preferences: AppPreferences?,
     val inputs: PasukDisplayInputs,
     val layout: ParashaLayout,
-    val modes: ParashaReadingModes,
-    val selection: ParashaSelection,
-)
+    val interaction: ParashaReaderInteraction,
+) {
+    val modes get() = interaction.modes
+    val selection get() = interaction.selection
+}
 
 internal class ParashaRowText(display: ParashaDisplay) {
     val inputs = display.inputs
@@ -124,18 +133,12 @@ internal fun ParashaReaderContent(
             ParashaTitleAndJumpRow(
                 heading = unit.heading,
                 torahRangeLabel = torahRangeLabel,
-                hasHaftara = firstHaftaraIndex >= 0,
+                hasHaftara = firstHaftaraIndex >= 0 && !display.modes.scrollEnabled,
                 playback = data.playback,
                 actions = titleActions,
             )
         }
-        CustomSelectorPanel(
-            aliyahCustom = data.aliyahCustom,
-            haftaraCustom = data.haftaraCustom,
-            maxWidthDp = maxWidthDp,
-            onSelectAliyahCustom = callbacks.customActions.onSelectAliyahCustom,
-            onSelectHaftaraCustom = callbacks.customActions.onSelectHaftaraCustom,
-        )
+        if (!display.modes.scrollEnabled) CustomSelectorPanel(data, maxWidthDp, callbacks.customActions)
         ParashaReadingModesRow(
             display,
             Modifier.widthIn(max = maxWidthDp.dp).fillMaxWidth().padding(horizontal = CONTENT_PADDING_DP.dp),
@@ -144,14 +147,24 @@ internal fun ParashaReaderContent(
             display.modes.toggleShnayimMikra()
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        ParashaReaderBody(
-            rows = rows.takeUnless { data.rowsLoading },
-            listState = listState,
-            rowText = rowText,
-            callbacks = callbacks,
-            modifier = Modifier.weight(1f).widthIn(max = maxWidthDp.dp),
-        )
-        ParashaSelectionSlot(unit, data, display, Modifier.widthIn(max = maxWidthDp.dp))
+        if (display.modes.scrollEnabled) {
+            TiqqunReader(
+                unit.unitId,
+                display.interaction.tiqqun,
+                rememberTiqqunInk(unit, data, display),
+                TiqqunReadingContext(data.haftaraCustom, display.perekCatalog),
+                Modifier.weight(1f),
+            )
+        } else {
+            ParashaReaderBody(
+                rows = rows.takeUnless { data.rowsLoading },
+                listState = listState,
+                rowText = rowText,
+                callbacks = callbacks,
+                modifier = Modifier.weight(1f).widthIn(max = maxWidthDp.dp),
+            )
+            ParashaSelectionSlot(unit, data, display, Modifier.widthIn(max = maxWidthDp.dp))
+        }
     }
 }
 
@@ -186,22 +199,27 @@ private fun ParashaReaderBody(
             CircularProgressIndicator()
         }
     } else {
-        LazyColumn(
-            state = listState,
-            modifier = modifier.fillMaxWidth().divisionReaderSwipe(callbacks.unitActions),
-            contentPadding = PaddingValues(
-                horizontal = CONTENT_PADDING_DP.dp,
-                vertical = 12.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(items = rows, key = { it.key }) { row ->
-                ParashaRowItem(
-                    row = row,
-                    rowText = rowText,
-                    selection = rowText.selection,
-                    onOpenPerek = callbacks.onOpenPerek,
-                )
+        TextMeasurementPrefetch {
+            LazyColumn(
+                state = listState,
+                modifier = modifier
+                    .fillMaxWidth()
+                    .automationResourceId("ParashaReaderRowsList")
+                    .divisionReaderSwipe(callbacks.unitActions),
+                contentPadding = PaddingValues(
+                    horizontal = CONTENT_PADDING_DP.dp,
+                    vertical = 12.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(items = rows, key = { it.key }) { row ->
+                    ParashaRowItem(
+                        row = row,
+                        rowText = rowText,
+                        selection = rowText.selection,
+                        onOpenPerek = callbacks.onOpenPerek,
+                    )
+                }
             }
         }
     }
@@ -219,6 +237,12 @@ private fun ParashaReadingModesRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        FilterChip(
+            selected = modes.scrollEnabled,
+            onClick = modes::toggleScroll,
+            label = { Text("ספר תורה") },
+            modifier = Modifier.heightIn(min = MIN_TOUCH_TARGET_DP.dp).automationResourceId("ParashaScrollChip"),
+        )
         FilterChip(
             selected = modes.shnayimMikraEnabled,
             onClick = onToggleShnayimMikra,
@@ -288,11 +312,9 @@ private fun ParashaReaderHeader(
 
 @Composable
 private fun CustomSelectorPanel(
-    aliyahCustom: String,
-    haftaraCustom: String,
+    data: ParashaReaderData,
     maxWidthDp: Float,
-    onSelectAliyahCustom: (String) -> Unit,
-    onSelectHaftaraCustom: (String) -> Unit,
+    actions: ParashaCustomSelectionActions,
 ) {
     Column(
         modifier = Modifier
@@ -305,15 +327,15 @@ private fun CustomSelectorPanel(
             rowLabel = COPY_ALIYAH_ROW_LABEL,
             rowTag = "ParashaAliyahCustomRow",
             options = MinhagPreferences.aliyahOptions,
-            selectedId = aliyahCustom,
-            onSelect = onSelectAliyahCustom,
+            selectedId = data.aliyahCustom,
+            onSelect = actions.onSelectAliyahCustom,
         )
         MinhagChipRow(
             rowLabel = COPY_HAFTARA_ROW_LABEL,
             rowTag = "ParashaHaftaraCustomRow",
             options = MinhagPreferences.haftaraOptions,
-            selectedId = haftaraCustom,
-            onSelect = onSelectHaftaraCustom,
+            selectedId = data.haftaraCustom,
+            onSelect = actions.onSelectHaftaraCustom,
         )
     }
 }
@@ -374,7 +396,7 @@ private const val COPY_PREV_PARASHA = "הקודמת"
 private const val COPY_NEXT_PARASHA = "הבאה"
 private const val COPY_ALIYAH_ROW_LABEL = "עליות"
 private const val COPY_HAFTARA_ROW_LABEL = "הפטרה"
-private const val CAPSULE_CLEARANCE_DP = 68
+private const val CAPSULE_CLEARANCE_DP = 84
 private const val HEADER_PADDING_DP = 12
 private const val CONTENT_PADDING_DP = 16
 private const val BASE_PASUK_SP = 20.0

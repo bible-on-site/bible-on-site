@@ -165,6 +165,9 @@ class RecitationEngine(
     private val queuePrefetch = RecitationQueuePrefetcher(library, settings, platform)
     private var active: RecitationRequest? = null
 
+    /** Inter-pasuk silence of the clip behind the active request. */
+    private var bakedPauseMs = 0.0
+
     /** Starts the next queued segment, or closes the unit at its natural end. */
     private val advanceQueue: () -> Unit = {
         val next = queue.next()
@@ -255,19 +258,40 @@ class RecitationEngine(
         }
     }
 
-    /** Applies a changed speed or volume to the loaded audio. */
-    fun applySettings() = deck.applySettings()
+    /**
+     * Applies a changed speed or volume to the loaded audio. A verse-pause
+     * change is baked into the clip, so the active request reloads at the
+     * same source position instead of waiting for the next playback.
+     */
+    fun applySettings() {
+        deck.applySettings()
+        val request = active
+        val track = request?.let { library.track(it.perekId) }
+        val rebake = request != null && track != null && state != RecitationState.IDLE &&
+            RecitationPlan.of(request, track, settings).pauseMs != bakedPauseMs
+        if (rebake) {
+            request.savedPlayback = resumePoint
+            start(request, continuous = false, beginCursor = false)
+        }
+    }
 
     /** Leaving the reader or switching perek: drops playback, bookmark, download and focus. */
-    fun reset() {
+    fun reset(): Boolean {
+        val hadDownload = downloads.perekId != null
+        val hadSession = active != null || cursor.playingKey != null || cursor.bookmark != null ||
+            deck.state != RecitationState.IDLE || focus.active || hadDownload
         downloads.cancel()
         queue.clear()
         queuePrefetch.clear()
+        if (!hadSession) {
+            return false
+        }
         deck.halt()
         active = null
         cursor.reset()
         focus.release()
         listener?.onRecitationChanged()
+        return true
     }
 
     /** Cancels a download the focused pasuk's play button started. */
@@ -305,6 +329,7 @@ class RecitationEngine(
         deck.state = RecitationState.LOADING
         listener?.onRecitationChanged()
         val plan = RecitationPlan.of(request, track, settings)
+        bakedPauseMs = plan.pauseMs
         val prefetchedFile = queuePrefetch.take(request)
         val current = deck.generation
         platform.background.execute {

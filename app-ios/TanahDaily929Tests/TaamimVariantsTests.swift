@@ -70,7 +70,7 @@ final class TaamimVariantsTests: XCTestCase {
         )
         let row = try XCTUnwrap(sections.first?.blocks.first?.rows.first)
         var preferences = ShellPreferenceSnapshot(taamimMode: TaamimMode.tachton.rawValue)
-        XCTAssertEqual(row.displayText(preferences: preferences), "אָֽנֹכִי֙ ה'")
+        XCTAssertEqual(row.displayText(preferences: preferences), "אָֽנֹכִי֙ ה֣'")
         preferences.taamimMode = TaamimMode.elyon.rawValue
         preferences.divineNameMaskingEnabled = false
         XCTAssertEqual(row.displayText(preferences: preferences), "אָֽנֹכִ֖י יְהֹוָ֣ה")

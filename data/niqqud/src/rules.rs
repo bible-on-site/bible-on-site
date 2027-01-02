@@ -1,4 +1,7 @@
+mod local;
+
 use crate::word::*;
+pub(crate) use local::local_vowels;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -229,6 +232,23 @@ impl Atom<'_> {
         })
     }
 
+    // A small set of common forms whose first vowel is demonstrably long.
+    // Compare the noun יָד and the perfect קָטְלוּ / קָטְלָה. The suffix
+    // alone cannot distinguish such verbs from nouns with a short vowel.
+    fn long_qamats(&self, i: usize) -> bool {
+        let stem = &self.letters[i..];
+        let spelling: String = stem.iter().map(|l| l.base).collect();
+        match spelling.as_str() {
+            "ידך" | "היתה" | "ילדה" | "יצאה" | "שבתה" | "אמרה" | "מלאה" | "נפלה" | "עשתה" => {
+                stem[2].has(QAMATS)
+            }
+            "מלאו" | "ירדו" | "עמדו" | "עזבו" | "אמרו" | "ידעו" | "שמעו" | "נתנו" | "הלכו"
+            | "יצאו" | "ישבו" | "נפלו" | "עברו" | "יכלו" | "לקחו" | "שמרו" | "אכלו" | "קראו"
+            | "חטאו" => stem.last().is_some_and(|l| l.shuruq()),
+            _ => false,
+        }
+    }
+
     fn sheva(&self, i: usize) -> Verdict {
         let l = self.letters[i];
         if let Some((at, kind)) = mazuz(self.ctx.id, &self.spelling)
@@ -308,14 +328,22 @@ impl Atom<'_> {
             return (ShevaNah, "after_stress");
         }
         if prev.has(QAMATS) && !self.ctx.referenced {
-            // MAM explicitly marks the resh mobile here. These two verses
-            // can fail alignment elsewhere. Require the local hataf too.
-            if matches!(
-                (self.ctx.id, self.spelling.as_str(), i),
-                ("Gen.27.31", "תברכני", 2) | ("Neh.9.5", "ברכו", 1)
-            ) && self.source_has(i, HATAF_PATAH)
-            {
-                return (ShevaNa, "mam_mobile_resh");
+            if !self.ctx.id.is_empty() && !aramaic(self.ctx.id) {
+                // A local hataf on a non-guttural is positive evidence of a
+                // mobile reading after qamats, e.g. בָּרֲכוּ (Neh.9.5).
+                if self.source_has(i, HATAF_PATAH) {
+                    return (ShevaNa, "local_hataf_patah_after_qamats");
+                }
+                if prev.has(METEG)
+                    && self.letters[i + 1..]
+                        .iter()
+                        .any(|l| l.marks.contains(accent))
+                {
+                    return (ShevaNa, "long_qamats_with_meteg");
+                }
+                if self.long_qamats(i - 1) {
+                    return (ShevaNa, "long_qamats_stem");
+                }
             }
             return (ShevaUnresolved, "ambiguous_qamats");
         }
@@ -400,6 +428,9 @@ pub fn analyze(ctx: &Context<'_>, word: &str, source: &str) -> Vec<Finding> {
                 MAZUZ_SHORT
             } else if atom.source_has(i, HATAF_QAMATS) {
                 "non_guttural_hataf_qamats"
+            } else if !ctx.referenced && atom.source_has(i, QAMATS) {
+                local::short_rule(&atom.letters, i, ctx.ending == "־")
+                    .unwrap_or("local_qamats_qatan")
             } else {
                 "explicit_qatan"
             };

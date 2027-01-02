@@ -39,8 +39,8 @@ internal fun PreferencesAnalytics(navigation: PreferencesCategoryNavigation) {
 internal fun analyticsScreenForPreferenceCategory(category: PreferencesCategory?): AnalyticsScreen {
     val family = when (category) {
         null -> "PreferencesPage"
-        PreferencesCategory.REMINDER -> "ReminderPreferencesPage"
         PreferencesCategory.PACKS -> "ExtensionPacksPage"
+        PreferencesCategory.QRIYNOT -> "RecitationPreferencesPage"
         PreferencesCategory.PEREK -> "PerekPreferencesPage"
         PreferencesCategory.DISPLAY -> "DisplayPreferencesPage"
         PreferencesCategory.SOUND -> "SoundPreferencesPage"

@@ -502,6 +502,44 @@ describe("createSeferScrollSync", () => {
 		stop();
 	});
 
+	it("drops cached pesukim when first-paint scripture is replaced", async () => {
+		const fixture = mountPanes();
+		const { frames, win } = harness();
+		const stop = createSeferScrollSync(
+			{ scripture: fixture.scripture, commentary: fixture.commentary },
+			win,
+		);
+		dispatchScroll(fixture.scripture);
+		frames.flush();
+		expect(fixture.commentary.scrollTop).toBe(0);
+
+		const detached = [
+			...fixture.scripture.querySelectorAll(`[${SEFER_PASUK_ATTR}]`),
+		];
+		const replacementTargets = new Map<Element, number>();
+		const replacements = [1, 2, 3].map((pasuk) => {
+			const element = document.createElement("span");
+			element.setAttribute(SEFER_PASUK_ATTR, String(pasuk));
+			element.textContent = "replacement";
+			replacementTargets.set(element, (pasuk - 1) * 80);
+			return element;
+		});
+		fixture.scripture.replaceChildren(...replacements);
+		for (const element of detached)
+			element.getBoundingClientRect = () => domRect(0, 0);
+		mockPaneLayout(fixture.scripture, replacementTargets);
+		await act(async () => {});
+
+		dispatchScroll(fixture.scripture);
+		frames.flush();
+
+		// Detached static nodes measure at the viewport origin. Reusing them
+		// would select the final pasuk and drag commentary to note 3 even though
+		// the rebuilt chapter still rests at pasuk 1.
+		expect(fixture.commentary.scrollTop).toBe(0);
+		stop();
+	});
+
 	it("cancels a pending frame and removes listeners on cleanup", () => {
 		const { scripture, commentary } = mountPanes();
 		const { frames, win } = harness();

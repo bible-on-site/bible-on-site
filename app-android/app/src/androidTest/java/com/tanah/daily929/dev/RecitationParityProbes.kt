@@ -30,6 +30,18 @@ internal val PerekReaderSurface.mediaPlayerSpeed: Float?
         return player.privateField<android.media.MediaPlayer?>("player")?.playbackParams?.speed
     }
 
+/**
+ * Duration of the sounding clip while playing. Reading [android.media.MediaPlayer.getDuration]
+ * during preparation reports a platform error to the player's error listener, which the product
+ * correctly treats as playback failure — so the probe never reads outside the playing state.
+ */
+internal val PerekReaderSurface.mediaPlayerDuration: Int?
+    get() {
+        if (engine.state != RecitationState.PLAYING) return null
+        val player = engine.privateField<RecitationPlatform>("platform").player as AndroidRecitationPlayer
+        return runCatching { player.privateField<android.media.MediaPlayer?>("player")?.duration }.getOrNull()
+    }
+
 @Suppress("UNCHECKED_CAST")
 internal fun <T> Any.privateField(name: String): T =
     javaClass.getDeclaredField(name).also { it.isAccessible = true }.get(this) as T

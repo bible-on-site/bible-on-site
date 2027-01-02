@@ -13,7 +13,10 @@ use crate::{
         TanahpediaPersonSex, TanahpediaPersonSummary, TanahpediaPersonUnionSummary,
     },
     providers::Database,
-    services::tanahpedia_entries_service::is_missing_mysql_schema,
+    services::{
+        tanahpedia_aliases_service::normalize_pedia_name,
+        tanahpedia_entries_service::is_missing_mysql_schema,
+    },
 };
 use entities::perek;
 use entities::tanahpedia::{
@@ -234,7 +237,11 @@ pub async fn put_entry_entity_link(
     input: PutTanahpediaEntryEntityLinkInput,
 ) -> Result<TanahpediaEntryEntityLinkWriteResult, ServiceError> {
     let id = required(input.id, "id", 36)?;
-    let entry_unique_name = required(input.entry_unique_name, "entryUniqueName", 255)?;
+    let entry_unique_name = required(
+        normalize_pedia_name(&input.entry_unique_name),
+        "entryUniqueName",
+        255,
+    )?;
     let entity_id = required(input.entity_id, "entityId", 36)?;
 
     let transaction = db.get_connection().begin().await.map_err(db_error)?;
@@ -1792,6 +1799,71 @@ mod tests {
         assert_eq!(second.id, first.id);
         assert_eq!(second.entry_id, first.entry_id);
         assert_eq!(second.entity_id, first.entity_id);
+    }
+
+    #[tokio::test]
+    async fn put_entry_entity_link_normalizes_percent_encoded_entry_name_on_create_and_replay() {
+        let link = entry_entity_model("entry-entity-1", "entry-1", "entity-1");
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                "entry-1",
+                "שמשון",
+            )]])
+            .append_query_results::<entity::Model, Vec<entity::Model>, _>([vec![entity_model(
+                "entity-1",
+                "שמשון",
+            )]])
+            .append_query_results::<entry_entity::Model, Vec<entry_entity::Model>, _>([vec![]])
+            .append_query_results::<entry_entity::Model, Vec<entry_entity::Model>, _>([vec![]])
+            .append_exec_results([MockExecResult {
+                last_insert_id: 0,
+                rows_affected: 1,
+            }])
+            .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                "entry-1",
+                "שמשון",
+            )]])
+            .append_query_results::<entity::Model, Vec<entity::Model>, _>([vec![entity_model(
+                "entity-1",
+                "שמשון",
+            )]])
+            .append_query_results::<entry_entity::Model, Vec<entry_entity::Model>, _>([vec![link]])
+            .into_connection();
+        let db = Database::from_connection(conn);
+        let encoded_input = || PutTanahpediaEntryEntityLinkInput {
+            id: "entry-entity-1".to_string(),
+            entry_unique_name: " %D7%A9%D7%9E%D7%A9%D7%95%D7%9F ".to_string(),
+            entity_id: "entity-1".to_string(),
+        };
+
+        let first = put_entry_entity_link(&db, encoded_input())
+            .await
+            .expect("should create link for percent-encoded entry name");
+        let second = put_entry_entity_link(&db, encoded_input())
+            .await
+            .expect("should replay link for percent-encoded entry name");
+
+        assert_eq!(first.entry_id, "entry-1");
+        assert_eq!(second.entry_id, "entry-1");
+
+        let log = db.get_connection().clone().into_transaction_log();
+        let entry_lookups: Vec<String> = log
+            .iter()
+            .flat_map(|tx| tx.statements())
+            .map(|stmt| stmt.to_string())
+            .filter(|sql| sql.contains("`tanahpedia_entry`.`unique_name`"))
+            .collect();
+        assert_eq!(entry_lookups.len(), 2);
+        for sql in &entry_lookups {
+            assert!(
+                sql.contains("'שמשון'"),
+                "lookup must query the canonical decoded unique_name: {sql}"
+            );
+            assert!(
+                !sql.contains("%D7"),
+                "lookup must not query the raw percent-encoded name: {sql}"
+            );
+        }
     }
 
     #[tokio::test]

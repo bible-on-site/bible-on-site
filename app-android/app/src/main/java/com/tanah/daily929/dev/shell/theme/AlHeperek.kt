@@ -12,7 +12,13 @@ internal enum class AlHeperekFace(val assetPath: String) {
     Bold("fonts/AlHeperekUI-Bold.ttf"),
     ;
 
-    fun load(context: Context): Typeface = Typeface.createFromAsset(context.assets, assetPath)
+    @Volatile
+    private var cachedTypeface: Typeface? = null
+
+    /** Loads the asset face once; row rendering must never reread the font for every pasuk. */
+    fun load(context: Context): Typeface = cachedTypeface ?: synchronized(this) {
+        cachedTypeface ?: Typeface.createFromAsset(context.assets, assetPath).also { cachedTypeface = it }
+    }
 }
 
 internal fun alHeperekTextView(

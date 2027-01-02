@@ -39,6 +39,7 @@ import {
 const changed = (files: string[], ...keys: ModuleKey[]) =>
 	keys.map((key) => detectChanges(files)[key]);
 
+const niqqudReading = "web/shared/niqqud/reading.json";
 const taamimMapping = "web/shared/taamim/aseret-hadibrot.json";
 
 describe("detectFlowChanges", () => {
@@ -91,6 +92,7 @@ describe("detectFlowChanges", () => {
 		[["data/recitation/recitation.sqlite"], sharedApp],
 		[["web/shared/branding/icon.svg"], sharedApp],
 		[[taamimMapping], sharedApp],
+		[[niqqudReading], sharedApp],
 		[["global.json"], sharedApp],
 		[[".github/workflows/app-package.yml"], sharedApp],
 		[[".github/workflows/app-mobile-e2e.yml"], sharedApp],
@@ -368,6 +370,7 @@ describe("detectChanges", () => {
 		for (const file of [
 			".github/workflows/ci.yml",
 			"devops/github/ci/determine-changes.ts",
+			"app/devops/verify_android_dex_metadata.py",
 		])
 			assert.equal(isAppAndroidCiChange([file]), true, file);
 		for (const file of [
@@ -744,7 +747,10 @@ describe("detectChanges", () => {
 			);
 			assert.deepEqual(
 				changes.app,
-				{ module_changed: false, ci_changed: false },
+				{
+					module_changed: false,
+					ci_changed: file.startsWith("web/shared/reading-metrics/"),
+				},
 				`${file} -> app`,
 			);
 		}
@@ -899,6 +905,7 @@ describe("detectChanges", () => {
 			"web/bible-on-site/src/data/recitation/opus-playback.json",
 			"web/shared/branding",
 			taamimMapping,
+			niqqudReading,
 		]);
 	});
 
@@ -930,6 +937,9 @@ describe("detectChanges", () => {
 				.map(([key]) => key);
 		assert.deepEqual(releases(taamimMapping), ["website", "app"]);
 		assert.equal(isAppAndroidCiChange([taamimMapping]), true);
+		assert.deepEqual(releases(niqqudReading), ["website", "app"]);
+		assert.equal(isAppAndroidCiChange([niqqudReading]), true);
+		assert.equal(detectChanges([niqqudReading]).app_ios_swift.ci_changed, true);
 		for (const path of [`${taamimMapping}.bak`, "web/shared/taamim/fixture.json"]) {
 			assert.deepEqual(releases(path), [], path);
 			assert.equal(isAppAndroidCiChange([path]), false, path);
@@ -1352,19 +1362,42 @@ describe("detectChanges", () => {
 
 	test("shared Rust reading-metrics changes regenerate perushim data artifacts", () => {
 		for (const file of [
-			"data/reading-metrics/src/lib.rs",
-			"data/reading-metrics/Cargo.toml",
+			"web/shared/reading-metrics-rs/src/lib.rs",
+			"web/shared/reading-metrics-rs/Cargo.toml",
 		]) {
 			const changes = detectChanges([file]);
 			assert.equal(changes.perushim_pipeline.module_changed, true, file);
-			assert.equal(changes.data.module_changed, true, file);
+			assert.equal(changes.api.module_changed, true, file);
+			assert.equal(
+				changes.website.module_changed,
+				false,
+				`${file} is not part of the TypeScript website contract`,
+			);
+			assert.equal(
+				changes.admin.module_changed,
+				false,
+				`${file} is not compiled into the admin`,
+			);
+			assert.equal(
+				changes.data.module_changed,
+				false,
+				`${file} is shared input, not data-owned payload`,
+			);
+			assert.equal(changes.data.ci_changed, true, file);
+			assert.equal(
+				changes.app.ci_changed,
+				true,
+				`${file} revalidates the native scanner port without releasing the app`,
+			);
+			assert.equal(changes.app.module_changed, false, file);
 		}
 		// A selective migration must never swallow a perushim input: the
 		// regenerated artifacts would otherwise have no production delivery.
 		for (const input of [
-			"data/reading-metrics/src/lib.rs",
+			"web/shared/reading-metrics-rs/src/lib.rs",
 			"data/sefaria/pipelines/tanah-view/src/commands/sqlite.rs",
 			"web/bible-on-site/src/data/parasha/parasha-division.json",
+			"web/bible-on-site/src/data/parasha/torah-scroll-layout.json",
 		]) {
 			assert.equal(
 				isSchemaOnlyDataChange([
@@ -1380,13 +1413,13 @@ describe("detectChanges", () => {
 	test("the reading-metrics directory entry matches nested sources as a prefix", () => {
 		// extraModulePaths entries share the `directory` matching contract —
 		// exact path or path prefix — so every contract source nested under
-		// data/reading-metrics selects the pipeline, at any depth. Exact-match
+		// web/shared/reading-metrics-rs selects the pipeline, at any depth. Exact-match
 		// lookup would silently drop all of them because git diffs never list
 		// the directory itself.
 		for (const file of [
-			"data/reading-metrics/src/count.rs",
-			"data/reading-metrics/src/nested/deep/word_split.rs",
-			"data/reading-metrics/tests/integration.rs",
+			"web/shared/reading-metrics-rs/src/count.rs",
+			"web/shared/reading-metrics-rs/src/nested/deep/word_split.rs",
+			"web/shared/reading-metrics-rs/tests/integration.rs",
 		]) {
 			const changes = detectChanges([file]);
 			assert.equal(changes.perushim_pipeline.module_changed, true, file);
@@ -1402,8 +1435,8 @@ describe("detectChanges", () => {
 		// Sibling names share only a string prefix, not a path segment: they
 		// must not select the pipeline.
 		for (const file of [
-			"data/reading-metrics-extra/src/lib.rs",
-			"data/reading-metrics2/Cargo.toml",
+			"web/shared/reading-metrics-rs-extra/src/lib.rs",
+			"web/shared/reading-metrics-rs2/Cargo.toml",
 		]) {
 			assert.equal(
 				detectChanges([file]).perushim_pipeline.module_changed,
@@ -1424,6 +1457,7 @@ describe("detectChanges", () => {
 			"web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json",
 			"web/bible-on-site/src/data/parasha/parasha-division.json",
 			"web/bible-on-site/src/data/parasha/parasha-aliyot.json",
+			"web/bible-on-site/src/data/parasha/torah-scroll-layout.json",
 		]) {
 			assert.equal(
 				detectChanges([file]).perushim_pipeline.module_changed,
@@ -2198,6 +2232,18 @@ describe("main", () => {
 		assert.match(output, /^app_ios_e2e_ci_changed=false$/m);
 	});
 
+	test("API changes revalidate the native client contract lane", () => {
+		// #4623: the lane executes the Android client's GraphQL documents against
+		// a live API; schema or signing-gate drift originates in the API crate.
+		const { output } = run(
+			"push",
+			({ base }) => ({ before: base }),
+			"web/api/src/main.rs",
+		);
+		assert.match(output, /^app_android_ci_changed=true$/m);
+		assert.match(output, /^api_module_changed=true$/m);
+	});
+
 	test("a Windows-only push emits packaging without mobile validation", () => {
 		const { output } = run(
 			"push",
@@ -2823,7 +2869,8 @@ describe("main", () => {
 		for (const [files, expected] of [
 			[["renovate.json"], ["actions"]],
 			[["docs/guide.md"], ["actions"]],
-			[["web/api/src/main.rs"], ["actions"]],
+			[["web/api/src/main.rs"], ["rust"]],
+			[["data/sefaria/Cargo.lock"], ["rust"]],
 			[[".github/workflows/ci.yml"], ["actions"]],
 			[["app/BibleOnSite/AppShell.xaml.cs"], ["csharp"]],
 			[["web/admin/src/page.tsx"], ["javascript-typescript"]],

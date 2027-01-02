@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { BookmarkProvider } from "html-flip-book-react";
 import { renderPasukWithEntityRefs } from "@/app/929/[number]/components/pasuk-renderer";
 import {
@@ -35,8 +35,10 @@ let capturedFlipBookProps: Record<string, unknown> = {};
 let capturedTocProps: Record<string, unknown> = {};
 var mockVisiblePageIndices: number[] | undefined;
 var mockPathname = "/929/1";
+var mockRouterPush = jest.fn();
 jest.mock("next/navigation", () => ({
 	usePathname: () => mockPathname,
+	useRouter: () => ({ push: mockRouterPush }),
 }));
 const mockRestorePage = jest.fn();
 const mockJumpToPage = jest.fn();
@@ -262,6 +264,11 @@ import { CONTENT_OFFSET } from "@/app/929/[number]/components/sefer-page-utils";
 import type { QriSegment } from "@/data/db/tanah-view-types";
 import type { PerekObj } from "@/data/perek-dto";
 import { getSeferByName } from "@/data/sefer-dto";
+import { DEFAULT_DIVINE_NAME_MASKING } from "@/lib/divine-name-masking";
+import {
+	normalizeDivineNameMasking,
+	saveDivineNameMaskingSettings,
+} from "@/lib/divine-name-settings";
 import {
 	DEFAULT_SEFER_BOOKMARK_SETTINGS,
 	getSeferBookmarkSettings,
@@ -307,6 +314,19 @@ const Sefer = (props: Omit<ComponentProps<typeof SeferContents>, "sefer">) => (
 	<SeferContents {...props} sefer={getSeferByName(props.perekObj.sefer)} />
 );
 
+function insertFlatPerekText() {
+	const flat = document.createElement("article");
+	flat.setAttribute("data-flat-perek-text", "1");
+	flat.innerHTML = `
+		<span id="pasuk-1">
+			<span>א</span>
+			<a href="/pedia/entry" data-tanahpedia-entry="entry">entry text</a>
+		</span>
+	`;
+	document.body.appendChild(flat);
+	return flat;
+}
+
 describe("Sefer component", () => {
 	it("does not mount word controls while listening is inactive", () => {
 		jest.mocked(RecitationWordControl).mockClear();
@@ -334,6 +354,53 @@ describe("Sefer component", () => {
 		);
 		expect(RecitationWordControl).toHaveBeenCalledTimes(2);
 		expect(screen.getByTestId("mock-flipbook")).toHaveTextContent("הָאָ֖רֶץ");
+	});
+
+	it("reuses the flat scripture markup and delegates entry navigation", () => {
+		insertFlatPerekText();
+		jest.mocked(renderPasukWithEntityRefs).mockClear();
+		render(
+			<Sefer
+				perekObj={minimalPerek}
+				articles={[]}
+				perushim={[]}
+				perekIds={[1]}
+			/>,
+		);
+		const book = screen.getByTestId("mock-flipbook");
+		expect(renderPasukWithEntityRefs).not.toHaveBeenCalled();
+		expect(
+			book.querySelector('[data-sefer-pasuk="1"]'),
+		).toHaveTextContent("entry text");
+		fireEvent.click(within(book).getByRole("link", { name: "entry text" }));
+		expect(mockRouterPush).toHaveBeenCalledWith("/pedia/entry");
+	});
+
+	it("keeps the canonical renderer after a masking round trip", () => {
+		insertFlatPerekText();
+		jest.mocked(renderPasukWithEntityRefs).mockClear();
+		render(
+			<Sefer
+				perekObj={minimalPerek}
+				articles={[]}
+				perushim={[]}
+				perekIds={[1]}
+			/>,
+		);
+		expect(renderPasukWithEntityRefs).not.toHaveBeenCalled();
+		act(() =>
+			saveDivineNameMaskingSettings(
+				normalizeDivineNameMasking({ enabled: true, elohim: "elokim" }),
+			),
+		);
+		expect(renderPasukWithEntityRefs).toHaveBeenCalled();
+		const dynamicRenders = jest.mocked(
+			renderPasukWithEntityRefs,
+		).mock.calls.length;
+		act(() => saveDivineNameMaskingSettings(DEFAULT_DIVINE_NAME_MASKING));
+		expect(
+			jest.mocked(renderPasukWithEntityRefs).mock.calls.length,
+		).toBeGreaterThan(dynamicRenders);
 	});
 
 	it("builds scripture only when its page enters the mounted book window", async () => {
@@ -679,6 +746,9 @@ describe("Sefer component", () => {
 		mockRestorePage.mockReset();
 		mockJumpToPage.mockReset();
 		mockGetCurrentPageIndex.mockReset().mockReturnValue(3);
+		mockRouterPush.mockReset();
+		for (const element of document.querySelectorAll("[data-flat-perek-text]"))
+			element.remove();
 		document.title = "";
 		mockPathname = "/929/1";
 		delete document.documentElement.dataset.seferView;

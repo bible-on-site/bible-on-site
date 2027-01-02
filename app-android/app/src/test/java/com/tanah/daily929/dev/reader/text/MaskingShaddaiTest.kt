@@ -12,8 +12,8 @@ class MaskingShaddaiTest {
     @Test
     fun `masks shaddai with a hyphen`() {
         val cases = listOf(
-            POINTED_SHADDAI to "שד-י",
-            "וְשַׁדַּ֖י" to "ושד-י",
+            POINTED_SHADDAI to "שַׁדַּ֥-י",
+            "וְשַׁדַּ֖י" to "וְשַׁדַּ֖-י",
             "שדי" to "שד-י",
         )
         for ((value, expected) in cases) {
@@ -33,7 +33,7 @@ class MaskingShaddaiTest {
     @Test
     fun `masks shaddai with custom text when chosen`() {
         assertMasked(
-            "לאל שדי", "לְשַׁדַּ֥י",
+            "לְאל שדי֥", "לְשַׁדַּ֥י",
             enabled(shaddai = NameReplacement(DivineNameMaskOption.CUSTOM, "אל שדי")),
         )
     }

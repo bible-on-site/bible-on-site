@@ -1,10 +1,15 @@
 import { toLetters } from "gematry";
 import type { CSSProperties, ReactNode } from "react";
-import { DivineNameText } from "@/app/929/[number]/components/DivineNameText";
 import {
+	renderReadingText,
 	TaamimVariantSpace,
 	TaamimVariantText,
 } from "@/app/929/[number]/components/TaamimSegmentText";
+import { getHaftarahColumns } from "@/data/parasha/haftarah-scroll";
+import {
+	type ParashaHaftara,
+	rangesRefSpans,
+} from "@/data/parasha/parasha-units";
 import {
 	type ScrollColumn as Column,
 	SCROLL_COLUMN_COUNT,
@@ -16,6 +21,7 @@ import { containsDivineName } from "@/lib/divine-name-masking";
 import { isTaamimSegment } from "@/lib/taamim";
 import { UNIT_START_ANCHOR } from "@/lib/tiqqun";
 import styles from "../tiqqun.module.css";
+import { HaftarahReader } from "./HaftarahReader";
 import { AliyahLabels, TiqqunScroll } from "./TiqqunReader";
 import { WrittenName } from "./WrittenName";
 
@@ -51,14 +57,14 @@ function PointedWord({ word, isLast }: { word: ScrollWord; isLast: boolean }) {
 		const props = { perekId, pasuk, segmentIndex, value };
 		return (
 			<>
-				<TaamimVariantText {...props} />
+				<TaamimVariantText {...props} flags={word.flags} />
 				{!isLast && <TaamimVariantSpace {...props} />}
 			</>
 		);
 	}
 	return (
 		<>
-			{containsDivineName(value) ? <DivineNameText value={value} /> : value}
+			{renderReadingText(value, word.flags)}
 			{isLast || value.endsWith("־") ? null : " "}
 		</>
 	);
@@ -210,14 +216,39 @@ export function ScrollStage({
 	);
 }
 
+/** The haftarah of every custom, each written on a scroll of its own. */
+export function HaftarahStage({
+	haftarot,
+	notes,
+}: {
+	haftarot: ParashaHaftara[];
+	notes: string[];
+}) {
+	return (
+		<HaftarahReader
+			notes={notes}
+			variants={haftarot.map(({ id, label, customs, note, ranges }) => ({
+				id,
+				label,
+				customs,
+				note,
+				refSpan: rangesRefSpans(ranges).join(" + "),
+				columns: getHaftarahColumns(ranges).map((column) => (
+					<ScrollColumn key={column.number} column={column} scroll={id} />
+				)),
+			}))}
+		/>
+	);
+}
+
 /** One scroll column: the vocalized side facing the scroll side. */
 export function ScrollColumn({
 	column,
 	scroll = 0,
 }: {
 	column: Column;
-	/** Place of its scroll on the page; the first one holds the anchors. */
-	scroll?: number;
+	/** Its scroll on the page; the first Torah scroll holds the anchors. */
+	scroll?: number | string;
 }) {
 	const isAnchored = scroll === 0;
 	const titleId = `column-${isAnchored ? "" : `${scroll}-`}${column.number}`;
