@@ -40,13 +40,14 @@ internal readonly record struct NiqqudReading(string Text, IReadOnlyList<NiqqudR
         if (segment.Type == SegmentType.Ptuha) { return new(" {פ} "); }
         if (segment.Type == SegmentType.Stuma) { return new(" {ס} "); }
 
-        // Respect an explicitly selected עשרת הדברות reading. The edition
-        // encodes the combined accents, so edits cannot cross to other variants.
-        var value = TaamimVariants.SegmentDisplayValue(pasuk, index);
-        var reading = value == segment.Value && pasuk.PerekId > 0
-            ? Decode(value, FindToken(EmbeddedChapters.Value, pasuk.PerekId, pasuk.PasukNum, pasuk.SegmentIndexOffset + index))
-            : new NiqqudReading(value);
-        var masked = DivineNameMasking.MaskText(reading.Text);
+        var rawIndex = pasuk.SegmentIndexOffset + index;
+        var reading = segment.Type == SegmentType.Qri && pasuk.PerekId > 0
+            ? Decode(segment.Value, FindToken(EmbeddedChapters.Value, pasuk.PerekId, pasuk.PasukNum, rawIndex))
+            : new NiqqudReading(segment.Value);
+        // An explicit Decalogue melody can equal the raw word even when the
+        // combined edition changes its accents. Resolve the selected mode last.
+        var selected = TaamimVariants.DisplayValue(pasuk.PerekId, pasuk.PasukNum, rawIndex + 1, reading.Text);
+        var masked = DivineNameMasking.MaskText(selected);
         return masked == reading.Text ? reading : new(masked);
     }
 

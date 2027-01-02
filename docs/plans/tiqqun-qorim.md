@@ -1,6 +1,6 @@
 # Plan: תיקון קוראים in scroll layout
 
-**Status:** the website view and first native iOS and Android readers are implemented. Android also renders the special-day readings and their Torah-scroll divisions from the bundled content database. The native readers still use the shared JSON asset for the scroll layout; the offline scroll-layout pack and deeper website parity below remain planned.
+**Status:** the website view and first native iOS and Android readers are implemented, and the offline content pack exports the scroll layout. Android also renders the special-day readings and their Torah-scroll divisions from the bundled content database. The native readers still use the shared JSON asset for the scroll layout; moving them to the pack and deeper parity with the website remain planned.
 
 The scroll layout ([torah-scroll-layout.md](../data/torah-scroll-layout.md))
 is one shared source. Every client renders the same 245 columns of 42 rows and
@@ -60,7 +60,7 @@ parashot on one page, and recitation that follows the rows.
 
 ### 1. Offline content pack
 
-Export the layout into the bundled scripture SQLite, next to the aliyah tables:
+The bundled scripture SQLite carries the layout next to the aliyah tables:
 
 - `tanah_scroll_row`: column, row, whether an open section ends it.
 - `tanah_scroll_block`: column, row, block, separator, and the first and last
@@ -69,12 +69,14 @@ Export the layout into the bundled scripture SQLite, next to the aliyah tables:
   corpus, special letter index and form.
 - `tanah_scroll_source`: provenance and license.
 
-The schema goes in `data/sqlite/tanah_structure.sql` and the writer in
+The schema lives in `data/sqlite/tanah_structure.sql` and the writer in
 `data/sefaria/pipelines/tanah-view/src/reading_units.rs`, called from
-`commands/sqlite.rs`. Add the layout JSON to the `perushim_pipeline` inputs in
-`devops/github/ci/determine-changes.ts`, then regenerate the pack and extend
-the bundled database contracts of both apps. Rust tests repeat the word
-coverage and letter-count checks.
+`commands/sqlite.rs`. The layout JSON is a `perushim_pipeline` input in
+`devops/github/ci/determine-changes.ts`; the regenerated pack is committed and
+verified against the canonical corpus. Rust tests repeat the word coverage and
+letter-count checks. Pinning the tables in the bundled database contracts of
+both apps and moving the native readers from the shared JSON asset to these
+tables are the remaining parts of this step.
 
 ### 2. Android
 
@@ -110,6 +112,6 @@ It receives the regenerated pack only. Its tikkun mode stays as it is.
 
 ### Order
 
-Build the content pack next and move both native readers from the shared JSON
-asset to it. Then deepen native parity with the website in separate Android
-and iOS pull requests.
+Move both native readers from the shared JSON asset to the content pack next.
+Then deepen native parity with the website in separate Android and iOS pull
+requests.

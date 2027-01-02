@@ -14,11 +14,11 @@ public class TikkunFlowViewTests
 {
     private static Pasuk PasukOf(string text) => PasukOf(1, text);
 
-    private static Pasuk PasukOf(int pasukNum, string text) => new()
+    private static Pasuk PasukOf(int pasukNum, string text, SegmentType type = SegmentType.Ktiv) => new()
     {
         PasukNum = pasukNum,
         Text = text,
-        Segments = [new PasukSegment { Type = SegmentType.Ktiv, Value = text }]
+        Segments = [new PasukSegment { Type = type, Value = text }]
     };
 
     private sealed record Paint(string Text, PathF Path, bool IsMark, float X, float Y, Color Color);
@@ -87,7 +87,7 @@ public class TikkunFlowViewTests
         const string word = "הַשְּׁבִיעִ֗ת";
         using var rig = new Rig(word);
         rig.Draw();
-        var pasuk = PasukOf(4, word);
+        var pasuk = PasukOf(4, word, SegmentType.Qri);
         pasuk.PerekId = 115;
         pasuk.SegmentIndexOffset = 1;
         rig.View.Pasukim = [pasuk];

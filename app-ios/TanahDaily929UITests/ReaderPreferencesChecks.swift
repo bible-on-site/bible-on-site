@@ -65,22 +65,46 @@ extension TanahDaily929UITests {
         XCTAssertTrue(startRow.waitForExistence(timeout: 5))
         waitForTiqqunRowVisible(startRow)
         let rowTop = startRow.frame.minY
+        let openingWritten = startRow.label
+        XCTAssertFalse(hasNiqqud(openingWritten))
         captureScreenshot(name: "tiqqun-rollers")
+
+        startRow.tap()
+        waitForTiqqunRowNiqqud(startRow, pointed: true)
+        waitForTiqqunRowTop(startRow, rowTop)
+        captureScreenshot(name: "tiqqun-row-peek")
+
+        verifyTiqqunPeekSurvivesCasing(startRow, rowTop: rowTop, in: app)
+
+        startRow.tap()
+        waitForTiqqunRowNiqqud(startRow, pointed: false)
+        waitForTiqqunRowTop(startRow, rowTop)
+        XCTAssertEqual(startRow.label, openingWritten)
 
         next.tap()
         let secondRow = app.staticTexts["TiqqunRow-7-31"].firstMatch
         XCTAssertTrue(secondRow.waitForExistence(timeout: 5))
         waitForTiqqunRowTop(secondRow, rowTop)
+        let written = secondRow.label
+        XCTAssertFalse(hasNiqqud(written))
 
         app.buttons["תיק"].firstMatch.tap()
         waitForTiqqunRowTop(secondRow, rowTop)
         captureScreenshot(name: "tiqqun-tik")
 
         app.buttons["ניקוד וטעמים"].firstMatch.tap()
-        // Display rescaling shrinks the letters, so the column shortens and the
-        // clamp boundary moves; only visibility survives that transition exactly.
+        // Display rescaling shifts the scroll clamp; visibility is the exact contract.
         waitForTiqqunRowVisible(secondRow)
+        XCTAssertTrue(hasNiqqud(secondRow.label))
         captureScreenshot(name: "tiqqun-pointed-second-column")
+
+        secondRow.tap()
+        waitForTiqqunRowNiqqud(secondRow, pointed: false)
+        waitForTiqqunRowVisible(secondRow)
+        XCTAssertEqual(secondRow.label, written)
+        captureScreenshot(name: "tiqqun-row-press-returned")
+
+        verifyTiqqunViewChangeClosesPeek(secondRow, rowTop: rowTop, written: written, in: app)
 
         app.buttons["TiqqunClose"].tap()
         XCTAssertTrue(app.staticTexts["ReadingUnitFirstPasuk"].firstMatch.waitForExistence(timeout: 10))
@@ -94,14 +118,46 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
+    private func verifyTiqqunPeekSurvivesCasing(_ row: XCUIElement, rowTop: CGFloat, in app: XCUIApplication) {
+        app.buttons["תיק"].firstMatch.tap()
+        waitForTiqqunRowTop(row, rowTop)
+        XCTAssertTrue(hasNiqqud(row.label))
+        app.buttons["עצי חיים"].firstMatch.tap()
+        waitForTiqqunRowTop(row, rowTop)
+        XCTAssertTrue(hasNiqqud(row.label))
+    }
+
+    @MainActor
+    private func verifyTiqqunViewChangeClosesPeek(
+        _ row: XCUIElement, rowTop: CGFloat, written: String, in app: XCUIApplication
+    ) {
+        row.tap()
+        waitForTiqqunRowNiqqud(row, pointed: true)
+        app.buttons["ניקוד וטעמים"].firstMatch.tap()
+        waitForTiqqunRowVisible(row)
+        app.buttons["ספר תורה"].firstMatch.tap()
+        waitForTiqqunRowNiqqud(row, pointed: false)
+        waitForTiqqunRowVisible(row)
+        XCTAssertEqual(row.label, written)
+    }
+
+    @MainActor
     private func waitForTiqqunRowTop(_ row: XCUIElement, _ top: CGFloat) {
-        // Late rows cannot reach the exact viewport top: scroll clamping keeps the
-        // column end in view, and display rescaling shifts the clamp. Continuity
-        // only has to hold the row within one row height of its captured position.
+        // Scroll clamping and display rescaling rule out exact positions for late
+        // rows; continuity only has to hold within one row height of the capture.
         let aligned = NSPredicate { _, _ in
             row.exists && row.isHittable && abs(row.frame.minY - top) <= max(row.frame.height, 1.5)
         }
         expectation(for: aligned, evaluatedWith: row)
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
+    private func waitForTiqqunRowNiqqud(_ row: XCUIElement, pointed: Bool) {
+        let matches = NSPredicate { _, _ in
+            row.exists && hasNiqqud(row.label) == pointed
+        }
+        expectation(for: matches, evaluatedWith: row)
         waitForExpectations(timeout: 5)
     }
 
@@ -337,4 +393,8 @@ extension TanahDaily929UITests {
         app.buttons["עליון"].tap()
         XCTAssertTrue(waitForPickerValue("עליון", on: picker))
     }
+}
+
+private func hasNiqqud(_ text: String) -> Bool {
+    text.unicodeScalars.contains { scalar in (UInt32(0x0591)...UInt32(0x05C7)).contains(scalar.value) }
 }

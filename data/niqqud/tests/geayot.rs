@@ -113,3 +113,117 @@ fn article_in_fifty_has_a_meteg_but_seventh_has_none() {
     assert_eq!(marks, [(2, 1), (3, 1)]);
     assert_eq!(analyze(input).with_geayot(input).pointed, input);
 }
+
+#[test]
+fn behar_print_positions_supplement_the_local_reading_after_analysis() {
+    // Lev.25.2-3, 10-11. Use raw qri, including the existing final silluq.
+    for (pasuk, segment, input, position, last, expected) in [
+        (2, 5, "וְאָמַרְתָּ֣", (2, 'א'), false, "וְאָֽמַרְתָּ֣"),
+        (2, 15, "וְשָׁבְתָ֣ה", (2, 'ש'), false, "וְשָֽׁבְתָ֣ה"),
+        (2, 18, "לַיהוָֽה", (1, 'ל'), true, "לַֽיהֹוָֽה"),
+        (3, 9, "וְאָסַפְתָּ֖", (2, 'א'), false, "וְאָֽסַפְתָּ֖"),
+        (3, 11, "תְּבוּאָתָֽהּ", (2, 'ב'), true, "תְּבֽוּאָתָֽהּ"),
+        (10, 4, "הַחֲמִשִּׁים֙", (1, 'ה'), false, "הַֽחֲמִשִּׁים֙"),
+        (11, 4, "הַחֲמִשִּׁ֥ים", (1, 'ה'), false, "הַֽחֲמִשִּׁ֥ים"),
+    ] {
+        let verse = Verse {
+            id: format!("Lev.25.{pasuk}"),
+            perek: 115,
+            pasuk,
+            segments: vec![(segment, input.into())],
+        };
+        let mut word = audit(&verse, None).unwrap().words.remove(0);
+        let old: Vec<_> = word.findings.iter().map(|f| (f.letter, f.kind)).collect();
+        for _ in 0..2 {
+            word.apply_print_geayot(&[position], last).unwrap();
+            assert_eq!(word.pointed, expected);
+            assert_eq!(word.original, input);
+            assert_eq!(word.segment, Some(segment));
+            assert_eq!(word.findings.len(), old.len() + 1);
+            let kept: Vec<_> = word
+                .findings
+                .iter()
+                .filter(|f| f.kind != Kind::MetegLetteris)
+                .map(|f| (f.letter, f.kind))
+                .collect();
+            assert_eq!(kept, old);
+            let added = word
+                .findings
+                .iter()
+                .find(|f| f.kind == Kind::MetegLetteris)
+                .unwrap();
+            assert_eq!(
+                (added.letter, added.rule),
+                (position.0, "letteris_print_1866")
+            );
+            assert_eq!(word.display(Display::Legacy), expected);
+        }
+    }
+}
+
+#[test]
+fn print_addresses_are_checked_before_any_edits() {
+    let mut word = analyze("וַהֲקִמֹתִ֨י").words.remove(0);
+    for invalid in [(0, 'ו'), (3, 'כ'), (7, 'י'), (usize::MAX, 'י')] {
+        assert!(
+            word.apply_print_geayot(&[(1, 'ו'), invalid], false)
+                .is_err()
+        );
+        assert_eq!(word.pointed, word.original);
+        assert!(!word.findings.iter().any(|f| f.kind == Kind::MetegLetteris));
+    }
+    // Gen.17.7 has two independent strokes. Input order must not matter.
+    word.apply_print_geayot(&[(3, 'ק'), (1, 'ו'), (1, 'ו')], false)
+        .unwrap();
+    assert_eq!(word.pointed, "וַֽהֲקִֽמֹתִ֨י");
+    let added: Vec<_> = word
+        .findings
+        .iter()
+        .filter(|f| f.kind == Kind::MetegLetteris)
+        .map(|f| f.letter)
+        .collect();
+    assert_eq!(added, [1, 3]);
+}
+
+#[test]
+fn full_holam_and_shuruq_admit_a_stroke_at_the_printed_letter() {
+    for (input, position, expected) in [
+        ("תוֹלְד֧וֹת", (1, 'ת'), "תֽוֹלְד֧וֹת"),
+        ("לַאֲדֹנֵיהֶ֖ם", (3, 'ד'), "לַאֲדֹֽנֵיהֶ֖ם"),
+        ("וּלְזַרְעֲךָ֨", (1, 'ו'), "וּֽלְזַרְעֲךָ֨"),
+        ("יְשׁוּפְךָ֣", (2, 'ש'), "יְשֽׁוּפְךָ֣"),
+    ] {
+        let mut word = analyze(input).words.remove(0);
+        word.apply_print_geayot(&[position], false).unwrap();
+        assert_eq!(word.pointed, expected);
+    }
+}
+
+#[test]
+fn skip_uncertain_print_strokes_and_preserve_the_existing_silluq() {
+    for (input, positions, last) in [
+        ("הַשְּׁבִיעִ֗ת", &[][..], false),
+        ("הַשְּׁבִיעִ֑ת", &[], false),
+        ("רַעֲנָן", &[(1, 'ר')], true),
+        ("אָֽרְצָה", &[(3, 'צ')], true),
+        ("לַיהוָֽה", &[(2, 'י')], true),
+        ("יְהֹוָה", &[(3, 'ו')], false),
+        ("מֵאַחֲרֵ֖י", &[(2, 'א'), (1, 'מ')], false),
+        ("הָֽרֹמֶ֡שֶׂת", &[(2, 'ר')], false),
+        ("וַיָּ֖קָם", &[(3, 'ק')], false),
+        ("שׁוּ֣בוּ", &[(1, 'ש')], false),
+        ("שׁוֹ֣מֵר", &[(1, 'ש')], false),
+        ("וַיְהִי", &[(2, 'י')], false),
+        ("מְלָכִ֔ים", &[(1, 'מ')], false),
+        ("חׇכְמָה", &[(1, 'ח')], false),
+        ("הַחֲמִשִּׁים֙", &[(2, 'ח')], false),
+        ("לֹ֥א", &[(1, 'ל')], false),
+        ("וַיְצַוּוּ", &[(4, 'ו')], false),
+        ("ואספת", &[(2, 'א')], false),
+    ] {
+        let mut word = analyze(input).words.remove(0);
+        word.apply_print_geayot(positions, last).unwrap();
+        assert_eq!(word.pointed, input);
+        assert!(!word.findings.iter().any(|f| f.kind == Kind::MetegLetteris));
+    }
+}
