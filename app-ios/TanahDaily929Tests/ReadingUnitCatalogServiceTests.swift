@@ -51,6 +51,22 @@ final class ReadingUnitCatalogServiceTests: XCTestCase {
         XCTAssertEqual(masora.unit(1)?.aliyahLayers, [])
     }
 
+    func testDivisionCatalogCacheServesRepeatReadsWithoutRequeryingContent() async throws {
+        let contract = BundledContentDatabaseContracts.tanahView
+        let fixture = try AdoptionFixture(fileName: contract.fileName)
+        try await fixture.writeSQLitePackage(statements: readingDivisionFixtureStatements())
+        let databaseURL = fixture.packageURL.appendingPathComponent(contract.fileName, isDirectory: false)
+        let database = try SQLiteDatabase(path: databaseURL)
+        let service = PerekCatalogService(openDatabase: { .ready(database: database, fingerprint: nil) })
+        let parasha = try await service.readingDivisionCatalog(divisionID: .parasha)
+        let masora = try await service.readingDivisionCatalog(divisionID: .masora)
+
+        await database.close()
+
+        XCTAssertEqual(try await service.readingDivisionCatalog(divisionID: .parasha), parasha)
+        XCTAssertEqual(try await service.readingDivisionCatalog(divisionID: .masora), masora)
+    }
+
     func testUnitIDsRemainScopedToTheirDivision() async throws {
         let contract = BundledContentDatabaseContracts.tanahView
         let fixture = try AdoptionFixture(fileName: contract.fileName)

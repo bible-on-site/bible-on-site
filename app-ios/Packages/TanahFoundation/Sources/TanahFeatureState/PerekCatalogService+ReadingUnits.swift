@@ -108,6 +108,9 @@ extension PerekCatalogService {
     /// and auxiliary variants in their source-table order. Unit IDs are scoped
     /// to the division, so callers must carry the reader kind alongside them.
     public func readingDivisionCatalog(divisionID: ReadingDivisionID) async throws -> ReadingDivisionCatalog {
+        if let cached = divisionCatalogs[divisionID] {
+            return cached
+        }
         let database = try await requiredDatabase()
         let unitRows = try await database.query(
             """
@@ -137,7 +140,9 @@ extension PerekCatalogService {
                 divisionID: divisionID
             )
         }
-        return ReadingDivisionCatalog(divisionID: divisionID, units: units)
+        let catalog = ReadingDivisionCatalog(divisionID: divisionID, units: units)
+        divisionCatalogs[divisionID] = catalog
+        return catalog
     }
 
     private func rangeRows(in database: SQLiteDatabase, divisionID: ReadingDivisionID) async throws -> [SQLiteRow] {

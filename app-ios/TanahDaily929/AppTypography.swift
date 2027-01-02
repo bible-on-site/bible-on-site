@@ -114,20 +114,50 @@ enum AppTypography {
 }
 
 extension AppTypography {
+    private struct ReadingFontKey: Hashable {
+        let size: CGFloat
+        let flags: UInt8
+        let bold: Bool
+    }
+
+    @MainActor
+    private static var readingFonts: [ReadingFontKey: Font] = [:]
+    @MainActor
+    private static var readingFontRecency: [ReadingFontKey] = []
+    private static let readingFontCacheLimit = 64
+
     /// Core Text stylistic sets 4, 5 and 6. Fallback fonts always get
     /// ordinary Hebrew points and never receive private display characters.
     @MainActor
     static func readingFont(size: CGFloat, flags: UInt8, bold: Bool) -> Font {
-        let weight: Weight = bold ? .bold : .regular
-        guard flags != 0, let font = UIFont(name: weight.postScriptName, size: size)
-        else { return fixedFont(size: size, weight: weight) }
-        let selectors = [kStylisticAltFourOnSelector, kStylisticAltFiveOnSelector, kStylisticAltSixOnSelector]
-        let settings: [[UIFontDescriptor.FeatureKey: Int]] = selectors.enumerated().compactMap { offset, value in
-            guard flags & (1 << offset) != 0 else { return nil }
-            return [.type: Int(kStylisticAlternativesType), .selector: Int(value)]
+        let key = ReadingFontKey(size: size, flags: flags, bold: bold)
+        if let cached = readingFonts[key] {
+            readingFontRecency.removeAll { $0 == key }
+            readingFontRecency.append(key)
+            return cached
         }
-        let descriptor = font.fontDescriptor.addingAttributes([.featureSettings: settings])
-        return Font(UIFont(descriptor: descriptor, size: size) as CTFont)
+        let weight: Weight = bold ? .bold : .regular
+        let created: Font
+        if flags == 0 {
+            created = fixedFont(size: size, weight: weight)
+        } else if let font = UIFont(name: weight.postScriptName, size: size) {
+            let selectors = [kStylisticAltFourOnSelector, kStylisticAltFiveOnSelector, kStylisticAltSixOnSelector]
+            let settings: [[UIFontDescriptor.FeatureKey: Int]] = selectors.enumerated().compactMap { offset, value in
+                guard flags & (1 << offset) != 0 else { return nil }
+                return [.type: Int(kStylisticAlternativesType), .selector: Int(value)]
+            }
+            let descriptor = font.fontDescriptor.addingAttributes([.featureSettings: settings])
+            created = Font(UIFont(descriptor: descriptor, size: size) as CTFont)
+        } else {
+            created = fixedFont(size: size, weight: weight)
+        }
+        readingFonts[key] = created
+        readingFontRecency.removeAll { $0 == key }
+        readingFontRecency.append(key)
+        while readingFontRecency.count > readingFontCacheLimit {
+            readingFonts.removeValue(forKey: readingFontRecency.removeFirst())
+        }
+        return created
     }
 
     @MainActor
@@ -139,6 +169,7 @@ extension AppTypography {
         var result = AttributedString(prefix)
         var fonts: [UInt8: Font] = [:]
         let text = reading.text
+        let features = NiqqudFeatureMerger.merge(text: text, features: reading.features)
         var start = text.startIndex
         var style: UInt8 = 0
         func appendRun(through end: String.Index) {
@@ -154,7 +185,7 @@ extension AppTypography {
             result += run
         }
         for (offset, index) in text.indices.enumerated() {
-            let next = (reading.features[offset] ?? 0) | (highlight?.contains(index) == true ? 8 : 0)
+            let next = (features[offset] ?? 0) | (highlight?.contains(index) == true ? 8 : 0)
             if next != style {
                 appendRun(through: index)
                 style = next

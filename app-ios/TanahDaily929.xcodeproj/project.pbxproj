@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A43840000000000000000001 /* AppTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43840000000000000000002 /* AppTypography.swift */; };
 		A43840000000000000000003 /* AppTypographyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43840000000000000000004 /* AppTypographyTests.swift */; };
+		B52900000000000000000031 /* NiqqudFeatureRenderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52900000000000000000032 /* NiqqudFeatureRenderingTests.swift */; };
 		A43840000000000000000006 /* AlHeperekUI-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A43840000000000000000007 /* AlHeperekUI-Regular.ttf */; };
 		A43840000000000000000008 /* AlHeperekUI-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A43840000000000000000009 /* AlHeperekUI-SemiBold.ttf */; };
 		A4384000000000000000000A /* AlHeperekUI-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A4384000000000000000000B /* AlHeperekUI-Bold.ttf */; };
@@ -120,6 +121,7 @@
 /* Begin PBXFileReference section */
 		A43840000000000000000002 /* AppTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTypography.swift; sourceTree = "<group>"; };
 		A43840000000000000000004 /* AppTypographyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTypographyTests.swift; sourceTree = "<group>"; };
+		B52900000000000000000032 /* NiqqudFeatureRenderingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NiqqudFeatureRenderingTests.swift; sourceTree = "<group>"; };
 		A43840000000000000000007 /* AlHeperekUI-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = AlHeperekUI-Regular.ttf; sourceTree = "<group>"; };
 		A43840000000000000000009 /* AlHeperekUI-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = AlHeperekUI-SemiBold.ttf; sourceTree = "<group>"; };
 		A4384000000000000000000B /* AlHeperekUI-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = AlHeperekUI-Bold.ttf; sourceTree = "<group>"; };
@@ -339,6 +341,7 @@
 				AA432700000000000000001C /* MoedReadingPresentationTests.swift */,
 				AA4327000000000000000026 /* ArticleDetailPresentationTests.swift */,
 				A43840000000000000000004 /* AppTypographyTests.swift */,
+				B52900000000000000000032 /* NiqqudFeatureRenderingTests.swift */,
 				AA432700000000000000002C /* SearchServiceTests.swift */,
 				AA4327000000000000000016 /* MasoraCatalogServiceTests.swift */,
 			);
@@ -603,6 +606,7 @@
 				AA432700000000000000001B /* MoedReadingPresentationTests.swift in Sources */,
 				AA4327000000000000000025 /* ArticleDetailPresentationTests.swift in Sources */,
 				A43840000000000000000003 /* AppTypographyTests.swift in Sources */,
+				B52900000000000000000031 /* NiqqudFeatureRenderingTests.swift in Sources */,
 				AA432700000000000000002B /* SearchServiceTests.swift in Sources */,
 				AA4327000000000000000015 /* MasoraCatalogServiceTests.swift in Sources */,
 			);

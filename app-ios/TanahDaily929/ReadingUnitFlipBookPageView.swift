@@ -266,11 +266,10 @@ extension ReadingUnitFlipBookPageView {
         guard pane == .primary, let unit, unit.unitID == request.unitID else { return }
         loadFailed = false
         do {
-            var pesukimByPerek: [Int: [PerekPasuk]] = [:]
-            for perekID in ReadingUnitTextFactory.requiredPerekIDs(for: unit, haftaraCustom: request.haftaraCustom) {
-                pesukimByPerek[perekID] = try await viewModel.services.catalogService.pesukim(perekID: perekID)
-                try Task.checkCancellation()
-            }
+            let perekIDs = ReadingUnitTextFactory.requiredPerekIDs(for: unit, haftaraCustom: request.haftaraCustom)
+            try Task.checkCancellation()
+            let pesukimByPerek = try await viewModel.services.catalogService.pesukim(perekIDs: perekIDs)
+            try Task.checkCancellation()
             sections = ReadingUnitTextFactory.sections(
                 for: unit,
                 pesukimByPerek: pesukimByPerek,
