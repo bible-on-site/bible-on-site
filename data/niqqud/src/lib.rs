@@ -3,6 +3,7 @@
 pub mod corpus;
 mod geayot;
 pub mod letteris;
+mod local;
 pub mod mam;
 mod rules;
 mod word;
@@ -191,6 +192,11 @@ fn process(
             source.map(|(_, word)| **word),
             linked,
         ));
+        let pointed = if reference.is_none() && !id.is_empty() {
+            rules::local_vowels(id, local::marks(id, pointed), linked)
+        } else {
+            pointed
+        };
         result.push_str(&pointed);
         words.push(Word {
             index: index + 1,

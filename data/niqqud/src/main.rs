@@ -1,3 +1,4 @@
+mod edition;
 mod reference;
 
 use anyhow::{Context, Result, ensure};
@@ -23,6 +24,13 @@ struct Cli {
 enum Action {
     /// Annotate pointed Hebrew without consulting a Bible edition.
     Analyze { text: String },
+    /// Analyze the local qri by verse. Emit only word records and a final summary.
+    Local {
+        corpus: PathBuf,
+        /// Include independently detected strokes from the Berlin print.
+        #[arg(long)]
+        geayot: Option<PathBuf>,
+    },
     /// Download the pinned MAM-simple reference to a new local directory.
     Fetch { directory: PathBuf },
     /// Download the pinned secondary witness for reader metegs to a new file.
@@ -172,6 +180,7 @@ fn run(
     let load_extra =
         |file: Option<PathBuf>| file.as_deref().map(|path| secondary.load(path)).transpose();
     match action {
+        Action::Local { corpus, geayot } => edition::generate(&corpus, geayot.as_deref(), out)?,
         Action::Analyze { text } => writeln!(out, "{}", preview(&analyze(&text)))?,
         Action::FetchLetteris { file } => {
             secondary.fetch(&file)?;

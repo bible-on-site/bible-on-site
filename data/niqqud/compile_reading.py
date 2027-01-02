@@ -60,18 +60,8 @@ def project(word):
 
 
 def compile_reading(books, rows):
-    """Read the engine's reference then audit from one JSONL stream, each ending with a summary."""
+    """Compile one ordered local-qri stream. Reference and audit exports have a different schema."""
     rows = iter(rows)
-    readings = {}
-    source = None
-    for row in rows:
-        if "summary" in row:
-            source = row["source"]
-            require(len(readings) == row["summary"]["verses"], "Incomplete reference")
-            break
-        require(row["id"] not in readings, "Duplicate reference")
-        readings[row["id"]] = [project(w) for w in row["result"]["reading"]["words"]]
-    require(source and "letteris" in source, "Missing edition attribution")
     chapters = [ch for book in books for part in book.get("additionals", [book])
                 for ch in part["perakim"]]
     index, counts, digest = [], Counter(), sha256()
@@ -80,31 +70,34 @@ def compile_reading(books, rows):
         verses = []
         for number, verse in enumerate(chapter["pesukim"], 1):
             row = next(rows, None)
-            require(row and "alignment" in row, "Incomplete audit")
+            require(row and "words" in row and "reference" not in row, "Expected local qri")
             require((row["perek"], row["pasuk"]) == (pid, number), "Unexpected verse order")
-            aligned = row["alignment"] == "aligned"
-            counts[row["alignment"]] += 1
-            words = row["result"]["reading"]["words"]
-            # Use exactly the reviewed reader on aligned verses. In a mismatch
-            # analyze only the local points, without guessing which words moved.
-            projected = readings.pop(row["id"]) if aligned else map(project, words)
             spoken = [(i, seg["value"]) for i, seg in enumerate(verse["segments"], 1)
                       if seg["type"] == "qri"]
             tokens = [""] * len(verse["segments"])
-            for (i, raw), word, (pointed, flags) in zip(spoken, words, projected, strict=True):
+            for (i, raw), word in zip(spoken, row["words"], strict=True):
                 require(i == word["segment"], "Changed recitation coordinate")
                 digest.update(f"{pid}:{number}:{i}:{raw}\n".encode())
                 original = word["original"]
+                pointed, flags = project(word)
                 tokens[i-1] = token(raw, original, pointed, flags)
                 counts["words"] += 1
                 counts["changed"] += original != pointed
                 counts["styled"] += bool(any(flags))
+                counts["geayot"] += pointed.count("ֽ") - original.count("ֽ")
+            counts["verses"] += 1
             verses.append(".".join(tokens).rstrip("."))
         index.append(verses)
     tail = next(rows, None)
-    require(tail and "summary" in tail, "Incomplete audit")
-    require(tail["source"] == source and next(rows, None) is None, "Mismatched source")
-    require(sum(map(len, index)) == tail["summary"]["verses"], "Incomplete audit")
+    require(tail and "summary" in tail and next(rows, None) is None, "Expected one local summary")
+    source = tail["source"]
+    require(source.get("method") == "local-qri-v1" and source.get("geayot", {}).get("positionsSha256"),
+            "Expected a local reading with print evidence")
+    require(source["qriSha256"] == digest.hexdigest(), "Changed qri or recitation offsets")
+    for field in ("words", "verses"):
+        require(tail["summary"][field] == counts[field], f"Inconsistent {field}")
+    require(tail["summary"]["counts"].get("meteg_letteris", 0) == counts["geayot"],
+            "Unexpected meteg count")
     return {"version": 1, "source": source, "qriSha256": digest.hexdigest(),
             "chapters": index}, counts
 
@@ -112,6 +105,7 @@ def compile_reading(books, rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--output", type=Path, default=DEFAULT)
     args = parser.parse_args()
     books = json.loads(SOURCE.read_bytes())
     result, counts = compile_reading(books, (json.loads(line) for line in sys.stdin.buffer))
@@ -119,10 +113,11 @@ def main():
     # Keep line sizes bounded to make a local correction easy to review.
     data = (json.dumps(result, ensure_ascii=False, indent=1) + "\n").encode()
     if args.check:
-        require(DEFAULT.read_bytes() == data, "Reader instructions are stale")
+        require(args.output.read_bytes() == data, "Reader instructions are stale")
     else:
-        DEFAULT.parent.mkdir(parents=True, exist_ok=True)
-        DEFAULT.write_bytes(data)
+        require(args.output.resolve() != SOURCE.resolve(), "The qri source is read-only")
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_bytes(data)
     print(dict(counts), len(data), "bytes")
 
 
